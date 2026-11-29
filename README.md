@@ -233,8 +233,8 @@ except starting an online payment):
 | `GET /api/me/leases/{id}/utility-readings` | meter readings of the months the caller lived there |
 | `GET /api/me/invoices`, `GET /api/me/invoices/{id}` | invoices of those months (cancelled ones only with `status=cancelled`) |
 | `GET /api/me/invoices/{id}/payment-qr` | the VietQR code for the amount left to pay |
-| `GET /api/me/invoices/{id}/online-payment-gateways` | gateways the organization accepts online (e.g. `[{ "gateway": "vnPay" }]`) |
-| `POST /api/me/invoices/{id}/online-payments` | `{ "gateway": "vnPay" }` → a payment link for the amount left to pay (see [Online payments](#online-payments-vnpay)) |
+| `GET /api/me/invoices/{id}/online-payment-gateways` | gateways the organization accepts online (e.g. `[{ "gateway": "momo" }, { "gateway": "vnPay" }]`) |
+| `POST /api/me/invoices/{id}/online-payments` | `{ "gateway": "vnPay" }` or `{ "gateway": "momo" }` → a payment link for the amount left to pay (see [Online payments](#online-payments-vnpay) and [MoMo](#online-payments-momo)) |
 | `GET /api/me/payments` | payments of those invoices |
 
 A tenant sees a month when one of their stays (`joined_date`, or the lease start, to `left_date`) covers at least one
@@ -308,6 +308,40 @@ SELECT created_at, gateway, gateway_transaction_id, amount, payment_id, error
 FROM payment_transactions WHERE needs_review ORDER BY created_at DESC;
 ```
 
+## Online payments (MoMo)
+
+MoMo works like VNPay above (same flow, checks, `409` rules, expiry job, `payment_transactions`, `needs_review`);
+only what differs is listed here.
+
+1. **API config**:
+
+   | Setting | Env var (`docker-compose.yml`) | Value |
+   | --- | --- | --- |
+   | `MoMo:BaseUrl` | `MOMO_BASE_URL` | sandbox `https://test-payment.momo.vn`, production `https://payment.momo.vn` |
+   | `MoMo:RedirectUrl` | `MOMO_REDIRECT_URL` | e.g. `https://app.example.com/tenant-portal/payments/momo-return` (frontend) |
+   | `MoMo:IpnUrl` | `MOMO_IPN_URL` | `https://<api-host>/api/payment-gateways/momo/ipn` — sent with every order, nothing to register in a portal |
+
+   The API does not start without them. `appsettings.Development.json` points to the sandbox with an IPN URL on
+   localhost, which MoMo cannot reach: set `MoMo__IpnUrl` to a tunnel URL to test the IPN
+   (`cloudflared tunnel --url http://localhost:5066`), or rely on the return page.
+2. **Merchant account per organization** — MoMo gives three credentials:
+
+   ```http
+   PUT /api/organizations/{organizationId}/payment-gateways/momo
+   { "merchantCode": "<partnerCode>", "accessKey": "<accessKey>", "secret": "<secretKey>", "isActive": true }
+   ```
+
+   `accessKey` is required for MoMo (and refused for VNPay) and returned by `GET` (it is not a secret); changing it
+   keeps the replaced credentials like a secret change does. Sandbox credentials and the MoMo UAT test app:
+   <https://developers.momo.vn>.
+3. **Flow** — starting a payment calls MoMo's create-order API (30 s timeout). MoMo refusing the order (or an amount
+   outside 1,000–50,000,000 VND) voids the payment and answers `502`; a timeout answers `502` but keeps the payment
+   pending, since MoMo may have the order (its IPN still confirms it, otherwise the expiry job voids it). The IPN is a
+   JSON `POST` and always gets `204 No Content`; a "still processing" result (`7000`...) is recorded as `PENDING` and
+   changes nothing.
+4. **Return page** — MoMo sends the tenant back to `RedirectUrl?invoiceId=<id>&partnerCode=...&signature=...`; post
+   every query parameter to `POST /api/me/payments/momo/return`, exactly like VNPay.
+
 ## Background jobs
 
 Recurring jobs run on [Hangfire](https://www.hangfire.io/) inside the API process, with Postgres as storage. Hangfire
@@ -327,7 +361,7 @@ Jobs (all cron expressions are in **UTC**, the same "today" as the rest of the b
 | `expire-leases` | `5 0 * * *` (00:05 UTC daily) | Moves every `ACTIVE` lease whose `end_date` is before today to `EXPIRED`, moves its tenants out on `end_date` and frees the room. |
 | `mark-overdue-invoices` | `15 0 * * *` (00:15 UTC daily) | Moves every `PENDING` / `PARTIAL` invoice whose `due_date` is before today to `OVERDUE` and adds its late fee once (property late fee, else organization). |
 | `generate-due-invoices` | `30 0 * * *` (00:30 UTC daily) | In organizations with `auto_generate_invoices`, creates this month's invoice of every lease whose billing day is today or earlier and that has none yet; records one `invoice_generation_runs` row per organization with the leases it skipped and why. |
-| `void-expired-online-payments` | `*/10 * * * *` (every 10 minutes) | Voids online gateway payments (VNPay) still `PENDING` 30 minutes after they were created (15-minute link + 15 minutes for a late IPN), so the tenant can start a new one. |
+| `void-expired-online-payments` | `*/10 * * * *` (every 10 minutes) | Voids online gateway payments (VNPay, MoMo) still `PENDING` 30 minutes after they were created (15-minute link + 15 minutes for a late IPN), so the tenant can start a new one. |
 
 - **Dashboard** (`/hangfire`) requires the `background-job:manage` permission — by default only `platform_admin` has
   it. Log in first (e.g. `POST /api/auth/login` from Scalar on the same host) so the browser sends the `accessToken`

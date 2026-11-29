@@ -13,6 +13,7 @@ using BoardingHouse.Infrastructure.Persistence.Seed;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Entities;
 using BoardingHouse.Application.Services.Storage;
+using BoardingHouse.Infrastructure.Services.PaymentGateways.MoMo;
 
 namespace BoardingHouse.IntegrationTests.Fixtures;
 
@@ -22,6 +23,7 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     private readonly RedisContainer _redis = new RedisBuilder("redis:7-alpine").Build();
 
     public FakeStorageProvider Storage { get; } = new();
+    public FakeMoMoApi MoMo { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -32,6 +34,10 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         {
             services.RemoveAll<IStorageProvider>();
             services.AddSingleton<IStorageProvider>(Storage);
+
+            // Configures the named client only: AddHttpClient<IPaymentGateway, MoMoGateway> again would register a
+            // second MoMo adapter
+            services.AddHttpClient(MoMoGateway.HttpClientName).ConfigurePrimaryHttpMessageHandler(MoMo.CreateHandler);
         });
 
         builder.ConfigureAppConfiguration((_, config) =>
@@ -93,6 +99,7 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
         Storage.Files.Clear();
         Storage.FailOnDelete = false;
+        MoMo.Reset();
 
         var redisOptions = ConfigurationOptions.Parse(_redis.GetConnectionString());
         redisOptions.AllowAdmin = true;
