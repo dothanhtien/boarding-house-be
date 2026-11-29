@@ -15,7 +15,6 @@ public class MoMoGateway(HttpClient httpClient, IOptions<MoMoOptions> options) :
 {
     public const string HttpClientName = "MoMo";
     public const string CreatePath = "/v2/gateway/api/create";
-    public const string RequestType = "captureWallet";
     public const string SuccessCode = "0";
     public const decimal MinAmount = 1_000m;
     public const decimal MaxAmount = 50_000_000m;
@@ -60,7 +59,7 @@ public class MoMoGateway(HttpClient httpClient, IOptions<MoMoOptions> options) :
             ["orderInfo"] = request.OrderInfo,
             ["redirectUrl"] = GatewayReturnUrl.For(settings.RedirectUrl, request.InvoiceId),
             ["ipnUrl"] = settings.IpnUrl,
-            ["requestType"] = RequestType,
+            ["requestType"] = settings.RequestType,
             ["extraData"] = "",
             ["lang"] = settings.Lang
         };
@@ -69,7 +68,7 @@ public class MoMoGateway(HttpClient httpClient, IOptions<MoMoOptions> options) :
 
         var body = new CreateOrderBody(
             fields["partnerCode"], orderId, amount, orderId, fields["orderInfo"], fields["redirectUrl"], fields["ipnUrl"],
-            RequestType, ExtraData: "", fields["lang"], orderExpireTime, signature);
+            settings.RequestType, ExtraData: "", fields["lang"], orderExpireTime, signature);
         var requestPayload = ToJson(new Dictionary<string, string>(fields)
         {
             ["orderExpireTime"] = orderExpireTime.ToString(CultureInfo.InvariantCulture),

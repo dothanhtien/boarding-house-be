@@ -123,6 +123,7 @@ public static class DependencyInjection
             .Bind(configuration.GetSection(MoMoOptions.SectionName))
             .ValidateDataAnnotations()
             .Validate(o => o.HasHttpsBaseUrl, MoMoOptions.BaseUrlMustBeHttpsMessage)
+            .Validate(o => o.HasKnownRequestType, MoMoOptions.UnknownRequestTypeMessage)
             .ValidateOnStart();
 
         services.AddSingleton<IPaymentGateway, VnPayGateway>();

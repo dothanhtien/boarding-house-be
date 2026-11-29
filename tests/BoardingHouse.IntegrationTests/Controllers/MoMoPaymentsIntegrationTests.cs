@@ -579,4 +579,38 @@ public class MoMoPaymentsIntegrationTests(PostgresApiFactory factory)
         var callback = Assert.Single(await TransactionsAsync(PaymentTransactionType.Callback));
         Assert.Equal((PaymentTransactionStatus.Success, true, TransId), (callback.Status, callback.NeedsReview, callback.GatewayTransactionId));
     }
+
+    [Fact]
+    public async Task Checkout_ByDefault_OffersWalletAndCards()
+    {
+        await StartCheckoutAsync();
+
+        var sent = ReadJsonFields(Assert.Single(factory.MoMo.RequestBodies));
+        Assert.Equal("payWithMethod", sent["requestType"]);
+        Assert.Equal(
+            MoMoSignature.Sign(MoMoSignature.BuildData(MoMoSignature.CreateFields, sent, AccessKey), SecretKey),
+            sent[MoMoSignature.SignatureField]);
+    }
+
+    // What an operator sets while MoMo has not enabled cards for the merchants: MoMo:RequestType reaches the order
+    [Fact]
+    public async Task Checkout_WithWalletOnlyConfigured_SendsItSigned()
+    {
+        using var walletFactory = factory.WithWebHostBuilder(b => b.UseSetting("MoMo:RequestType", "captureWallet"));
+        var (tenantClient, tenantId) = await RegisterAndLoginAsync("Tenant A");
+        var invoiceId = await SeedInvoiceAsync(tenantId);
+        await ConfigureMoMoAsync();
+        // Same database, Redis and JWT secret: the token from the main host is valid on the derived one
+        var walletClient = walletFactory.CreateClient();
+        walletClient.DefaultRequestHeaders.Authorization = tenantClient.DefaultRequestHeaders.Authorization;
+
+        var response = await CheckoutAsync(walletClient, invoiceId);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var sent = ReadJsonFields(Assert.Single(factory.MoMo.RequestBodies));
+        Assert.Equal("captureWallet", sent["requestType"]);
+        Assert.Equal(
+            MoMoSignature.Sign(MoMoSignature.BuildData(MoMoSignature.CreateFields, sent, AccessKey), SecretKey),
+            sent[MoMoSignature.SignatureField]);
+    }
 }

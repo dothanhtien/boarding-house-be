@@ -37,12 +37,14 @@ public class MoMoGatewayTests
 
     public MoMoGatewayTests()
     {
+        // Explicit, not the default: ExpectedCreateData / ExpectedCreateSignature were computed for captureWallet
         _gateway = new MoMoGateway(new HttpClient(_handler), Options.Create(new MoMoOptions
         {
             BaseUrl = "https://test-payment.momo.vn",
             RedirectUrl = RedirectUrl,
             IpnUrl = IpnUrl,
-            Lang = "vi"
+            Lang = "vi",
+            RequestType = "captureWallet"
         }));
     }
 
@@ -569,4 +571,79 @@ public class MoMoGatewayTests
         Assert.StartsWith(
             "accessKey=TESTACCESSKEY&amount=&extraData=&",
             MoMoSignature.BuildData(MoMoSignature.ResultFields, new Dictionary<string, string>(), AccessKey));
+
+    private MoMoGateway GatewayWith(string requestType) =>
+        new(new HttpClient(_handler), Options.Create(new MoMoOptions
+        {
+            BaseUrl = "https://test-payment.momo.vn",
+            RedirectUrl = RedirectUrl,
+            IpnUrl = IpnUrl,
+            Lang = "vi",
+            RequestType = requestType
+        }));
+
+    [Theory]
+    [InlineData("payWithATM")]
+    [InlineData("payWithCC")]
+    [InlineData("payWithMethod")]
+    public async Task CreateCheckout_ConfiguredRequestType_IsSentAndSigned(string requestType)
+    {
+        var checkout = await GatewayWith(requestType).CreateCheckoutAsync(CheckoutRequest());
+
+        var body = ReadJsonFields(_handler.RequestBody!);
+        Assert.Equal(requestType, body["requestType"]);
+        Assert.Equal(
+            MoMoSignature.Sign(MoMoSignature.BuildData(MoMoSignature.CreateFields, body, AccessKey), SecretKey),
+            body[MoMoSignature.SignatureField]);
+        Assert.NotEqual(ExpectedCreateSignature, body[MoMoSignature.SignatureField]);
+        Assert.Equal(requestType, JsonSerializer.Deserialize<Dictionary<string, string>>(checkout.RequestPayload)!["requestType"]);
+    }
+
+    [Fact]
+    public void Options_DefaultRequestType_OffersWalletAndCards()
+    {
+        var options = new MoMoOptions();
+
+        Assert.Equal(("payWithMethod", true), (options.RequestType, options.HasKnownRequestType));
+    }
+
+    [Theory]
+    [InlineData("captureWallet")]
+    [InlineData("payWithATM")]
+    [InlineData("payWithCC")]
+    [InlineData("payWithMethod")]
+    public void Options_KnownRequestType_IsAccepted(string requestType) =>
+        Assert.True(new MoMoOptions { RequestType = requestType }.HasKnownRequestType);
+
+    [Theory]
+    [InlineData("payWithCard")]
+    [InlineData("capturewallet")] // MoMo values are case-sensitive
+    [InlineData(" captureWallet")]
+    [InlineData("")]
+    public void Options_UnknownRequestType_IsRejected(string requestType) =>
+        Assert.False(new MoMoOptions { RequestType = requestType }.HasKnownRequestType);
+
+    // payType values as understood when TICKET-054 was written: check them against a real sandbox IPN
+    [Theory]
+    [InlineData("napas")]
+    [InlineData("credit")]
+    public void ParseCallback_CardPayment_IsReadLikeAWalletPayment(string payType)
+    {
+        var fields = IpnFields();
+        fields["payType"] = payType;
+
+        var data = _gateway.ParseCallback(IpnBody(Signed(fields)));
+
+        Assert.Equal((true, "4088878653"), (data.IsSuccess, data.GatewayTransactionId));
+        Assert.True(_gateway.VerifyCallback(IpnBody(Signed(fields)), Credentials));
+    }
+
+    [Fact]
+    public void VerifyCallback_PayTypeChangedAfterSigning_IsInvalid()
+    {
+        var fields = Signed(IpnFields());
+        fields["payType"] = "credit";
+
+        Assert.False(_gateway.VerifyCallback(IpnBody(fields), Credentials));
+    }
 }
