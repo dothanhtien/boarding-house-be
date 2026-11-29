@@ -10,6 +10,8 @@ public class OrganizationPaymentGateway : AuditableEntity
     public const int FirstCredentialsVersion = 1;
     public const string NotAvailableMessage = "Online payment through this gateway is not available for the organization";
     public const string SecretRequiredMessage = "Secret is required";
+    public const string AccessKeyRequiredMessage = "AccessKey is required for this gateway";
+    public const string AccessKeyNotUsedMessage = "AccessKey is not used by this gateway";
 
     public Guid OrganizationId { get; private set; }
     public PaymentGateway Gateway { get; private set; }
@@ -26,8 +28,9 @@ public class OrganizationPaymentGateway : AuditableEntity
     public bool IsActive { get; private set; }
 
     /// <summary>
-    /// Version of <see cref="MerchantCode"/> + <see cref="SecretEncrypted"/>, increased on every change of either; each
-    /// payment link records the version it was signed with, the replaced ones stay in <see cref="CredentialHistories"/>.
+    /// Version of <see cref="MerchantCode"/> + <see cref="AccessKey"/> + <see cref="SecretEncrypted"/>, increased on
+    /// every change of any of them; each payment link records the version it was signed with, the replaced ones stay in
+    /// <see cref="CredentialHistories"/>.
     /// </summary>
     public int CredentialsVersion { get; private set; }
 
@@ -44,7 +47,8 @@ public class OrganizationPaymentGateway : AuditableEntity
         string? secretEncrypted,
         bool isActive,
         Guid createdBy,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        string? accessKey = null)
     {
         var account = new OrganizationPaymentGateway
         {
@@ -54,13 +58,20 @@ public class OrganizationPaymentGateway : AuditableEntity
             CreatedBy = createdBy
         };
 
-        account.Update(merchantCode, secretEncrypted, isActive, createdBy, now);
+        account.Update(merchantCode, secretEncrypted, isActive, createdBy, now, accessKey);
         return account;
     }
 
-    public void Update(string merchantCode, string? secretEncrypted, bool isActive, Guid changedBy, DateTimeOffset now)
+    public void Update(
+        string merchantCode,
+        string? secretEncrypted,
+        bool isActive,
+        Guid changedBy,
+        DateTimeOffset now,
+        string? accessKey = null)
     {
         var code = merchantCode?.Trim();
+        var key = string.IsNullOrWhiteSpace(accessKey) ? null : accessKey.Trim();
 
         if (string.IsNullOrEmpty(code))
         {
@@ -72,6 +83,21 @@ public class OrganizationPaymentGateway : AuditableEntity
             throw new DomainException($"MerchantCode must not exceed {MerchantCodeMaxLength} characters");
         }
 
+        if (Gateway.UsesAccessKey() && key is null)
+        {
+            throw new DomainException(AccessKeyRequiredMessage);
+        }
+
+        if (!Gateway.UsesAccessKey() && key is not null)
+        {
+            throw new DomainException(AccessKeyNotUsedMessage);
+        }
+
+        if (key is { Length: > AccessKeyMaxLength })
+        {
+            throw new DomainException($"AccessKey must not exceed {AccessKeyMaxLength} characters");
+        }
+
         if (string.IsNullOrEmpty(secretEncrypted) && string.IsNullOrEmpty(SecretEncrypted))
         {
             throw new DomainException(SecretRequiredMessage);
@@ -79,14 +105,15 @@ public class OrganizationPaymentGateway : AuditableEntity
 
         var secretReplaced = !string.IsNullOrEmpty(secretEncrypted);
         var isCreated = !string.IsNullOrEmpty(SecretEncrypted);
-        if (isCreated && (secretReplaced || code != MerchantCode))
+        if (isCreated && (secretReplaced || code != MerchantCode || key != AccessKey))
         {
             _credentialHistories.Add(new OrganizationPaymentGatewayCredentialHistory(
-                Id, CredentialsVersion, MerchantCode, SecretEncrypted, changedBy, now));
+                Id, CredentialsVersion, MerchantCode, SecretEncrypted, changedBy, now, AccessKey));
             CredentialsVersion++;
         }
 
         MerchantCode = code;
+        AccessKey = key;
         SecretEncrypted = secretReplaced ? secretEncrypted! : SecretEncrypted;
         IsActive = isActive;
     }

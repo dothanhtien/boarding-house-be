@@ -216,4 +216,158 @@ public class OrganizationPaymentGatewayTests
         Assert.Equal(DomainErrorKind.Conflict, ex.Kind);
         Assert.Equal(OrganizationPaymentGateway.NotAvailableMessage, ex.Message);
     }
+
+    private static OrganizationPaymentGateway NewMoMoAccount() =>
+        OrganizationPaymentGateway.Create(
+            OrganizationId, PaymentGateway.Momo, "MOMOTEST", "cipher-1", isActive: true, ActorId, Now,
+            accessKey: " TESTACCESSKEY ");
+
+    [Fact]
+    public void Create_MoMo_KeepsTheTrimmedAccessKey()
+    {
+        var account = NewMoMoAccount();
+
+        Assert.Equal((PaymentGateway.Momo, "MOMOTEST", "TESTACCESSKEY"), (account.Gateway, account.MerchantCode, account.AccessKey));
+        Assert.Equal(OrganizationPaymentGateway.FirstCredentialsVersion, account.CredentialsVersion);
+        Assert.Empty(account.CredentialHistories);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Create_MoMoWithoutAccessKey_Throws(string? accessKey)
+    {
+        var ex = Assert.Throws<DomainException>(() => OrganizationPaymentGateway.Create(
+            OrganizationId, PaymentGateway.Momo, "MOMOTEST", "cipher-1", isActive: true, ActorId, Now, accessKey));
+
+        Assert.Equal(OrganizationPaymentGateway.AccessKeyRequiredMessage, ex.Message);
+        Assert.Equal(DomainErrorKind.Validation, ex.Kind);
+    }
+
+    [Fact]
+    public void Create_VnPayWithAccessKey_Throws()
+    {
+        var ex = Assert.Throws<DomainException>(() => OrganizationPaymentGateway.Create(
+            OrganizationId, PaymentGateway.VnPay, "TESTCODE", "cipher-1", isActive: true, ActorId, Now, accessKey: "KEY"));
+
+        Assert.Equal(OrganizationPaymentGateway.AccessKeyNotUsedMessage, ex.Message);
+        Assert.Equal(DomainErrorKind.Validation, ex.Kind);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void Create_VnPayWithoutAccessKey_IsSavedWithoutIt(string? accessKey)
+    {
+        var account = OrganizationPaymentGateway.Create(
+            OrganizationId, PaymentGateway.VnPay, "TESTCODE", "cipher-1", isActive: true, ActorId, Now, accessKey);
+
+        Assert.Null(account.AccessKey);
+    }
+
+    [Fact]
+    public void Create_TooLongAccessKey_Throws()
+    {
+        var ex = Assert.Throws<DomainException>(() => OrganizationPaymentGateway.Create(
+            OrganizationId, PaymentGateway.Momo, "MOMOTEST", "cipher-1", isActive: true, ActorId, Now,
+            accessKey: new string('K', OrganizationPaymentGateway.AccessKeyMaxLength + 1)));
+
+        Assert.Equal("AccessKey must not exceed 100 characters", ex.Message);
+        Assert.Equal(DomainErrorKind.Validation, ex.Kind);
+    }
+
+    // Same rule as the validator, which measures the trimmed value
+    [Fact]
+    public void Create_AccessKeyAtMaxLengthAfterTrim_IsAccepted()
+    {
+        var key = new string('K', OrganizationPaymentGateway.AccessKeyMaxLength);
+
+        var account = OrganizationPaymentGateway.Create(
+            OrganizationId, PaymentGateway.Momo, "MOMOTEST", "cipher-1", isActive: true, ActorId, Now, accessKey: $"  {key}  ");
+
+        Assert.Equal(key, account.AccessKey);
+    }
+
+    [Fact]
+    public void Update_NewAccessKey_RetiresTheCurrentCredentials()
+    {
+        var account = NewMoMoAccount();
+        var changedAt = Now.AddMinutes(10);
+
+        account.Update("MOMOTEST", secretEncrypted: null, isActive: true, ActorId, changedAt, accessKey: "NEWACCESSKEY");
+
+        Assert.Equal((2, "NEWACCESSKEY", "cipher-1"), (account.CredentialsVersion, account.AccessKey, account.SecretEncrypted));
+        var retired = Assert.Single(account.CredentialHistories);
+        Assert.Equal((account.Id, 1, "MOMOTEST", "TESTACCESSKEY", "cipher-1"),
+            (retired.OrganizationPaymentGatewayId, retired.Version, retired.MerchantCode, retired.AccessKey, retired.SecretEncrypted));
+        Assert.Equal((ActorId, changedAt), (retired.ReplacedBy, retired.ReplacedAt));
+    }
+
+    [Fact]
+    public void Update_SameAccessKeyWithSurroundingSpaces_KeepsTheVersion()
+    {
+        var account = NewMoMoAccount();
+
+        account.Update("MOMOTEST", secretEncrypted: null, isActive: false, ActorId, Now.AddMinutes(10), accessKey: "TESTACCESSKEY ");
+
+        Assert.Equal(OrganizationPaymentGateway.FirstCredentialsVersion, account.CredentialsVersion);
+        Assert.Empty(account.CredentialHistories);
+        Assert.False(account.IsActive);
+    }
+
+    [Fact]
+    public void Update_MoMoNewSecret_RetiresTheAccessKeyWithIt()
+    {
+        var account = NewMoMoAccount();
+
+        account.Update("MOMOTEST", "cipher-2", isActive: true, ActorId, Now.AddMinutes(10), accessKey: "TESTACCESSKEY");
+
+        var retired = Assert.Single(account.CredentialHistories);
+        Assert.Equal(("TESTACCESSKEY", "cipher-1"), (retired.AccessKey, retired.SecretEncrypted));
+        Assert.Equal(("TESTACCESSKEY", "cipher-2", 2), (account.AccessKey, account.SecretEncrypted, account.CredentialsVersion));
+    }
+
+    [Fact]
+    public void Update_MoMoSeveralChanges_KeepsEveryRetiredAccessKey()
+    {
+        var account = NewMoMoAccount();
+
+        account.Update("MOMOTEST", null, isActive: true, ActorId, Now.AddMinutes(1), accessKey: "KEY-2");
+        account.Update("MOMOTEST", null, isActive: true, ActorId, Now.AddMinutes(2), accessKey: "KEY-3");
+
+        Assert.Equal(3, account.CredentialsVersion);
+        Assert.Equal(
+            [(1, (string?)"TESTACCESSKEY"), (2, "KEY-2")],
+            account.CredentialHistories.Select(h => (h.Version, h.AccessKey)));
+    }
+
+    [Fact]
+    public void Update_MoMoWithoutAccessKey_ChangesNothing()
+    {
+        var account = NewMoMoAccount();
+
+        var ex = Assert.Throws<DomainException>(
+            () => account.Update("OTHERCODE", "cipher-2", isActive: false, ActorId, Now));
+
+        Assert.Equal(OrganizationPaymentGateway.AccessKeyRequiredMessage, ex.Message);
+        Assert.Equal(("MOMOTEST", "TESTACCESSKEY", "cipher-1", true, 1),
+            (account.MerchantCode, account.AccessKey, account.SecretEncrypted, account.IsActive, account.CredentialsVersion));
+        Assert.Empty(account.CredentialHistories);
+    }
+
+    [Fact]
+    public void Update_VnPayWithAccessKey_ChangesNothing()
+    {
+        var account = NewAccount();
+
+        var ex = Assert.Throws<DomainException>(
+            () => account.Update("OTHERCODE", "cipher-2", isActive: false, ActorId, Now, accessKey: "KEY"));
+
+        Assert.Equal(OrganizationPaymentGateway.AccessKeyNotUsedMessage, ex.Message);
+        Assert.Equal(("TESTCODE", (string?)null, "cipher-1", true),
+            (account.MerchantCode, account.AccessKey, account.SecretEncrypted, account.IsActive));
+        Assert.Empty(account.CredentialHistories);
+    }
 }

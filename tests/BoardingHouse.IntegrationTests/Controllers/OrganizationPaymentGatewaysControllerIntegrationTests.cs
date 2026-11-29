@@ -444,4 +444,156 @@ public class OrganizationPaymentGatewaysControllerIntegrationTests(PostgresApiFa
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
+
+    private Task<HttpResponseMessage> PutMoMoAsync(Guid organizationId, object body) =>
+        _client.PutAsJsonAsync($"/api/organizations/{organizationId}/payment-gateways/momo", body);
+
+    [Fact]
+    public async Task Put_MoMo_SavesAndReturnsTheAccessKeyButNotTheSecret()
+    {
+        var organizationId = await CreateOrganizationAsync();
+
+        var response = await PutMoMoAsync(
+            organizationId, new { merchantCode = "MOMOTEST", accessKey = " TESTACCESSKEY ", secret = Secret, isActive = true });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.DoesNotContain(Secret, await response.Content.ReadAsStringAsync());
+        var account = await ReadDataAsync<OrganizationPaymentGatewayResponse>(response);
+        Assert.Equal(
+            (organizationId, PaymentGateway.Momo, "MOMOTEST", "TESTACCESSKEY", true),
+            (account.OrganizationId, account.Gateway, account.MerchantCode, account.AccessKey, account.IsActive));
+        Assert.Equal(Secret, await ReadSavedSecretAsync(organizationId));
+    }
+
+    [Fact]
+    public async Task Put_MoMo_StoresTheAccessKeyInClear()
+    {
+        var organizationId = await CreateOrganizationAsync();
+
+        await PutMoMoAsync(organizationId, new { merchantCode = "MOMOTEST", accessKey = "TESTACCESSKEY", secret = Secret, isActive = true });
+
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal("TESTACCESSKEY", await context.OrganizationPaymentGateways
+            .Where(g => g.OrganizationId == organizationId)
+            .Select(g => g.AccessKey)
+            .SingleAsync());
+    }
+
+    [Fact]
+    public async Task Put_MoMoWithoutAccessKey_Returns400AndSavesNothing()
+    {
+        var organizationId = await CreateOrganizationAsync();
+
+        var response = await PutMoMoAsync(organizationId, new { merchantCode = "MOMOTEST", secret = Secret, isActive = true });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("AccessKey is required", await response.Content.ReadAsStringAsync());
+        Assert.Equal(0, await CountAccountsAsync(organizationId));
+    }
+
+    [Fact]
+    public async Task Put_MoMoWithBlankAccessKey_Returns400()
+    {
+        var organizationId = await CreateOrganizationAsync();
+
+        var response = await PutMoMoAsync(
+            organizationId, new { merchantCode = "MOMOTEST", accessKey = "  ", secret = Secret, isActive = true });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("AccessKey must not be blank", await response.Content.ReadAsStringAsync());
+        Assert.Equal(0, await CountAccountsAsync(organizationId));
+    }
+
+    [Fact]
+    public async Task Put_VnPayWithAccessKey_Returns400()
+    {
+        var organizationId = await CreateOrganizationAsync();
+
+        var response = await PutVnPayAsync(
+            organizationId, new { merchantCode = "TESTCODE", accessKey = "TESTACCESSKEY", secret = Secret, isActive = true });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("AccessKey is not used", await response.Content.ReadAsStringAsync());
+        Assert.Equal(0, await CountAccountsAsync(organizationId));
+    }
+
+    [Fact]
+    public async Task Put_VnPay_ReturnsANullAccessKey()
+    {
+        var organizationId = await CreateOrganizationAsync();
+
+        var response = await PutVnPayAsync(organizationId, new { merchantCode = "TESTCODE", secret = Secret, isActive = true });
+
+        Assert.Null((await ReadDataAsync<OrganizationPaymentGatewayResponse>(response)).AccessKey);
+    }
+
+    [Fact]
+    public async Task Put_MoMoUpdateWithoutAccessKey_Returns400AndKeepsTheSavedOne()
+    {
+        var organizationId = await CreateOrganizationAsync();
+        await PutMoMoAsync(organizationId, new { merchantCode = "MOMOTEST", accessKey = "TESTACCESSKEY", secret = Secret, isActive = true });
+
+        var response = await PutMoMoAsync(organizationId, new { merchantCode = "MOMOTEST", isActive = false });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var saved = await context.OrganizationPaymentGateways.SingleAsync(g => g.OrganizationId == organizationId);
+        Assert.Equal(("TESTACCESSKEY", true, 1), (saved.AccessKey, saved.IsActive, saved.CredentialsVersion));
+    }
+
+    [Fact]
+    public async Task Put_MoMoNewAccessKey_KeepsTheReplacedOne()
+    {
+        var organizationId = await CreateOrganizationAsync();
+        await PutMoMoAsync(organizationId, new { merchantCode = "MOMOTEST", accessKey = "TESTACCESSKEY", secret = Secret, isActive = true });
+
+        var response = await PutMoMoAsync(organizationId, new { merchantCode = "MOMOTEST", accessKey = "NEWACCESSKEY", isActive = true });
+
+        Assert.Equal("NEWACCESSKEY", (await ReadDataAsync<OrganizationPaymentGatewayResponse>(response)).AccessKey);
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var protector = scope.ServiceProvider.GetRequiredService<ISecretProtector>();
+        var account = await context.OrganizationPaymentGateways.SingleAsync(g => g.OrganizationId == organizationId);
+        var retired = await context.OrganizationPaymentGatewayCredentialHistories
+            .SingleAsync(h => h.OrganizationPaymentGatewayId == account.Id);
+        Assert.Equal((2, "NEWACCESSKEY"), (account.CredentialsVersion, account.AccessKey));
+        Assert.Equal((1, "MOMOTEST", "TESTACCESSKEY", Secret, _actorId),
+            (retired.Version, retired.MerchantCode, retired.AccessKey, protector.Unprotect(retired.SecretEncrypted), retired.ReplacedBy));
+    }
+
+    [Fact]
+    public async Task Put_MoMoSameAccessKey_KeepsTheCredentialsVersion()
+    {
+        var organizationId = await CreateOrganizationAsync();
+        await PutMoMoAsync(organizationId, new { merchantCode = "MOMOTEST", accessKey = "TESTACCESSKEY", secret = Secret, isActive = true });
+
+        await PutMoMoAsync(organizationId, new { merchantCode = "MOMOTEST", accessKey = " TESTACCESSKEY ", isActive = false });
+
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal(1, await context.OrganizationPaymentGateways
+            .Where(g => g.OrganizationId == organizationId)
+            .Select(g => g.CredentialsVersion)
+            .SingleAsync());
+        Assert.Empty(await context.OrganizationPaymentGatewayCredentialHistories.ToListAsync());
+    }
+
+    [Fact]
+    public async Task GetAll_ListsBothGatewaysWithTheirAccessKeys()
+    {
+        var organizationId = await CreateOrganizationAsync();
+        await PutVnPayAsync(organizationId, new { merchantCode = "TESTCODE", secret = Secret, isActive = true });
+        await PutMoMoAsync(organizationId, new { merchantCode = "MOMOTEST", accessKey = "TESTACCESSKEY", secret = Secret, isActive = true });
+
+        var response = await _client.GetAsync($"/api/organizations/{organizationId}/payment-gateways");
+
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain(Secret, body);
+        var accounts = await ReadDataAsync<List<OrganizationPaymentGatewayResponse>>(response);
+        Assert.Equal(
+            [(PaymentGateway.VnPay, (string?)null), (PaymentGateway.Momo, "TESTACCESSKEY")],
+            accounts.Select(a => (a.Gateway, a.AccessKey)).OrderBy(a => a.Gateway));
+    }
 }

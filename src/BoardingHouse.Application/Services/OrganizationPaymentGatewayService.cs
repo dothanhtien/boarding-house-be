@@ -57,7 +57,8 @@ public class OrganizationPaymentGatewayService(
                 secretEncrypted,
                 request.IsActive!.Value,
                 currentUserAccessor.RequiredUser.Id,
-                DateTimeOffset.UtcNow);
+                DateTimeOffset.UtcNow,
+                request.AccessKey);
             await organizationPaymentGatewayRepository.AddAsync(account, cancellationToken);
         }
         else
@@ -67,7 +68,8 @@ public class OrganizationPaymentGatewayService(
                 secretEncrypted,
                 request.IsActive!.Value,
                 currentUserAccessor.RequiredUser.Id,
-                DateTimeOffset.UtcNow);
+                DateTimeOffset.UtcNow,
+                request.AccessKey);
         }
 
         try
