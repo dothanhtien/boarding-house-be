@@ -106,14 +106,29 @@ internal static class SharedTestInfrastructure
             throw new InvalidOperationException("No free Redis database although a slot was acquired.");
         }
 
-        var connectionString = $"{Redis.GetConnectionString()},defaultDatabase={index}";
-        var redisOptions = ConfigurationOptions.Parse(connectionString);
-        redisOptions.AllowAdmin = true;
-        var connection = await ConnectionMultiplexer.ConnectAsync(redisOptions);
+        ConnectionMultiplexer? connection = null;
+        try
+        {
+            var connectionString = $"{Redis.GetConnectionString()},defaultDatabase={index}";
+            var redisOptions = ConfigurationOptions.Parse(connectionString);
+            redisOptions.AllowAdmin = true;
+            connection = await ConnectionMultiplexer.ConnectAsync(redisOptions);
 
-        var database = new TestRedisDatabase(index, connectionString, connection);
-        await database.FlushAsync();
-        return database;
+            var database = new TestRedisDatabase(index, connectionString, connection);
+            await database.FlushAsync();
+            return database;
+        }
+        catch
+        {
+            if (connection is not null)
+            {
+                await connection.DisposeAsync();
+            }
+
+            FreeRedisDatabases.Enqueue(index);
+            RedisDatabaseSlots.Release();
+            throw;
+        }
     }
 
     public static async Task ReturnRedisDatabaseAsync(TestRedisDatabase database)

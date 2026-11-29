@@ -64,6 +64,7 @@ public class LeaseRepositoryIntegrationTests(PostgresContainerFixture fixture)
         Assert.All(
             await verify.LeaseTenants.IgnoreQueryFilters().Where(t => t.LeaseId == leaseId).ToListAsync(),
             t => Assert.NotNull(t.DeletedAt));
+        Assert.Empty(await verify.LeaseUtilityServices.Where(s => s.LeaseId == leaseId).ToListAsync());
         Assert.Single(await verify.LeaseUtilityServices.IgnoreQueryFilters().Where(s => s.LeaseId == leaseId).ToListAsync());
     }
 

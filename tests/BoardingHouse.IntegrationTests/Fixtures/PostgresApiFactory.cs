@@ -22,8 +22,8 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     // hosts of test classes running in parallel are built one at a time.
     private static readonly SemaphoreSlim HostBuildLock = new(1, 1);
 
-    private TestDatabase _database = null!;
-    private TestRedisDatabase _redis = null!;
+    private TestDatabase? _database;
+    private TestRedisDatabase? _redis;
 
     public FakeStorageProvider Storage { get; } = new();
     public FakeMoMoApi MoMo { get; } = new();
@@ -50,8 +50,8 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         {
             config.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:DefaultConnection"] = _database.ConnectionString,
-                ["ConnectionStrings:Redis"] = _redis.ConnectionString,
+                ["ConnectionStrings:DefaultConnection"] = _database!.ConnectionString,
+                ["ConnectionStrings:Redis"] = _redis!.ConnectionString,
                 ["Serilog:MinimumLevel:Default"] = "Warning",
                 ["Jwt:Secret"] = TestJwtOptions.Secret,
                 ["Redis:UserCacheTtlSeconds"] = "1",
@@ -72,8 +72,20 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         var database = SharedTestInfrastructure.CreateDatabaseAsync();
         var redis = SharedTestInfrastructure.RentRedisDatabaseAsync();
-        _database = await database;
-        _redis = await redis;
+        try
+        {
+            await Task.WhenAll(database, redis);
+        }
+        catch
+        {
+            _database = database.IsCompletedSuccessfully ? database.Result : null;
+            _redis = redis.IsCompletedSuccessfully ? redis.Result : null;
+            await ReleaseSharedResourcesAsync(suppressErrors: true);
+            throw;
+        }
+
+        _database = database.Result;
+        _redis = redis.Result;
 
         await BuildHostAsync(this);
     }
@@ -109,7 +121,7 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         Storage.FailOnDelete = false;
         MoMo.Reset();
 
-        await _redis.FlushAsync();
+        await _redis!.FlushAsync();
     }
 
     public async Task GrantPlatformAdminRoleAsync(Guid userId)
@@ -133,9 +145,35 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     async Task IAsyncLifetime.DisposeAsync()
     {
-        await base.DisposeAsync();
-        await Task.WhenAll(
-            SharedTestInfrastructure.DropDatabaseAsync(_database),
-            SharedTestInfrastructure.ReturnRedisDatabaseAsync(_redis));
+        var hostStopped = false;
+        try
+        {
+            await base.DisposeAsync();
+            hostStopped = true;
+        }
+        finally
+        {
+            await ReleaseSharedResourcesAsync(suppressErrors: !hostStopped);
+        }
+    }
+
+    // suppressErrors while another exception is in flight: that one says what went wrong, a failed cleanup does not.
+    private async Task ReleaseSharedResourcesAsync(bool suppressErrors)
+    {
+        var database = _database;
+        var redis = _redis;
+        _database = null;
+        _redis = null;
+
+        var release = Task.WhenAll(
+            database is null ? Task.CompletedTask : SharedTestInfrastructure.DropDatabaseAsync(database),
+            redis is null ? Task.CompletedTask : SharedTestInfrastructure.ReturnRedisDatabaseAsync(redis));
+        try
+        {
+            await release;
+        }
+        catch when (suppressErrors)
+        {
+        }
     }
 }
