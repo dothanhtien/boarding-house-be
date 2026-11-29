@@ -47,7 +47,10 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
                 ["Cloudinary:ApiKey"] = "test-key",
                 ["Cloudinary:ApiSecret"] = "test-secret",
                 ["VnPay:PaymentUrl"] = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html",
-                ["VnPay:ReturnUrl"] = "https://app.test/payments/vnpay-return"
+                ["VnPay:ReturnUrl"] = "https://app.test/payments/vnpay-return",
+                ["MoMo:BaseUrl"] = "https://test-payment.momo.vn",
+                ["MoMo:RedirectUrl"] = "https://app.test/payments/momo-return",
+                ["MoMo:IpnUrl"] = "https://api.test/api/payment-gateways/momo/ipn"
             });
         });
     }

@@ -41,6 +41,9 @@ services:
       Cloudinary__ApiSecret: ${CLOUDINARY_API_SECRET}
       VnPay__PaymentUrl: ${VNPAY_PAYMENT_URL}
       VnPay__ReturnUrl: ${VNPAY_RETURN_URL}
+      MoMo__BaseUrl: ${MOMO_BASE_URL}
+      MoMo__RedirectUrl: ${MOMO_REDIRECT_URL}
+      MoMo__IpnUrl: ${MOMO_IPN_URL}
       BackgroundJobs__Enabled: ${BACKGROUND_JOBS_ENABLED:-true}
       BackgroundJobs__DashboardEnabled: ${BACKGROUND_JOBS_DASHBOARD_ENABLED:-false}
     ports:

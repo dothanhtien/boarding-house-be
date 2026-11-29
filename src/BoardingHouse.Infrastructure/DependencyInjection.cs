@@ -19,6 +19,7 @@ using BoardingHouse.Infrastructure.Queries;
 using BoardingHouse.Infrastructure.Repositories;
 using BoardingHouse.Infrastructure.Services;
 using BoardingHouse.Infrastructure.Services.Caching;
+using BoardingHouse.Infrastructure.Services.PaymentGateways.MoMo;
 using BoardingHouse.Infrastructure.Services.PaymentGateways.VnPay;
 using BoardingHouse.Infrastructure.Services.Security;
 using BoardingHouse.Infrastructure.Services.Storage;
@@ -118,7 +119,14 @@ public static class DependencyInjection
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
+        services.AddOptions<MoMoOptions>()
+            .Bind(configuration.GetSection(MoMoOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
         services.AddSingleton<IPaymentGateway, VnPayGateway>();
+        services.AddHttpClient<IPaymentGateway, MoMoGateway>(
+            MoMoGateway.HttpClientName, client => client.Timeout = MoMoGateway.RequestTimeout);
 
         return services;
     }
