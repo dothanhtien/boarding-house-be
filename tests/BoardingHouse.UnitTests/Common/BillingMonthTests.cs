@@ -66,11 +66,12 @@ public class BillingMonthTests
     {
         var june = BillingMonth.Of(new DateOnly(2026, 6, 15));
         var july = june.AddMonths(1);
+        var sameJune = BillingMonth.Of(new DateOnly(2026, 6, 1));
 
         Assert.True(june < july);
         Assert.True(july > june);
-        Assert.False(june < june);
-        Assert.False(june > june);
+        Assert.False(june < sameJune);
+        Assert.False(june > sameJune);
     }
 
     [Fact]
