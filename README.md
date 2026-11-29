@@ -320,10 +320,12 @@ only what differs is listed here.
    | `MoMo:BaseUrl` | `MOMO_BASE_URL` | sandbox `https://test-payment.momo.vn`, production `https://payment.momo.vn` |
    | `MoMo:RedirectUrl` | `MOMO_REDIRECT_URL` | e.g. `https://app.example.com/tenant-portal/payments/momo-return` (frontend) |
    | `MoMo:IpnUrl` | `MOMO_IPN_URL` | `https://<api-host>/api/payment-gateways/momo/ipn` — sent with every order, nothing to register in a portal |
+   | `MoMo:RequestType` | `MOMO_REQUEST_TYPE` | what MoMo's page offers: `payWithMethod` (default: wallet and cards, the tenant picks), `captureWallet` (MoMo wallet only), `payWithATM` (Napas domestic cards / bank accounts) or `payWithCC` (Visa / Master / JCB). Cards only work once MoMo has enabled them in the merchant's contract: until then set `captureWallet` |
 
-   The API does not start without them. `appsettings.Development.json` points to the sandbox with an IPN URL on
-   localhost, which MoMo cannot reach: set `MoMo__IpnUrl` to a tunnel URL to test the IPN
-   (`cloudflared tunnel --url http://localhost:5066`), or rely on the return page.
+   The API does not start without the three URLs, with an `http` `BaseUrl`, or with an unknown `RequestType`.
+   `appsettings.Development.json` points to the sandbox with an IPN URL on localhost, which MoMo cannot reach: set
+   `MoMo__IpnUrl` to a tunnel URL to test the IPN (`cloudflared tunnel --url http://localhost:5066`), or rely on the
+   return page.
 2. **Merchant account per organization** — MoMo gives three credentials:
 
    ```http

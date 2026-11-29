@@ -191,7 +191,7 @@ public class PaymentPersistenceTests(PostgresContainerFixture fixture)
         }));
     }
 
-    // deposit_returns does not exist yet: the column has no FK until TICKET-056
+    // deposit_returns does not exist yet: the column has no FK until TICKET-059
     [Fact]
     public async Task DepositRefundPayment_WithoutInvoice_IsAllowed()
     {
