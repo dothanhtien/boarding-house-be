@@ -64,4 +64,32 @@ public class UpsertOrganizationPaymentGatewayRequestValidatorTests
         _validator.TestValidate(Valid() with { IsActive = null })
             .ShouldHaveValidationErrorFor(x => x.IsActive)
             .WithErrorMessage("IsActive is required");
+
+    // Required or not depends on the gateway in the route: the entity decides
+    [Fact]
+    public void WithoutAccessKey_Passes() =>
+        _validator.TestValidate(Valid() with { AccessKey = null }).ShouldNotHaveAnyValidationErrors();
+
+    [Fact]
+    public void WithAccessKey_Passes() =>
+        _validator.TestValidate(Valid() with { AccessKey = "TESTACCESSKEY" }).ShouldNotHaveAnyValidationErrors();
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void BlankAccessKey_Fails(string accessKey) =>
+        _validator.TestValidate(Valid() with { AccessKey = accessKey })
+            .ShouldHaveValidationErrorFor(x => x.AccessKey)
+            .WithErrorMessage("AccessKey must not be blank");
+
+    [Fact]
+    public void TooLongAccessKey_Fails() =>
+        _validator.TestValidate(Valid() with { AccessKey = new string('K', 101) })
+            .ShouldHaveValidationErrorFor(x => x.AccessKey)
+            .WithErrorMessage("AccessKey must not exceed 100 characters");
+
+    [Fact]
+    public void AccessKeyAtMaxLengthWithSurroundingSpaces_Passes() =>
+        _validator.TestValidate(Valid() with { AccessKey = $"  {new string('K', 100)}  " })
+            .ShouldNotHaveAnyValidationErrors();
 }

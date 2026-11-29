@@ -15,6 +15,7 @@ public class OrganizationPaymentGatewayCredentialHistoryConfiguration
             .HasDatabaseName(UniqueIndexNames.OrganizationPaymentGatewayCredentialHistoryGatewayIdVersion);
 
         builder.Property(h => h.MerchantCode).HasMaxLength(OrganizationPaymentGateway.MerchantCodeMaxLength);
+        builder.Property(h => h.AccessKey).HasMaxLength(OrganizationPaymentGateway.AccessKeyMaxLength);
         builder.Property(h => h.SecretEncrypted).HasColumnType("text");
 
         builder.HasOne<User>()

@@ -5,6 +5,7 @@ using System.Text.Json;
 using BoardingHouse.Application.Services.PaymentGateways;
 using BoardingHouse.Domain.Entities;
 using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Infrastructure.Services.PaymentGateways;
 using BoardingHouse.Infrastructure.Services.PaymentGateways.VnPay;
 
 namespace BoardingHouse.UnitTests.Services.PaymentGateways;
@@ -106,16 +107,6 @@ public class VnPayGatewayTests
         Assert.True(VnPaySignature.Verify(query.ToDictionary(q => q.Key, q => q.Value.ToString()), Secret));
     }
 
-    [Theory]
-    [InlineData("https://app.test/return", "https://app.test/return?invoiceId=3c9d2e7f-1a4b-4c5d-8e6f-7a8b9c0d1e2f")]
-    [InlineData("https://app.test/return?lang=vi", "https://app.test/return?lang=vi&invoiceId=3c9d2e7f-1a4b-4c5d-8e6f-7a8b9c0d1e2f")]
-    [InlineData("https://app.test/return?", "https://app.test/return?invoiceId=3c9d2e7f-1a4b-4c5d-8e6f-7a8b9c0d1e2f")]
-    [InlineData("https://app.test/return?lang=vi&", "https://app.test/return?lang=vi&invoiceId=3c9d2e7f-1a4b-4c5d-8e6f-7a8b9c0d1e2f")]
-    [InlineData("https://app.test/return#top", "https://app.test/return?invoiceId=3c9d2e7f-1a4b-4c5d-8e6f-7a8b9c0d1e2f#top")]
-    [InlineData("https://app.test/return?lang=vi#/a?b=1", "https://app.test/return?lang=vi&invoiceId=3c9d2e7f-1a4b-4c5d-8e6f-7a8b9c0d1e2f#/a?b=1")]
-    public void ReturnUrlOf_AddsTheInvoiceIdAsAQueryParameter(string returnUrl, string expected) =>
-        Assert.Equal(expected, VnPayGateway.ReturnUrlOf(returnUrl, InvoiceId));
-
     [Fact]
     public async Task CreateCheckout_ReturnUrlWithAQuery_IsEncodedIntoOneSignedField()
     {
@@ -143,7 +134,7 @@ public class VnPayGatewayTests
     {
         // VNPay appends its vnp_* fields to our return URL; invoiceId is not part of what it signed
         var fields = Signed(IpnFields());
-        fields[VnPayGateway.InvoiceIdParameter] = InvoiceId.ToString();
+        fields[GatewayReturnUrl.InvoiceIdParameter] = InvoiceId.ToString();
 
         Assert.True(_gateway.VerifyCallback(Callback(fields), Credentials));
     }

@@ -14,6 +14,12 @@ public class UpsertOrganizationPaymentGatewayRequestValidator : AbstractValidato
             .Must(code => code.Trim().Length <= OrganizationPaymentGateway.MerchantCodeMaxLength)
             .WithMessage($"MerchantCode must not exceed {OrganizationPaymentGateway.MerchantCodeMaxLength} characters");
 
+        RuleFor(x => x.AccessKey)
+            .Must(key => !string.IsNullOrWhiteSpace(key)).WithMessage("AccessKey must not be blank")
+            .Must(key => key!.Trim().Length <= OrganizationPaymentGateway.AccessKeyMaxLength)
+            .WithMessage($"AccessKey must not exceed {OrganizationPaymentGateway.AccessKeyMaxLength} characters")
+            .When(x => x.AccessKey is not null);
+
         RuleFor(x => x.Secret)
             .Must(secret => !string.IsNullOrWhiteSpace(secret)).WithMessage("Secret must not be blank")
             .MaximumLength(SecretMaxLength).WithMessage($"Secret must not exceed {SecretMaxLength} characters")
