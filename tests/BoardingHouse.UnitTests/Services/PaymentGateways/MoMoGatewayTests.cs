@@ -467,7 +467,10 @@ public class MoMoGatewayTests
     {
         _handler.Respond = _ => Json(HttpStatusCode.OK, new
         {
-            resultCode = 0, message = "Successful.", payUrl = PayUrl, signature = "response-signature"
+            resultCode = 0,
+            message = "Successful.",
+            payUrl = PayUrl,
+            signature = "response-signature"
         });
 
         var checkout = await _gateway.CreateCheckoutAsync(CheckoutRequest());
@@ -623,7 +626,6 @@ public class MoMoGatewayTests
     public void Options_UnknownRequestType_IsRejected(string requestType) =>
         Assert.False(new MoMoOptions { RequestType = requestType }.HasKnownRequestType);
 
-    // payType values as understood when TICKET-054 was written: check them against a real sandbox IPN
     [Theory]
     [InlineData("napas")]
     [InlineData("credit")]

@@ -5,22 +5,25 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using StackExchange.Redis;
-using Testcontainers.PostgreSql;
-using Testcontainers.Redis;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Infrastructure.Persistence.Seed;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Entities;
+using BoardingHouse.Application.Services.Security;
 using BoardingHouse.Application.Services.Storage;
 using BoardingHouse.Infrastructure.Services.PaymentGateways.MoMo;
+using BoardingHouse.Infrastructure.Services.Security;
 
 namespace BoardingHouse.IntegrationTests.Fixtures;
 
 public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("postgres:17-alpine").Build();
-    private readonly RedisContainer _redis = new RedisBuilder("redis:7-alpine").Build();
+    // Building a host runs Program.Main, which swaps the static Serilog logger and registers Mapster's global config;
+    // hosts of test classes running in parallel are built one at a time.
+    private static readonly SemaphoreSlim HostBuildLock = new(1, 1);
+
+    private TestDatabase _database = null!;
+    private TestRedisDatabase _redis = null!;
 
     public FakeStorageProvider Storage { get; } = new();
     public FakeMoMoApi MoMo { get; } = new();
@@ -35,6 +38,9 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             services.RemoveAll<IStorageProvider>();
             services.AddSingleton<IStorageProvider>(Storage);
 
+            services.RemoveAll<IPasswordHasher>();
+            services.AddSingleton<IPasswordHasher>(new BcryptPasswordHasher(workFactor: 4));
+
             // Configures the named client only: AddHttpClient<IPaymentGateway, MoMoGateway> again would register a
             // second MoMo adapter
             services.AddHttpClient(MoMoGateway.HttpClientName).ConfigurePrimaryHttpMessageHandler(MoMo.CreateHandler);
@@ -44,8 +50,9 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         {
             config.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:DefaultConnection"] = _container.GetConnectionString(),
-                ["ConnectionStrings:Redis"] = _redis.GetConnectionString(),
+                ["ConnectionStrings:DefaultConnection"] = _database.ConnectionString,
+                ["ConnectionStrings:Redis"] = _redis.ConnectionString,
+                ["Serilog:MinimumLevel:Default"] = "Warning",
                 ["Jwt:Secret"] = TestJwtOptions.Secret,
                 ["Redis:UserCacheTtlSeconds"] = "1",
                 ["Cors:AllowedOrigins:0"] = "https://allowed.example.com",
@@ -63,15 +70,32 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        await Task.WhenAll(_container.StartAsync(), _redis.StartAsync());
+        var database = SharedTestInfrastructure.CreateDatabaseAsync();
+        var redis = SharedTestInfrastructure.RentRedisDatabaseAsync();
+        _database = await database;
+        _redis = await redis;
 
-        var options = new DbContextOptionsBuilder<AppDbContext>()
-            .UseNpgsql(_container.GetConnectionString())
-            .UseSnakeCaseNamingConvention()
-            .Options;
-        await using (var context = new AppDbContext(options))
+        await BuildHostAsync(this);
+    }
+
+    // WithWebHostBuilder builds its host lazily, outside HostBuildLock: use this instead.
+    public async Task<WebApplicationFactory<Program>> WithWebHostBuilderAsync(Action<IWebHostBuilder> configuration)
+    {
+        var derived = WithWebHostBuilder(configuration);
+        await BuildHostAsync(derived);
+        return derived;
+    }
+
+    private static async Task BuildHostAsync(WebApplicationFactory<Program> factory)
+    {
+        await HostBuildLock.WaitAsync();
+        try
         {
-            await context.Database.MigrateAsync();
+            _ = factory.Services;
+        }
+        finally
+        {
+            HostBuildLock.Release();
         }
     }
 
@@ -79,33 +103,13 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         using var scope = Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await context.Database.ExecuteSqlRawAsync(
-            """
-            TRUNCATE TABLE
-                users, refresh_tokens,
-                roles, permissions, user_roles, role_permissions,
-                organizations, organization_settings,
-                properties, rooms, room_amenities, room_assets, room_asset_condition_histories,
-                room_asset_condition_history_media,
-                utility_services, utility_readings,
-                leases, lease_tenants, lease_status_histories, lease_utility_services,
-                invoices, invoice_items, invoice_status_histories, invoice_number_sequences,
-                invoice_generation_runs,
-                payments, payment_transactions, organization_payment_gateways, organization_payment_gateway_credential_histories,
-                media_assets,
-                tenant_profiles
-            CASCADE
-            """);
+        await context.Database.ExecuteSqlRawAsync(SharedTestInfrastructure.TruncateAllTablesSql);
 
         Storage.Files.Clear();
         Storage.FailOnDelete = false;
         MoMo.Reset();
 
-        var redisOptions = ConfigurationOptions.Parse(_redis.GetConnectionString());
-        redisOptions.AllowAdmin = true;
-
-        await using var connection = await ConnectionMultiplexer.ConnectAsync(redisOptions);
-        await connection.GetServer(connection.GetEndPoints().Single()).FlushDatabaseAsync();
+        await _redis.FlushAsync();
     }
 
     public async Task GrantPlatformAdminRoleAsync(Guid userId)
@@ -129,7 +133,9 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     async Task IAsyncLifetime.DisposeAsync()
     {
-        await Task.WhenAll(_container.DisposeAsync().AsTask(), _redis.DisposeAsync().AsTask());
         await base.DisposeAsync();
+        await Task.WhenAll(
+            SharedTestInfrastructure.DropDatabaseAsync(_database),
+            SharedTestInfrastructure.ReturnRedisDatabaseAsync(_redis));
     }
 }

@@ -1,10 +1,10 @@
 using Mapster;
-using BoardingHouse.Application.Common;
 using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
+using BoardingHouse.Application.Services.Security;
 using BoardingHouse.Application.Services.Storage;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Entities;
@@ -18,6 +18,7 @@ public class AuthService(
     IUnitOfWork unitOfWork,
     ITokenService tokenService,
     IStorageProvider storageProvider,
+    IPasswordHasher passwordHasher,
     ILogger<AuthService> logger) : IAuthService
 {
     public async Task<UserResponse> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken = default)
@@ -33,7 +34,7 @@ public class AuthService(
             throw new AppConflictException("Email or phone already in use");
         }
 
-        var user = User.Register(email, phone, PasswordHasher.Hash(request.Password), request.FullName, SentinelActors.SelfRegistration);
+        var user = User.Register(email, phone, passwordHasher.Hash(request.Password), request.FullName, SentinelActors.SelfRegistration);
 
         await userRepository.AddAsync(user, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
@@ -68,7 +69,7 @@ public class AuthService(
         var user = userWithAvatar?.Entity;
 
         if (user is null
-            || !PasswordHasher.Verify(request.Password, user.PasswordHash)
+            || !passwordHasher.Verify(request.Password, user.PasswordHash)
             || !user.IsActive)
         {
             logger.LogWarning("Login failed for {Identifier} from {IpAddress}", isEmail ? EmailAddress.Mask(identifier) : PhoneNumber.Mask(identifier), ipAddress);

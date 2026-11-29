@@ -87,16 +87,16 @@ public class LeaseTests
         bool isActive = true,
         UtilityBillingMethod billingMethod = UtilityBillingMethod.Fixed,
         Guid? propertyId = null) => TestEntities.New<UtilityService>(new
-    {
-        PropertyId = propertyId ?? PropertyId,
-        Name = "Service",
-        Type = UtilityType.Other,
-        BillingMethod = billingMethod,
-        Unit = "month",
-        DefaultUnitPrice = defaultUnitPrice,
-        IsActive = isActive,
-        CreatedBy = SentinelActors.System
-    });
+        {
+            PropertyId = propertyId ?? PropertyId,
+            Name = "Service",
+            Type = UtilityType.Other,
+            BillingMethod = billingMethod,
+            Unit = "month",
+            DefaultUnitPrice = defaultUnitPrice,
+            IsActive = isActive,
+            CreatedBy = SentinelActors.System
+        });
 
     private static readonly IReadOnlyDictionary<Guid, User> NoUsers = new Dictionary<Guid, User>();
 
@@ -772,8 +772,6 @@ public class LeaseTests
 
         Assert.Empty(lease.UtilityServices);
     }
-
-    // ---- TICKET-047 ----
 
     [Theory]
     [InlineData(0)]

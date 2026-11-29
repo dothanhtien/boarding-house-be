@@ -1,3 +1,4 @@
+using BoardingHouse.Infrastructure.Services.Security;
 using BoardingHouse.UnitTests.Common;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -46,6 +47,7 @@ public class UserServiceTests
             _mediaAttachmentService.Object,
             _storageProvider.Object,
             _currentUserAccessor.Object,
+            new BcryptPasswordHasher(workFactor: 4),
             NullLogger<UserService>.Instance);
     }
 
