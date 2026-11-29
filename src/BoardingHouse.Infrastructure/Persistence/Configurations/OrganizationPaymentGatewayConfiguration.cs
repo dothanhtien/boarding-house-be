@@ -19,6 +19,7 @@ public class OrganizationPaymentGatewayConfiguration : IEntityTypeConfiguration<
             .HasMaxLength(20);
 
         builder.Property(g => g.MerchantCode).HasMaxLength(OrganizationPaymentGateway.MerchantCodeMaxLength);
+        builder.Property(g => g.AccessKey).HasMaxLength(OrganizationPaymentGateway.AccessKeyMaxLength);
         builder.Property(g => g.SecretEncrypted).HasColumnType("text");
 
         builder.HasOne<Organization>()

@@ -37,22 +37,32 @@ public class OnlinePaymentPersistenceTests(PostgresContainerFixture fixture)
         return (organizationId, payment.Id, staffId);
     }
 
-    private static OrganizationPaymentGateway Account(Guid organizationId, Guid createdBy, string merchantCode = "TESTCODE") =>
+    private static OrganizationPaymentGateway Account(
+        Guid organizationId,
+        Guid createdBy,
+        string merchantCode = "TESTCODE",
+        PaymentGateway gateway = PaymentGateway.VnPay,
+        string? accessKey = null) =>
         TestEntities.New<OrganizationPaymentGateway>(new
         {
             OrganizationId = organizationId,
-            Gateway = PaymentGateway.VnPay,
+            Gateway = gateway,
             MerchantCode = merchantCode,
+            AccessKey = accessKey,
             SecretEncrypted = "CfDJ8-ciphertext",
             IsActive = true,
             CreatedBy = createdBy
         });
 
-    private static PaymentTransaction Callback(Guid? paymentId, PaymentTransactionStatus status, string? gatewayTransactionId) =>
+    private static PaymentTransaction Callback(
+        Guid? paymentId,
+        PaymentTransactionStatus status,
+        string? gatewayTransactionId,
+        PaymentGateway gateway = PaymentGateway.VnPay) =>
         TestEntities.New<PaymentTransaction>(new
         {
             PaymentId = paymentId,
-            Gateway = PaymentGateway.VnPay,
+            Gateway = gateway,
             Type = PaymentTransactionType.Callback,
             Status = status,
             GatewayTransactionId = gatewayTransactionId,
@@ -313,5 +323,161 @@ public class OnlinePaymentPersistenceTests(PostgresContainerFixture fixture)
         await context.SaveChangesAsync();
 
         Assert.Equal(2, await context.PaymentTransactions.CountAsync());
+    }
+
+    [Fact]
+    public async Task OrganizationPaymentGateway_MoMoWithAccessKey_RoundTrips()
+    {
+        var (organizationId, _, staffId) = await SeedPaymentAsync();
+        var account = Account(organizationId, staffId, "MOMOTEST", PaymentGateway.Momo, accessKey: "TESTACCESSKEY");
+
+        await using (var context = fixture.CreateContext())
+        {
+            context.OrganizationPaymentGateways.Add(account);
+            await context.SaveChangesAsync();
+        }
+
+        await using var readContext = fixture.CreateContext();
+        var saved = await readContext.OrganizationPaymentGateways.SingleAsync(g => g.Id == account.Id);
+        Assert.Equal((PaymentGateway.Momo, "MOMOTEST", "TESTACCESSKEY"), (saved.Gateway, saved.MerchantCode, saved.AccessKey));
+        Assert.Equal("MOMO", await readContext.Database
+            .SqlQuery<string>($"SELECT gateway AS \"Value\" FROM organization_payment_gateways WHERE id = {account.Id}")
+            .SingleAsync());
+    }
+
+    [Fact]
+    public async Task OrganizationPaymentGateway_WithoutAccessKey_IsStoredAsNull()
+    {
+        var (organizationId, _, staffId) = await SeedPaymentAsync();
+        var account = Account(organizationId, staffId);
+
+        await using var context = fixture.CreateContext();
+        context.OrganizationPaymentGateways.Add(account);
+        await context.SaveChangesAsync();
+
+        Assert.True(await context.Database
+            .SqlQuery<bool>($"SELECT access_key IS NULL AS \"Value\" FROM organization_payment_gateways WHERE id = {account.Id}")
+            .SingleAsync());
+    }
+
+    [Fact]
+    public async Task OrganizationPaymentGateway_AccessKeyAtTheColumnLength_IsSaved()
+    {
+        var (organizationId, _, staffId) = await SeedPaymentAsync();
+        var accessKey = new string('K', OrganizationPaymentGateway.AccessKeyMaxLength);
+
+        await using var context = fixture.CreateContext();
+        context.OrganizationPaymentGateways.Add(Account(organizationId, staffId, "MOMOTEST", PaymentGateway.Momo, accessKey));
+        await context.SaveChangesAsync();
+
+        Assert.Equal(accessKey, await context.OrganizationPaymentGateways.Select(g => g.AccessKey).SingleAsync());
+    }
+
+    [Fact]
+    public async Task OrganizationPaymentGateway_AccessKeyLongerThanTheColumn_IsRejected()
+    {
+        var (organizationId, _, staffId) = await SeedPaymentAsync();
+        var accessKey = new string('K', OrganizationPaymentGateway.AccessKeyMaxLength + 1);
+
+        await using var context = fixture.CreateContext();
+        context.OrganizationPaymentGateways.Add(Account(organizationId, staffId, "MOMOTEST", PaymentGateway.Momo, accessKey));
+
+        var ex = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+
+        Assert.Equal(PostgresErrorCodes.StringDataRightTruncation, (ex.InnerException as PostgresException)?.SqlState);
+    }
+
+    [Fact]
+    public async Task OrganizationPaymentGateway_VnPayAndMoMoOfOneOrganization_AreBothAllowed()
+    {
+        var (organizationId, _, staffId) = await SeedPaymentAsync();
+
+        await using var context = fixture.CreateContext();
+        context.OrganizationPaymentGateways.Add(Account(organizationId, staffId));
+        context.OrganizationPaymentGateways.Add(
+            Account(organizationId, staffId, "MOMOTEST", PaymentGateway.Momo, accessKey: "TESTACCESSKEY"));
+        await context.SaveChangesAsync();
+
+        Assert.Equal(
+            [PaymentGateway.Momo, PaymentGateway.VnPay],
+            await context.OrganizationPaymentGateways.Select(g => g.Gateway).OrderBy(g => g).ToListAsync());
+    }
+
+    [Fact]
+    public async Task CredentialHistory_AccessKey_RoundTrips()
+    {
+        var (organizationId, _, staffId) = await SeedPaymentAsync();
+        var account = Account(organizationId, staffId, "MOMOTEST", PaymentGateway.Momo, accessKey: "NEWACCESSKEY");
+
+        await using (var context = fixture.CreateContext())
+        {
+            context.OrganizationPaymentGateways.Add(account);
+            context.OrganizationPaymentGatewayCredentialHistories.Add(new OrganizationPaymentGatewayCredentialHistory(
+                account.Id, version: 1, "MOMOTEST", "cipher-1", staffId, Now, accessKey: "OLDACCESSKEY"));
+            await context.SaveChangesAsync();
+        }
+
+        await using var readContext = fixture.CreateContext();
+        var retired = await readContext.OrganizationPaymentGatewayCredentialHistories.SingleAsync();
+        Assert.Equal((1, "MOMOTEST", "OLDACCESSKEY"), (retired.Version, retired.MerchantCode, retired.AccessKey));
+    }
+
+    [Fact]
+    public async Task CredentialHistory_OfAVnPayAccount_HasNoAccessKey()
+    {
+        var (organizationId, _, staffId) = await SeedPaymentAsync();
+        var account = await SaveCreatedAccountAsync(organizationId, staffId);
+
+        await using (var context = fixture.CreateContext())
+        {
+            var tracked = await context.OrganizationPaymentGateways.SingleAsync(g => g.Id == account.Id);
+            tracked.Update("OTHERCODE", "cipher-2", isActive: true, staffId, Now.AddMinutes(1));
+            await context.SaveChangesAsync();
+        }
+
+        await using var readContext = fixture.CreateContext();
+        Assert.Null(await readContext.OrganizationPaymentGatewayCredentialHistories.Select(h => h.AccessKey).SingleAsync());
+    }
+
+    [Fact]
+    public async Task PaymentTransaction_MoMoGateway_IsStoredAsMOMO()
+    {
+        var (_, paymentId, _) = await SeedPaymentAsync();
+        var callback = Callback(paymentId, PaymentTransactionStatus.Success, "4088878653", PaymentGateway.Momo);
+
+        await using var context = fixture.CreateContext();
+        context.PaymentTransactions.Add(callback);
+        await context.SaveChangesAsync();
+
+        Assert.Equal("MOMO", await context.Database
+            .SqlQuery<string>($"SELECT gateway AS \"Value\" FROM payment_transactions WHERE id = {callback.Id}")
+            .SingleAsync());
+    }
+
+    // Transaction ids are only unique per gateway: VNPay's and MoMo's numbering may collide
+    [Fact]
+    public async Task PaymentTransaction_SameGatewayTransactionIdOnTwoGateways_IsAllowed()
+    {
+        var (_, paymentId, _) = await SeedPaymentAsync();
+        await using var context = fixture.CreateContext();
+        context.PaymentTransactions.Add(Callback(paymentId, PaymentTransactionStatus.Success, "14123456"));
+        context.PaymentTransactions.Add(Callback(paymentId, PaymentTransactionStatus.Success, "14123456", PaymentGateway.Momo));
+
+        await context.SaveChangesAsync();
+
+        Assert.Equal(2, await context.PaymentTransactions.CountAsync());
+    }
+
+    [Fact]
+    public async Task PaymentTransaction_TwoSuccessfulMoMoCallbacksOfOneTransaction_AreRejected()
+    {
+        var (_, paymentId, _) = await SeedPaymentAsync();
+        await using var context = fixture.CreateContext();
+        context.PaymentTransactions.Add(Callback(paymentId, PaymentTransactionStatus.Success, "4088878653", PaymentGateway.Momo));
+        context.PaymentTransactions.Add(Callback(paymentId, PaymentTransactionStatus.Success, "4088878653", PaymentGateway.Momo));
+
+        var ex = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+
+        Assert.Equal(UniqueIndexNames.PaymentTransactionGatewayGatewayTransactionId, ConstraintOf(ex));
     }
 }

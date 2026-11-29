@@ -6,6 +6,7 @@ namespace BoardingHouse.Domain.Entities;
 public class OrganizationPaymentGateway : AuditableEntity
 {
     public const int MerchantCodeMaxLength = 50;
+    public const int AccessKeyMaxLength = 100;
     public const int FirstCredentialsVersion = 1;
     public const string NotAvailableMessage = "Online payment through this gateway is not available for the organization";
     public const string SecretRequiredMessage = "Secret is required";
@@ -13,6 +14,12 @@ public class OrganizationPaymentGateway : AuditableEntity
     public Guid OrganizationId { get; private set; }
     public PaymentGateway Gateway { get; private set; }
     public string MerchantCode { get; private set; } = null!;
+
+    /// <summary>
+    /// MoMo accessKey: part of the signed data but useless without the secret, so it is stored and returned in clear.
+    /// Null for gateways that have none (<see cref="PaymentGatewayExtensions.UsesAccessKey"/>).
+    /// </summary>
+    public string? AccessKey { get; private set; }
 
     public string SecretEncrypted { get; private set; } = null!;
 

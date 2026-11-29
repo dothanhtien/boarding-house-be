@@ -13,6 +13,33 @@ public class PaymentGatewayExtensionsTests
         Assert.Equal(PaymentMethod.VnPay, PaymentGateway.VnPay.ToPaymentMethod());
     }
 
+    [Fact]
+    public void ToPaymentMethod_Momo_IsMomo()
+    {
+        Assert.Equal(PaymentMethod.Momo, PaymentGateway.Momo.ToPaymentMethod());
+    }
+
+    [Theory]
+    [InlineData(PaymentGateway.Momo, true)]
+    [InlineData(PaymentGateway.VnPay, false)]
+    public void UsesAccessKey_OnlyMoMo(PaymentGateway gateway, bool expected)
+    {
+        Assert.Equal(expected, gateway.UsesAccessKey());
+    }
+
+    [Fact]
+    public void UsesAccessKey_UnknownGateway_IsFalse()
+    {
+        Assert.False(((PaymentGateway)999).UsesAccessKey());
+    }
+
+    [Fact]
+    public void DbValue_Momo_IsMOMO()
+    {
+        Assert.Equal("MOMO", PaymentGatewayDbValueConverter.Instance.ConvertToProvider(PaymentGateway.Momo));
+        Assert.Equal(PaymentGateway.Momo, PaymentGatewayDbValueConverter.Instance.ConvertFromProvider("MOMO"));
+    }
+
     [Theory]
     [MemberData(nameof(Gateways))]
     public void ToPaymentMethod_EveryGateway_IsMapped(PaymentGateway gateway)
