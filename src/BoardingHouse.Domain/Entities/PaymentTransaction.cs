@@ -86,11 +86,6 @@ public class PaymentTransaction : Entity
         DateTimeOffset now,
         PaymentTransactionType source = PaymentTransactionType.Callback)
     {
-        if (status == PaymentTransactionStatus.Pending)
-        {
-            throw new ArgumentOutOfRangeException(nameof(status), status, "A callback is either a success or a failure");
-        }
-
         if (source == PaymentTransactionType.Checkout)
         {
             throw new ArgumentOutOfRangeException(nameof(source), source, "A callback comes from the IPN or the return page");

@@ -1,6 +1,6 @@
 namespace BoardingHouse.Application.Services.PaymentGateways;
 
-public record GatewayCredentials(string MerchantCode, string Secret);
+public record GatewayCredentials(string MerchantCode, string Secret, string? AccessKey = null);
 
 public record GatewayCheckoutRequest(
     Guid PaymentId,
@@ -22,7 +22,8 @@ public record GatewayCallbackData(
     decimal? Amount,
     bool IsSuccess,
     string Payload,
-    bool IsSuspicious = false)
+    bool IsSuspicious = false,
+    bool IsInProgress = false)
 {
     public bool MayHaveDebited => IsSuccess || IsSuspicious;
 }

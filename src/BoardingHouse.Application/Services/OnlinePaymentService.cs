@@ -119,7 +119,8 @@ public class OnlinePaymentService(
                 amount,
                 invoice.InvoiceNumber,
                 now,
-                new GatewayCredentials(account.MerchantCode, secretProtector.Unprotect(account.SecretEncrypted)),
+                new GatewayCredentials(
+                    account.MerchantCode, secretProtector.Unprotect(account.SecretEncrypted), account.AccessKey),
                 account.CredentialsVersion);
         }, cancellationToken);
 
@@ -333,6 +334,14 @@ public class OnlinePaymentService(
             return GatewayCallbackOutcome.InvalidAmount;
         }
 
+        // Not a result yet (MoMo 7000...): the final callback follows, or the expiry job voids the payment
+        if (data.IsInProgress)
+        {
+            await RecordCallbackAsync(
+                payment.Id, gateway, PaymentTransactionStatus.Pending, data, null, false, now, source, ct);
+            return GatewayCallbackOutcome.Received;
+        }
+
         // A suspicious debit (VNPay 07) is not settled later either: voided like a decline, flagged for staff
         if (!data.IsSuccess)
         {
@@ -409,7 +418,7 @@ public class OnlinePaymentService(
         Guid paymentId,
         CancellationToken ct)
     {
-        if (IsSignedWith(adapter, callback, account.MerchantCode, account.SecretEncrypted))
+        if (IsSignedWith(adapter, callback, account.MerchantCode, account.SecretEncrypted, account.AccessKey))
         {
             return true;
         }
@@ -421,11 +430,14 @@ public class OnlinePaymentService(
         }
 
         var replaced = await organizationPaymentGatewayRepository.GetReplacedCredentialsAsync(account.Id, version, ct);
-        return replaced is not null && IsSignedWith(adapter, callback, replaced.MerchantCode, replaced.SecretEncrypted);
+        return replaced is not null
+            && IsSignedWith(adapter, callback, replaced.MerchantCode, replaced.SecretEncrypted, replaced.AccessKey);
     }
 
-    private bool IsSignedWith(IPaymentGateway adapter, GatewayCallback callback, string merchantCode, string secretEncrypted) =>
-        adapter.VerifyCallback(callback, new GatewayCredentials(merchantCode, secretProtector.Unprotect(secretEncrypted)));
+    private bool IsSignedWith(
+        IPaymentGateway adapter, GatewayCallback callback, string merchantCode, string secretEncrypted, string? accessKey) =>
+        adapter.VerifyCallback(
+            callback, new GatewayCredentials(merchantCode, secretProtector.Unprotect(secretEncrypted), accessKey));
 
     private Task RecordCallbackAsync(
         Guid? paymentId,

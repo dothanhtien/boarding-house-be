@@ -602,6 +602,193 @@ public class OnlinePaymentServiceTests
     }
 
     [Fact]
+    public async Task CreateMyCheckout_PassesTheAccessKeyToTheGateway()
+    {
+        _organizationPaymentGatewayRepository
+            .Setup(r => r.GetAsync(_invoice.OrganizationId, PaymentGateway.Momo, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(OrganizationPaymentGateway.Create(
+                _invoice.OrganizationId, PaymentGateway.Momo, "MOMOTEST", "cipher", isActive: true, Guid.NewGuid(),
+                DateTimeOffset.UtcNow, accessKey: "TESTACCESSKEY"));
+        _gateway.SetupGet(g => g.Gateway).Returns(PaymentGateway.Momo);
+        GatewayCheckoutRequest? sent = null;
+        _gateway
+            .Setup(g => g.CreateCheckoutAsync(It.IsAny<GatewayCheckoutRequest>(), It.IsAny<CancellationToken>()))
+            .Callback((GatewayCheckoutRequest request, CancellationToken _) => sent = request)
+            .ReturnsAsync(new GatewayCheckout("https://pay.test/x", "{}", null));
+
+        await _service.CreateMyCheckoutAsync(
+            _invoice.Id, new CreateOnlineCheckoutRequest { Gateway = PaymentGateway.Momo }, "127.0.0.1");
+
+        Assert.Equal(new GatewayCredentials("MOMOTEST", "TESTSECRET", "TESTACCESSKEY"), sent!.Credentials);
+        Assert.Equal(PaymentMethod.Momo, _payment!.Method);
+    }
+
+    [Fact]
+    public async Task CreateMyCheckout_GatewayWithoutAccessKey_SendsNone()
+    {
+        GatewayCheckoutRequest? sent = null;
+        _gateway
+            .Setup(g => g.CreateCheckoutAsync(It.IsAny<GatewayCheckoutRequest>(), It.IsAny<CancellationToken>()))
+            .Callback((GatewayCheckoutRequest request, CancellationToken _) => sent = request)
+            .ReturnsAsync(new GatewayCheckout("https://pay.test/x", "{}", null));
+
+        await CheckoutAsync();
+
+        Assert.Null(sent!.Credentials.AccessKey);
+    }
+
+    // A callback the gateway signed and that says the payment is still being processed (MoMo 7000...)
+    private Payment SetupInProgressCallback(bool signed, decimal amount = 3_000_000m)
+    {
+        var payment = SetupReturnFor(visible: true);
+        // Any callback: the IPN's, or the one the return page builds from its params
+        _gateway.Setup(g => g.ParseCallback(It.IsAny<GatewayCallback>()))
+            .Returns(new GatewayCallbackData(payment.Id, null, amount, IsSuccess: false, "{}", IsInProgress: true));
+        _gateway
+            .Setup(g => g.BuildCallbackResponse(It.IsAny<GatewayCallbackOutcome>()))
+            .Returns((GatewayCallbackOutcome outcome) => new GatewayHttpResponse(200, "application/json", outcome.ToString()));
+        _gateway.Setup(g => g.VerifyCallback(It.IsAny<GatewayCallback>(), It.IsAny<GatewayCredentials>())).Returns(signed);
+        return payment;
+    }
+
+    [Fact]
+    public async Task HandleCallback_InProgress_KeepsThePaymentPending()
+    {
+        var payment = SetupInProgressCallback(signed: true);
+
+        var response = await _service.HandleCallbackAsync(PaymentGateway.VnPay, IpnCallback);
+
+        Assert.Equal(nameof(GatewayCallbackOutcome.Received), response.Body);
+        Assert.Equal(PaymentStatus.Pending, payment.Status);
+        Assert.Equal(0m, _invoice.PaidAmount);
+        var transaction = Assert.Single(_transactions);
+        Assert.Equal(
+            (PaymentTransactionType.Callback, PaymentTransactionStatus.Pending, false, (string?)null, (string?)null),
+            (transaction.Type, transaction.Status, transaction.NeedsReview, transaction.GatewayTransactionId, transaction.Error));
+    }
+
+    [Fact]
+    public async Task HandleCallback_InProgressButUnsigned_IsRejectedFirst()
+    {
+        var payment = SetupInProgressCallback(signed: false);
+
+        var response = await _service.HandleCallbackAsync(PaymentGateway.VnPay, IpnCallback);
+
+        Assert.Equal(nameof(GatewayCallbackOutcome.InvalidSignature), response.Body);
+        Assert.Equal(PaymentStatus.Pending, payment.Status);
+        Assert.Equal(PaymentTransactionStatus.Failed, Assert.Single(_transactions).Status);
+    }
+
+    [Fact]
+    public async Task HandleCallback_InProgressWithAnotherAmount_IsAnAmountMismatchWithoutReview()
+    {
+        var payment = SetupInProgressCallback(signed: true, amount: 1_000m);
+
+        var response = await _service.HandleCallbackAsync(PaymentGateway.VnPay, IpnCallback);
+
+        Assert.Equal(nameof(GatewayCallbackOutcome.InvalidAmount), response.Body);
+        Assert.Equal(PaymentStatus.Pending, payment.Status);
+        var transaction = Assert.Single(_transactions);
+        Assert.Equal((PaymentTransactionStatus.Failed, false), (transaction.Status, transaction.NeedsReview));
+    }
+
+    [Fact]
+    public async Task HandleMyReturn_InProgress_IsRecordedAsAPendingReturn()
+    {
+        var payment = SetupInProgressCallback(signed: true);
+
+        var result = await _service.HandleMyReturnAsync(PaymentGateway.VnPay, ReturnRequest());
+
+        Assert.Equal((GatewayCallbackOutcome.Received, PaymentStatus.Pending), (result.Outcome, result.PaymentStatus));
+        var transaction = Assert.Single(_transactions);
+        Assert.Equal((PaymentTransactionType.Return, PaymentTransactionStatus.Pending), (transaction.Type, transaction.Status));
+        Assert.Equal(payment.Id, result.PaymentId);
+    }
+
+    private static readonly GatewayCredentials MoMoVersion1 = new("MOMOTEST", "TESTSECRET", "KEY-1");
+    private static readonly GatewayCredentials MoMoVersion2 = new("MOMOTEST", "TESTSECRET", "KEY-2");
+    private static readonly GatewayCredentials MoMoVersion3 = new("MOMOTEST", "TESTSECRET", "KEY-3");
+
+    // A pending MoMo payment whose link was signed with credentials version 'linkVersion', an account whose access key
+    // changed twice since (KEY-1 → KEY-2 → KEY-3, same secret), and a callback signed with 'signedWith'
+    private Payment SetupChangedMoMoAccessKey(int linkVersion, GatewayCredentials signedWith)
+    {
+        var payment = _invoice.RecordPayment(
+            new PaymentDetails(3_000_000, PaymentMethod.Momo, DateTimeOffset.UtcNow, null, null, null, null),
+            Guid.NewGuid(),
+            DateTimeOffset.UtcNow);
+        _payment = payment;
+        _paymentRepository
+            .Setup(r => r.GetInvoiceIdAsync(payment.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(_invoice.Id);
+
+        _gateway.SetupGet(g => g.Gateway).Returns(PaymentGateway.Momo);
+        _gateway.Setup(g => g.ParseCallback(IpnCallback))
+            .Returns(new GatewayCallbackData(payment.Id, "4088878653", 3_000_000m, IsSuccess: true, "{}"));
+        _gateway
+            .Setup(g => g.BuildCallbackResponse(It.IsAny<GatewayCallbackOutcome>()))
+            .Returns((GatewayCallbackOutcome outcome) => new GatewayHttpResponse(204, null, outcome.ToString()));
+        _gateway
+            .Setup(g => g.VerifyCallback(IpnCallback, It.IsAny<GatewayCredentials>()))
+            .Returns((GatewayCallback _, GatewayCredentials c) => c == signedWith);
+
+        var now = DateTimeOffset.UtcNow;
+        var actorId = Guid.NewGuid();
+        var account = OrganizationPaymentGateway.Create(
+            _invoice.OrganizationId, PaymentGateway.Momo, "MOMOTEST", "cipher", isActive: true, actorId,
+            now.AddDays(-1), accessKey: "KEY-1");
+        account.Update("MOMOTEST", null, isActive: true, actorId, now.AddMinutes(-3), accessKey: "KEY-2");
+        account.Update("MOMOTEST", null, isActive: true, actorId, now.AddMinutes(-2), accessKey: "KEY-3");
+        _organizationPaymentGatewayRepository
+            .Setup(r => r.GetAsync(_invoice.OrganizationId, PaymentGateway.Momo, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(account);
+        _organizationPaymentGatewayRepository
+            .Setup(r => r.GetReplacedCredentialsAsync(account.Id, It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid _, int version, CancellationToken _) =>
+                account.CredentialHistories.SingleOrDefault(h => h.Version == version));
+
+        _paymentTransactionRepository
+            .Setup(r => r.GetLatestCheckoutAsync(payment.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(PaymentTransaction.Checkout(
+                payment.Id, PaymentGateway.Momo, 3_000_000m, "https://pay.test/x", now.AddMinutes(10), "{}", null,
+                linkVersion, now.AddMinutes(-5)));
+        return payment;
+    }
+
+    [Fact]
+    public async Task HandleCallback_SignedWithTheAccessKeyOfTheLinkReplacedSince_IsAccepted()
+    {
+        var payment = SetupChangedMoMoAccessKey(linkVersion: 1, signedWith: MoMoVersion1);
+
+        var response = await _service.HandleCallbackAsync(PaymentGateway.Momo, IpnCallback);
+
+        Assert.Equal(nameof(GatewayCallbackOutcome.Received), response.Body);
+        Assert.Equal(PaymentStatus.Confirmed, payment.Status);
+    }
+
+    [Fact]
+    public async Task HandleCallback_SignedWithTheCurrentAccessKey_IsAccepted()
+    {
+        var payment = SetupChangedMoMoAccessKey(linkVersion: 1, signedWith: MoMoVersion3);
+
+        var response = await _service.HandleCallbackAsync(PaymentGateway.Momo, IpnCallback);
+
+        Assert.Equal(nameof(GatewayCallbackOutcome.Received), response.Body);
+        Assert.Equal(PaymentStatus.Confirmed, payment.Status);
+    }
+
+    [Fact]
+    public async Task HandleCallback_SignedWithAReplacedAccessKeyOtherThanTheLinks_IsRejected()
+    {
+        var payment = SetupChangedMoMoAccessKey(linkVersion: 2, signedWith: MoMoVersion1);
+
+        var response = await _service.HandleCallbackAsync(PaymentGateway.Momo, IpnCallback);
+
+        Assert.Equal(nameof(GatewayCallbackOutcome.InvalidSignature), response.Body);
+        Assert.Equal(PaymentStatus.Pending, payment.Status);
+    }
+
+    [Fact]
     public async Task HandleCallback_UnexpectedError_DiscardsAndAnswersError()
     {
         var paymentId = Guid.NewGuid();

@@ -56,9 +56,30 @@ public class PaymentTransactionTests
     }
 
     [Fact]
-    public void Callback_Pending_Throws() =>
-        Assert.Throws<ArgumentOutOfRangeException>(() => PaymentTransaction.Callback(
-            null, PaymentGateway.VnPay, PaymentTransactionStatus.Pending, null, null, "{}", null, false, Now));
+    public void Callback_Pending_IsAResultStillInProgress()
+    {
+        var paymentId = Guid.NewGuid();
+
+        var transaction = PaymentTransaction.Callback(
+            paymentId, PaymentGateway.Momo, PaymentTransactionStatus.Pending, null, 3_000_000m, "{}",
+            error: null, needsReview: false, Now);
+
+        Assert.Equal(
+            (paymentId, PaymentTransactionType.Callback, PaymentTransactionStatus.Pending, false, (string?)null),
+            (transaction.PaymentId, transaction.Type, transaction.Status, transaction.NeedsReview, transaction.GatewayTransactionId));
+    }
+
+    [Fact]
+    public void Callback_PendingFromTheReturnPage_IsRecordedAsAReturn()
+    {
+        var transaction = PaymentTransaction.Callback(
+            Guid.NewGuid(), PaymentGateway.Momo, PaymentTransactionStatus.Pending, null, 3_000_000m, "{}",
+            error: null, needsReview: false, Now, PaymentTransactionType.Return);
+
+        Assert.Equal(
+            (PaymentTransactionType.Return, PaymentTransactionStatus.Pending),
+            (transaction.Type, transaction.Status));
+    }
 
     [Fact]
     public void Callback_FromTheReturnPage_IsRecordedAsAReturn()

@@ -18,6 +18,7 @@ using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Entities;
 using BoardingHouse.Domain.Entities.Enums;
 using BoardingHouse.Infrastructure.Persistence;
+using BoardingHouse.Infrastructure.Services.PaymentGateways;
 using BoardingHouse.Infrastructure.Services.PaymentGateways.VnPay;
 using BoardingHouse.IntegrationTests.Fixtures;
 
@@ -775,7 +776,7 @@ public class OnlinePaymentsIntegrationTests(PostgresApiFactory factory)
         Dictionary<string, string> fields, Guid invoiceId, string secret = Secret) =>
         new(fields)
         {
-            [VnPayGateway.InvoiceIdParameter] = invoiceId.ToString(),
+            [GatewayReturnUrl.InvoiceIdParameter] = invoiceId.ToString(),
             [VnPaySignature.SecureHashTypeField] = "HmacSHA512",
             [VnPaySignature.SecureHashField] = VnPaySignature.Sign(VnPaySignature.BuildData(fields), secret)
         };

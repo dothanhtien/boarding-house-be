@@ -31,24 +31,6 @@ public class VnPayGateway(IOptions<VnPayOptions> options) : IPaymentGateway
     public static string ToVnPayAmount(decimal amount) =>
         decimal.ToInt64(decimal.Round(amount * 100, 0)).ToString(CultureInfo.InvariantCulture);
 
-    public const string InvoiceIdParameter = "invoiceId";
-
-    // The return URL is the same for every payment: the invoice id tells the frontend page which invoice to show again.
-    // Not a vnp_* parameter, so it never takes part in the signature of the return / IPN. A "D" Guid needs no encoding.
-    public static string ReturnUrlOf(string returnUrl, Guid invoiceId)
-    {
-        var fragmentStart = returnUrl.IndexOf('#');
-        var (url, fragment) = fragmentStart < 0
-            ? (returnUrl, "")
-            : (returnUrl[..fragmentStart], returnUrl[fragmentStart..]);
-
-        var separator = !url.Contains('?')
-            ? "?"
-            : url.EndsWith('?') || url.EndsWith('&') ? "" : "&";
-
-        return $"{url}{separator}{InvoiceIdParameter}={invoiceId:D}{fragment}";
-    }
-
     public Task<GatewayCheckout> CreateCheckoutAsync(
         GatewayCheckoutRequest request, CancellationToken cancellationToken = default)
     {
@@ -64,7 +46,7 @@ public class VnPayGateway(IOptions<VnPayOptions> options) : IPaymentGateway
             ["vnp_OrderInfo"] = request.OrderInfo,
             ["vnp_OrderType"] = "other",
             ["vnp_Locale"] = settings.Locale,
-            ["vnp_ReturnUrl"] = ReturnUrlOf(settings.ReturnUrl, request.InvoiceId),
+            ["vnp_ReturnUrl"] = GatewayReturnUrl.For(settings.ReturnUrl, request.InvoiceId),
             ["vnp_IpAddr"] = request.ClientIp,
             ["vnp_CreateDate"] = FormatDate(request.CreatedAt),
             ["vnp_ExpireDate"] = FormatDate(request.ExpiresAt)
