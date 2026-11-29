@@ -25,5 +25,7 @@ public class InvoiceItemConfiguration : IEntityTypeConfiguration<InvoiceItem>
             t.HasCheckConstraint("ck_invoice_items_quantity", "quantity >= 0");
             t.HasCheckConstraint("ck_invoice_items_source", "(source_type = 'CUSTOM') = (source_id IS NULL)");
         });
+
+        builder.HasQueryFilter(i => i.Invoice!.DeletedAt == null);
     }
 }

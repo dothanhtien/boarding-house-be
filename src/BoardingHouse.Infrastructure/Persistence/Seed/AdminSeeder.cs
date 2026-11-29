@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using BoardingHouse.Application.Common;
+using BoardingHouse.Application.Services.Security;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Entities;
 
@@ -11,6 +12,7 @@ public static class AdminSeeder
 
     public static async Task SeedAsync(
         AppDbContext context,
+        IPasswordHasher passwordHasher,
         string email,
         string password,
         string fullName,
@@ -33,7 +35,7 @@ public static class AdminSeeder
                 : $"User '{normalizedEmail}' already exists but is missing role '{PlatformAdminRoleSlug}'.");
         }
 
-        var user = User.Register(normalizedEmail, phone: null, PasswordHasher.Hash(password), fullName, SentinelActors.System);
+        var user = User.Register(normalizedEmail, phone: null, passwordHasher.Hash(password), fullName, SentinelActors.System);
 
         context.Users.Add(user);
 

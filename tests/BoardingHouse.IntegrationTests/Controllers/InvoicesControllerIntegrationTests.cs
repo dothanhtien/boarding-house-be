@@ -267,6 +267,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     {
         using var scope = factory.Services.CreateScope();
         return await scope.ServiceProvider.GetRequiredService<AppDbContext>().InvoiceStatusHistories
+            .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(h => h.InvoiceId == invoiceId)
             .ToListAsync();

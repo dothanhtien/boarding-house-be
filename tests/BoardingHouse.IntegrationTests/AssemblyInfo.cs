@@ -1,4 +1,3 @@
-// Integration tests spin up real Postgres containers via Testcontainers; running test
-// classes in parallel starts multiple containers/hosts at once and causes flaky failures
-// under constrained local resources, so collections are serialized within this assembly.
-[assembly: CollectionBehavior(DisableTestParallelization = true)]
+// Test classes run in parallel: each fixture gets its own database and Redis database on containers shared by the
+// whole run (Fixtures/SharedTestInfrastructure), so classes cannot see each other's data.
+[assembly: CollectionBehavior(DisableTestParallelization = false)]

@@ -39,7 +39,7 @@ src/                              # dependencies point inward: Api → Applicati
                                   # DatabaseCommandHostExtensions (--migrate/--seed-* CLI + dev auto-migrate/seed)
       Seed/                       # RbacSeeder (default roles/permissions), AdminSeeder
     Repositories/                 # EF Core repositories
-    Services/                     # TokenService (JWT), Redis caches, Cloudinary storage
+    Services/                     # TokenService (JWT), BCrypt password hasher, Redis caches, Cloudinary storage
   BoardingHouse.Api/
     Controllers/                  # thin controllers calling I<Area>Service, wrapped in ApiResponse<T>
     Authorization/                # permission policy provider + handlers

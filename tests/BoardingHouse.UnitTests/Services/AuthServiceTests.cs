@@ -11,6 +11,7 @@ using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services;
 using BoardingHouse.Application.Services.Storage;
+using BoardingHouse.Infrastructure.Services.Security;
 
 namespace BoardingHouse.UnitTests.Services;
 
@@ -20,6 +21,7 @@ public class AuthServiceTests
     private readonly Mock<IRefreshTokenRepository> _refreshTokenRepository = new();
     private readonly Mock<ITokenService> _tokenService = new();
     private readonly Mock<IUnitOfWork> _unitOfWork = new();
+    private static readonly BcryptPasswordHasher Hasher = new(workFactor: 4);
     private readonly AuthService _authService;
 
     public AuthServiceTests()
@@ -34,6 +36,7 @@ public class AuthServiceTests
             _unitOfWork.Object,
             _tokenService.Object,
             new Mock<IStorageProvider>().Object,
+            Hasher,
             NullLogger<AuthService>.Instance);
     }
 
@@ -125,7 +128,7 @@ public class AuthServiceTests
         var user = TestEntities.New<User>(new
         {
             Email = "user@test.com",
-            PasswordHash = BCrypt.Net.BCrypt.HashPassword("correct-password"),
+            PasswordHash = Hasher.Hash("correct-password"),
             FullName = "Test User",
             CreatedBy = SentinelActors.System
         });
@@ -143,7 +146,7 @@ public class AuthServiceTests
         var user = TestEntities.New<User>(new
         {
             Email = "user@test.com",
-            PasswordHash = BCrypt.Net.BCrypt.HashPassword("password1"),
+            PasswordHash = Hasher.Hash("password1"),
             FullName = "Test User",
             IsActive = false,
             CreatedBy = SentinelActors.System
@@ -159,7 +162,7 @@ public class AuthServiceTests
     [Fact]
     public async Task LoginAsync_ValidCredentials_ReturnsTokens_AndUpdatesLastLoginAt()
     {
-        var user = TestEntities.New<User>(new { Email = "user@test.com", PasswordHash = BCrypt.Net.BCrypt.HashPassword("password1"), FullName = "Test User", CreatedBy = SentinelActors.System });
+        var user = TestEntities.New<User>(new { Email = "user@test.com", PasswordHash = Hasher.Hash("password1"), FullName = "Test User", CreatedBy = SentinelActors.System });
         var accessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(15);
         _userRepository.Setup(r => r.GetByEmailWithRolesAndOrganizationsAsync("user@test.com", It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
         _tokenService.Setup(t => t.GenerateAccessToken(It.IsAny<User>())).Returns(("access-token", accessTokenExpiresAt));
@@ -289,7 +292,7 @@ public class AuthServiceTests
     [Fact]
     public async Task LoginAsync_ByPhone_NormalizesAndLooksUpByPhone()
     {
-        var user = TestEntities.New<User>(new { Phone = "0912345678", PasswordHash = BCrypt.Net.BCrypt.HashPassword("password1"), FullName = "Tenant", CreatedBy = SentinelActors.System });
+        var user = TestEntities.New<User>(new { Phone = "0912345678", PasswordHash = Hasher.Hash("password1"), FullName = "Tenant", CreatedBy = SentinelActors.System });
         _userRepository.Setup(r => r.GetByPhoneWithRolesAndOrganizationsAsync("0912345678", It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
         _tokenService.Setup(t => t.GenerateAccessToken(It.IsAny<User>())).Returns(("access-token", DateTimeOffset.UtcNow.AddMinutes(15)));
         _tokenService.Setup(t => t.GenerateRefreshToken()).Returns("refresh-token");

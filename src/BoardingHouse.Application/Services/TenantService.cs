@@ -7,6 +7,7 @@ using BoardingHouse.Application.DTOs.TenantProfiles;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
+using BoardingHouse.Application.Services.Security;
 using BoardingHouse.Application.Services.Throttling;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Entities;
@@ -24,6 +25,7 @@ public class TenantService(
     ICurrentUserAccessor currentUserAccessor,
     ICurrentOrganizationAccessor currentOrganizationAccessor,
     IAttemptLimiter attemptLimiter,
+    IPasswordHasher passwordHasher,
     ILogger<TenantService> logger) : ITenantService
 {
     public const int LookupLimit = 60;
@@ -83,7 +85,7 @@ public class TenantService(
         {
             var (user, profile) = await unitOfWork.ExecuteInTransactionAsync(async ct =>
             {
-                var created = User.Register(email, phone, PasswordHasher.Hash(request.Password), request.FullName, currentUserAccessor.RequiredUser.Id);
+                var created = User.Register(email, phone, passwordHasher.Hash(request.Password), request.FullName, currentUserAccessor.RequiredUser.Id);
 
                 await userRepository.AddAsync(created, ct);
 

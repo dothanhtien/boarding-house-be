@@ -28,5 +28,7 @@ public class LeaseStatusHistoryConfiguration : IEntityTypeConfiguration<LeaseSta
             .WithMany()
             .HasForeignKey(h => h.ChangedBy)
             .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasQueryFilter(h => h.Lease!.DeletedAt == null);
     }
 }

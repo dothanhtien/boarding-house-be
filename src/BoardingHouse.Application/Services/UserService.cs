@@ -8,6 +8,7 @@ using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services.Caching;
+using BoardingHouse.Application.Services.Security;
 using BoardingHouse.Application.Services.Storage;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Entities;
@@ -23,6 +24,7 @@ public class UserService(
     IMediaAttachmentService mediaAttachmentService,
     IStorageProvider storageProvider,
     ICurrentUserAccessor currentUserAccessor,
+    IPasswordHasher passwordHasher,
     ILogger<UserService> logger) : IUserService
 {
     private static readonly Dictionary<string, Expression<Func<User, object>>> SortableFields = new(StringComparer.OrdinalIgnoreCase)
@@ -77,7 +79,7 @@ public class UserService(
             throw new AppConflictException("Email or phone already in use");
         }
 
-        var user = User.Register(email, phone, PasswordHasher.Hash(request.Password), request.FullName, currentUserAccessor.User?.Id ?? SentinelActors.System);
+        var user = User.Register(email, phone, passwordHasher.Hash(request.Password), request.FullName, currentUserAccessor.User?.Id ?? SentinelActors.System);
 
         try
         {

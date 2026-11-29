@@ -1,4 +1,5 @@
 using BoardingHouse.Application.Services.Caching;
+using BoardingHouse.Application.Services.Security;
 using BoardingHouse.Infrastructure.Persistence.Seed;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
@@ -49,7 +50,7 @@ public static class DatabaseCommandHostExtensions
 
             using var scope = host.Services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await AdminSeeder.SeedAsync(db, adminEmail, adminPassword, adminFullName);
+            await AdminSeeder.SeedAsync(db, scope.ServiceProvider.GetRequiredService<IPasswordHasher>(), adminEmail, adminPassword, adminFullName);
             Log.Information("Platform admin seed completed");
             return true;
         }

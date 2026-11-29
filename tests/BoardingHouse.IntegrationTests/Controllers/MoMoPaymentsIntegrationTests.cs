@@ -596,7 +596,7 @@ public class MoMoPaymentsIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Checkout_WithWalletOnlyConfigured_SendsItSigned()
     {
-        using var walletFactory = factory.WithWebHostBuilder(b => b.UseSetting("MoMo:RequestType", "captureWallet"));
+        using var walletFactory = await factory.WithWebHostBuilderAsync(b => b.UseSetting("MoMo:RequestType", "captureWallet"));
         var (tenantClient, tenantId) = await RegisterAndLoginAsync("Tenant A");
         var invoiceId = await SeedInvoiceAsync(tenantId);
         await ConfigureMoMoAsync();

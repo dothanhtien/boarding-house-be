@@ -35,5 +35,7 @@ public class LeaseUtilityServiceConfiguration : IEntityTypeConfiguration<LeaseUt
                 "unit_price_override IS NULL OR unit_price_override >= 0");
             t.HasCheckConstraint("ck_lease_utility_services_quantity", "quantity > 0");
         });
+
+        builder.HasQueryFilter(s => s.Lease!.DeletedAt == null);
     }
 }

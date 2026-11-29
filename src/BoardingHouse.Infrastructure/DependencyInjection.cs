@@ -136,6 +136,7 @@ public static class DependencyInjection
     private static IServiceCollection AddSecurity(this IServiceCollection services)
     {
         services.AddSingleton<ITokenService, TokenService>();
+        services.AddSingleton<IPasswordHasher>(new BcryptPasswordHasher());
 
         services.AddDataProtection()
             .SetApplicationName(DataProtectionApplicationName)
