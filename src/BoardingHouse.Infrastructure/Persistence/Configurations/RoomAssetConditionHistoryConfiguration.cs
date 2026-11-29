@@ -25,5 +25,7 @@ public class RoomAssetConditionHistoryConfiguration : IEntityTypeConfiguration<R
             .WithMany()
             .HasForeignKey(h => h.AssetId)
             .OnDelete(DeleteBehavior.ClientNoAction);
+
+        builder.HasQueryFilter(h => h.Asset!.DeletedAt == null);
     }
 }

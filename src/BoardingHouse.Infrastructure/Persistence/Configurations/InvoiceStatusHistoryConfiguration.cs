@@ -28,5 +28,7 @@ public class InvoiceStatusHistoryConfiguration : IEntityTypeConfiguration<Invoic
             .WithMany()
             .HasForeignKey(h => h.ChangedBy)
             .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasQueryFilter(h => h.Invoice!.DeletedAt == null);
     }
 }

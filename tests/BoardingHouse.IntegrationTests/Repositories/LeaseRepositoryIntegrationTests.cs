@@ -64,7 +64,7 @@ public class LeaseRepositoryIntegrationTests(PostgresContainerFixture fixture)
         Assert.All(
             await verify.LeaseTenants.IgnoreQueryFilters().Where(t => t.LeaseId == leaseId).ToListAsync(),
             t => Assert.NotNull(t.DeletedAt));
-        Assert.Single(await verify.LeaseUtilityServices.Where(s => s.LeaseId == leaseId).ToListAsync());
+        Assert.Single(await verify.LeaseUtilityServices.IgnoreQueryFilters().Where(s => s.LeaseId == leaseId).ToListAsync());
     }
 
     // A moved-out tenant may still pay an old invoice; a tenant removed from a draft (soft-deleted row) may not
