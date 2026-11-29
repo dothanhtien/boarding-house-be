@@ -229,6 +229,34 @@ public class MoMoGatewayTests
         Assert.Equal(("<html>error</html>", ((int)status).ToString()), (payload["body"], payload["httpStatus"]));
     }
 
+    // A JSON body without resultCode is no answer either: a 5xx may still have created the order
+    [Theory]
+    [InlineData(HttpStatusCode.BadGateway, true)]
+    [InlineData(HttpStatusCode.InternalServerError, true)]
+    [InlineData(HttpStatusCode.BadRequest, false)]
+    public async Task CreateCheckout_JsonWithoutResultCode_IsATimeoutOnlyForServerErrors(HttpStatusCode status, bool isTimeout)
+    {
+        _handler.Respond = _ => new HttpResponseMessage(status) { Content = new StringContent("{}") };
+
+        var ex = await Assert.ThrowsAsync<PaymentGatewayException>(() => _gateway.CreateCheckoutAsync(CheckoutRequest()));
+
+        Assert.Equal(isTimeout, ex.IsTimeout);
+        var payload = JsonSerializer.Deserialize<Dictionary<string, string>>(ex.ResponsePayload!)!;
+        Assert.Equal(("{}", ((int)status).ToString()), (payload["body"], payload["httpStatus"]));
+    }
+
+    [Fact]
+    public void Options_HttpsBaseUrl_IsAccepted() =>
+        Assert.True(new MoMoOptions { BaseUrl = "https://test-payment.momo.vn" }.HasHttpsBaseUrl);
+
+    [Theory]
+    [InlineData("http://test-payment.momo.vn")]
+    [InlineData("test-payment.momo.vn")]
+    [InlineData("/v2/gateway")]
+    [InlineData("")]
+    public void Options_BaseUrlNotAbsoluteHttps_IsRejected(string baseUrl) =>
+        Assert.False(new MoMoOptions { BaseUrl = baseUrl }.HasHttpsBaseUrl);
+
     [Fact]
     public async Task CreateCheckout_CancelledByTheCaller_IsNotAGatewayError()
     {
@@ -370,12 +398,18 @@ public class MoMoGatewayTests
         Assert.Equal(((Guid?)null, (decimal?)null, false), (data.PaymentId, data.Amount, data.IsSuccess));
     }
 
-    public static TheoryData<GatewayCallbackOutcome> Outcomes() => new(Enum.GetValues<GatewayCallbackOutcome>());
+    public static TheoryData<GatewayCallbackOutcome> DecidedOutcomes() =>
+        new(Enum.GetValues<GatewayCallbackOutcome>().Where(o => o != GatewayCallbackOutcome.Error));
 
     [Theory]
-    [MemberData(nameof(Outcomes))]
-    public void BuildCallbackResponse_AlwaysAnswers204WithoutBody(GatewayCallbackOutcome outcome) =>
+    [MemberData(nameof(DecidedOutcomes))]
+    public void BuildCallbackResponse_DecidedOutcome_Answers204WithoutBody(GatewayCallbackOutcome outcome) =>
         Assert.Equal(new GatewayHttpResponse(204, null, null), _gateway.BuildCallbackResponse(outcome));
+
+    // Processing failed and was rolled back: MoMo must deliver the IPN again
+    [Fact]
+    public void BuildCallbackResponse_Error_Answers500WithoutBody() =>
+        Assert.Equal(new GatewayHttpResponse(500, null, null), _gateway.BuildCallbackResponse(GatewayCallbackOutcome.Error));
 
     [Fact]
     public async Task CreateCheckout_RedirectUrlWithAQuery_AddsTheInvoiceIdBeforeSigning()

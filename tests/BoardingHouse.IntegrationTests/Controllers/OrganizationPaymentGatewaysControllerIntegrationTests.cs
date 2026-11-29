@@ -569,14 +569,13 @@ public class OrganizationPaymentGatewaysControllerIntegrationTests(PostgresApiFa
         var organizationId = await CreateOrganizationAsync();
         await PutMoMoAsync(organizationId, new { merchantCode = "MOMOTEST", accessKey = "TESTACCESSKEY", secret = Secret, isActive = true });
 
-        await PutMoMoAsync(organizationId, new { merchantCode = "MOMOTEST", accessKey = " TESTACCESSKEY ", isActive = false });
+        var response = await PutMoMoAsync(organizationId, new { merchantCode = "MOMOTEST", accessKey = " TESTACCESSKEY ", isActive = false });
 
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var scope = factory.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        Assert.Equal(1, await context.OrganizationPaymentGateways
-            .Where(g => g.OrganizationId == organizationId)
-            .Select(g => g.CredentialsVersion)
-            .SingleAsync());
+        var saved = await context.OrganizationPaymentGateways.SingleAsync(g => g.OrganizationId == organizationId);
+        Assert.Equal((1, false, "TESTACCESSKEY"), (saved.CredentialsVersion, saved.IsActive, saved.AccessKey));
         Assert.Empty(await context.OrganizationPaymentGatewayCredentialHistories.ToListAsync());
     }
 

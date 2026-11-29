@@ -122,6 +122,7 @@ public static class DependencyInjection
         services.AddOptions<MoMoOptions>()
             .Bind(configuration.GetSection(MoMoOptions.SectionName))
             .ValidateDataAnnotations()
+            .Validate(o => o.HasHttpsBaseUrl, MoMoOptions.BaseUrlMustBeHttpsMessage)
             .ValidateOnStart();
 
         services.AddSingleton<IPaymentGateway, VnPayGateway>();
