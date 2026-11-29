@@ -21,7 +21,9 @@ ENTRYPOINT ["dotnet", "watch", "run", "--project", "src/BoardingHouse.Api/Boardi
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
 
-RUN useradd --uid 1500 --user-group --create-home appuser
+RUN useradd --uid 1500 --user-group --create-home appuser \
+    && mkdir /app/logs \
+    && chown appuser:appuser /app/logs
 USER appuser
 
 ENV ASPNETCORE_URLS=http://+:8080
