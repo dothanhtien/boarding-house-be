@@ -1,3 +1,4 @@
+using BoardingHouse.Api.Common.Logging;
 using BoardingHouse.Api.Extensions;
 using BoardingHouse.Api.Middleware;
 using BoardingHouse.Application;
@@ -57,6 +58,8 @@ try
     {
         options.MessageTemplate = "HTTP {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0000} ms";
 
+        options.GetLevel = RequestLogLevel.For;
+
         options.EnrichDiagnosticContext = (diagnosticContext, httpContext) =>
         {
             diagnosticContext.Set("CorrelationId", httpContext.Items["CorrelationId"]);
@@ -75,6 +78,8 @@ try
 
     app.UseAuthentication();
     app.UseAuthorization();
+
+    app.MapHealthChecks("/health").AllowAnonymous();
 
     app.MapControllers();
 

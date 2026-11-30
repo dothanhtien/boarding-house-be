@@ -26,8 +26,10 @@ Backend API for boarding house / room rental management (property, room, lease, 
 
 ```text
 BoardingHouse.slnx
-docker-compose.yml                # Postgres + Redis + api (base, used for CI/production)
+docker-compose.yml                # Postgres + Redis + api (base, local Docker)
 docker-compose.override.yml       # auto-merged on `docker compose up` — hot reload for api + pgAdmin (local dev only)
+docker-compose.deploy.yml         # deployed environments (Coolify; dev server for now): CI-built image, migrate service
+.env.dev.example                  # dev server variables (real values live in Coolify)
 docker/
   pgadmin/                        # supporting config for the pgadmin service (servers.json, pgpass)
 src/                              # dependencies point inward: Api → Application, Infrastructure → Application → Domain
@@ -78,7 +80,7 @@ docker compose up -d postgres redis pgadmin
 
 - **Postgres**: `localhost:5432` (user/password/db as set in `.env`).
 - **Redis**: `localhost:6379` (password as set in `.env`) — used as the distributed cache (e.g. user lookups, see `IUserCache`).
-- **pgAdmin**: [http://localhost:5050](http://localhost:5050) — log in with `PGADMIN_DEFAULT_EMAIL`/`PGADMIN_DEFAULT_PASSWORD` (from `.env`); the `postgres` server is already registered and auto-connected (via `docker/pgadmin/servers.json` + `pgpass`), no manual connection setup needed. Only defined in `docker-compose.override.yml` (local dev, see below) — the base `docker-compose.yml` used for CI/production has no pgAdmin service at all.
+- **pgAdmin**: [http://localhost:5050](http://localhost:5050) — log in with `PGADMIN_DEFAULT_EMAIL`/`PGADMIN_DEFAULT_PASSWORD` (from `.env`); the `postgres` server is already registered and auto-connected (via `docker/pgadmin/servers.json` + `pgpass`), no manual connection setup needed. Only defined in `docker-compose.override.yml` (local dev, see below) — neither the base `docker-compose.yml` nor `docker-compose.deploy.yml` has a pgAdmin service.
 
 ### 3. Run the API
 
@@ -143,13 +145,13 @@ from the edit screen. Reorder or change the cover with `PATCH /api/rooms/{id}/me
 - **Refresh tokens** are longer-lived (`Jwt:RefreshTokenExpirationDays`, default 7 days), stored in the `refresh_tokens` table, and rotated on each use (`POST /api/auth/refresh-token`); `POST /api/auth/logout` revokes one.
 - **RBAC** (`Role`, `Permission`, `RolePermission`, `UserRole` entities) models user access; default roles/permissions are populated by `RbacSeeder`.
   - In `Development`, pending migrations are applied and the seed runs automatically on every app startup (see [Database migrations](#database-migrations)) — no manual step needed, including on the very first `docker compose up`.
-  - In `Production`, neither runs automatically (avoids a race condition if multiple instances start at once). Migrate, then seed manually, with:
+  - In `Production`, neither runs automatically in the API process (avoids a race condition if multiple instances start at once). A server started from `docker-compose.deploy.yml` (see [Deploy](#deploy)) runs both through its one-off `migrate` service before `api` on every deploy, whatever its environment. By hand, migrate, then seed, with:
 
     ```bash
-    dotnet BoardingHouse.Api.dll --seed-rbac
+    dotnet BoardingHouse.Api.dll --migrate --seed-rbac
     ```
 
-    This runs the seed then exits without starting the web host. Locally (no build/cd needed — `launchSettings.json` already sets `ASPNETCORE_ENVIRONMENT=Development`, which picks up the connection string from `appsettings.Development.json`), use `dotnet run` instead (see the note on the production image below):
+    Every flag passed runs, always in the order `--migrate`, `--seed-rbac`, `--seed-admin`, then the process exits without starting the web host (exit code 1 if one fails). Locally (no build/cd needed — `launchSettings.json` already sets `ASPNETCORE_ENVIRONMENT=Development`, which picks up the connection string from `appsettings.Development.json`), use `dotnet run` instead (see the note on the production image below):
 
     ```bash
     dotnet run --project src/BoardingHouse.Api -- --seed-rbac
@@ -182,7 +184,7 @@ dotnet ef migrations add InitialCreate \
 ```
 
 - **In `Development`** (local `dotnet run` or `docker compose up api`), pending migrations are applied automatically on every app startup — no manual step needed, including the first run against a fresh database.
-- **In `Production`**, migration does **not** run automatically (same race-condition reason as RBAC seeding above). Apply manually, before seeding:
+- **In `Production`**, the API does **not** migrate on startup (same race-condition reason as RBAC seeding above); the `migrate` service of `docker-compose.deploy.yml` does it before `api` starts. By hand:
 
   ```bash
   dotnet BoardingHouse.Api.dll --migrate
@@ -354,7 +356,7 @@ migrations) — no `--migrate` step needed for it.
 | --- | --- | --- | --- |
 | `BackgroundJobs:Enabled` | `BACKGROUND_JOBS_ENABLED` | `true` | Run the Hangfire server (workers + recurring schedule) in this process. |
 | `BackgroundJobs:DashboardEnabled` | `BACKGROUND_JOBS_DASHBOARD_ENABLED` | `false` (`true` in `Development`) | Map the dashboard at `/hangfire`. |
-| `BackgroundJobs:WorkerCount` | — | `2` | Number of Hangfire workers (1–50). |
+| `BackgroundJobs:WorkerCount` | `BACKGROUND_JOBS_WORKER_COUNT` (`docker-compose.deploy.yml` only, default `1`) | `2` | Number of Hangfire workers (1–50). |
 
 Jobs (all cron expressions are in **UTC**, the same "today" as the rest of the backend):
 
@@ -375,9 +377,27 @@ Jobs (all cron expressions are in **UTC**, the same "today" as the rest of the b
   BackgroundJobs__Enabled=false dotnet run --project src/BoardingHouse.Api
   ```
 
-- **Production**: run `--seed-rbac` after deploying this version, otherwise the `background-job:manage` permission
-  doesn't exist yet (see [Authentication & RBAC](#authentication--rbac)).
 - Failed runs are not retried automatically — jobs are idempotent and the next scheduled run picks up what was left.
+
+## Deploy
+
+A dev/test server (test data, payment sandboxes) runs on an Ubuntu VPS managed by [Coolify](https://coolify.io/), with
+`ASPNETCORE_ENVIRONMENT=Development`, from `docker-compose.deploy.yml` (not `docker-compose.yml`, which is for local
+Docker). Every push to the `dev` branch (a merge from `main` or another branch, or a direct commit) deploys: when the
+tests pass, `.github/workflows/ci.yml` builds the image, pushes it to `ghcr.io/dothanhtien/boarding-house-api`
+(`<sha>` + `latest`) and triggers the Coolify deploy; the VPS never builds. Pull requests and pushes to `main` only
+run the tests. The one-off `migrate` service runs `--migrate --seed-rbac` before `api` starts, and `api` only starts
+if it succeeds. Variables: see `.env.dev.example`; real values live in Coolify.
+
+- Roll back: set `API_IMAGE_TAG` to an older commit SHA in Coolify and redeploy.
+- Health: `GET /health` (anonymous, liveness only, not logged unless it fails).
+- Behind Traefik, the client IP comes from `X-Forwarded-For`, trusted only from `ForwardedHeaders:KnownNetworks`
+  (CIDR list; empty = loopback only).
+- Migrations must be backward compatible with the previous release (add, then remove in a later release): the old
+  `api` container may still be serving while `migrate` runs.
+- Payment gateways (`VNPAY_PAYMENT_URL`, `MOMO_BASE_URL`...) and `ASPNETCORE_ENVIRONMENT` have no default in
+  `docker-compose.deploy.yml`: every environment states them.
+- `Development` exposes the Scalar UI (`/scalar/v1`) and puts the exception in 500 responses: test data only.
 
 ## Stop & clean up
 

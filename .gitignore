@@ -48,6 +48,8 @@ secrets.json
 *.pfx
 *.env
 .env
+.env.*
+!.env*.example
 docker/pgadmin/pgpass
 
 ## Test results

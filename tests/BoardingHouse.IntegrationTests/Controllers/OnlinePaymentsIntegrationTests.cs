@@ -3,12 +3,12 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using BoardingHouse.Api.Common;
 using BoardingHouse.Application.DTOs.Auth;
-using BoardingHouse.Application.DTOs.PaymentGateways;
 using BoardingHouse.Application.DTOs.TenantPortal;
 using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Jobs;
@@ -65,10 +65,11 @@ public class OnlinePaymentsIntegrationTests(PostgresApiFactory factory)
             .Single(h => h.StartsWith("accessToken=", StringComparison.Ordinal))
             .Split(';')[0]["accessToken=".Length..];
 
-    private async Task<(HttpClient Client, Guid UserId)> RegisterAndLoginAsync(string fullName)
+    private async Task<(HttpClient Client, Guid UserId)> RegisterAndLoginAsync(
+        string fullName, WebApplicationFactory<Program>? host = null)
     {
         var email = $"user-{Guid.NewGuid():N}@test.com";
-        var client = factory.CreateClient();
+        var client = (host ?? factory).CreateClient();
         var registerResponse = await client.PostAsJsonAsync("/api/auth/register", new RegisterRequest
         {
             Email = email,
@@ -159,17 +160,17 @@ public class OnlinePaymentsIntegrationTests(PostgresApiFactory factory)
 
     private static Dictionary<string, string> IpnFields(
         Guid paymentId, decimal amount = 3_000_000m, string responseCode = "00", string transactionNo = "14123456") => new()
-    {
-        ["vnp_Amount"] = VnPayGateway.ToVnPayAmount(amount),
-        ["vnp_BankCode"] = "NCB",
-        ["vnp_OrderInfo"] = "Invoice INV-2026-02",
-        ["vnp_PayDate"] = VnPayGateway.FormatDate(DateTimeOffset.UtcNow),
-        ["vnp_ResponseCode"] = responseCode,
-        ["vnp_TmnCode"] = MerchantCode,
-        ["vnp_TransactionNo"] = transactionNo,
-        ["vnp_TransactionStatus"] = responseCode == "00" ? "00" : "02",
-        ["vnp_TxnRef"] = VnPayGateway.TxnRefOf(paymentId)
-    };
+        {
+            ["vnp_Amount"] = VnPayGateway.ToVnPayAmount(amount),
+            ["vnp_BankCode"] = "NCB",
+            ["vnp_OrderInfo"] = "Invoice INV-2026-02",
+            ["vnp_PayDate"] = VnPayGateway.FormatDate(DateTimeOffset.UtcNow),
+            ["vnp_ResponseCode"] = responseCode,
+            ["vnp_TmnCode"] = MerchantCode,
+            ["vnp_TransactionNo"] = transactionNo,
+            ["vnp_TransactionStatus"] = responseCode == "00" ? "00" : "02",
+            ["vnp_TxnRef"] = VnPayGateway.TxnRefOf(paymentId)
+        };
 
     // Signs like VNPay does and returns RspCode
     private async Task<string> SendIpnAsync(Dictionary<string, string> fields, string secret = Secret, bool post = false)
@@ -278,6 +279,21 @@ public class OnlinePaymentsIntegrationTests(PostgresApiFactory factory)
             (transaction.Type, transaction.Status, transaction.PaymentUrl));
         Assert.DoesNotContain(Secret, transaction.RequestPayload!);
         Assert.DoesNotContain(query[VnPaySignature.SecureHashField], transaction.RequestPayload!);
+    }
+
+    [Fact]
+    public async Task Checkout_BehindTrustedProxy_SendsTheClientIpToVnPay()
+    {
+        await using var proxied = await factory.WithTrustedProxyAsync();
+        var (client, tenantId) = await RegisterAndLoginAsync("Tenant A", proxied);
+        client.DefaultRequestHeaders.ForwardedFor("203.0.113.7");
+        var invoiceId = await SeedInvoiceAsync(tenantId);
+        await ConfigureVnPayAsync();
+
+        var checkout = await ReadDataAsync<MyOnlineCheckoutResponse>(await CheckoutAsync(client, invoiceId));
+
+        var query = QueryHelpers.ParseQuery(new Uri(checkout.PaymentUrl).Query);
+        Assert.Equal("203.0.113.7", query["vnp_IpAddr"].ToString());
     }
 
     [Fact]

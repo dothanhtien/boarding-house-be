@@ -45,6 +45,8 @@ public static class ApiServiceCollectionExtensions
         services.AddExceptionHandler<GlobalExceptionHandler>();
         services.AddProblemDetails();
 
+        services.AddHealthChecks();
+
         return services;
     }
 

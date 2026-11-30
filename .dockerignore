@@ -7,4 +7,6 @@
 .git/
 .gitignore
 .env
+.env.*
+**/logs/
 *.md

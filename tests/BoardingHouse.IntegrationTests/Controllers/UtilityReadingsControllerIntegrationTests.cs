@@ -1201,7 +1201,9 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
         {
             await scope.ServiceProvider.GetRequiredService<AppDbContext>().Leases
                 .Where(l => l.Id == lease.Id)
-                .ExecuteUpdateAsync(s => s.SetProperty(l => l.EndDate, BillingMonth.Of(CurrentMonth).LastDay));
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(l => l.StartDate, CurrentMonth)
+                    .SetProperty(l => l.EndDate, BillingMonth.Of(CurrentMonth).LastDay));
         }
 
         var room = await PostReadingsOkAsync(Readings(CurrentMonth.AddMonths(1), Item(electricity.Id, 150, 100)));
