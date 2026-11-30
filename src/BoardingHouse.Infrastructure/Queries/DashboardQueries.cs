@@ -130,6 +130,43 @@ public class DashboardQueries(AppDbContext context) : IDashboardQueries
         };
     }
 
+    public async Task<List<DashboardMonthlyRevenueResponse>> GetRevenueAsync(
+        Guid organizationId,
+        Guid? propertyId,
+        BillingMonth from,
+        BillingMonth to,
+        CancellationToken cancellationToken = default)
+    {
+        var invoiced = await InvoicesOf(organizationId, propertyId)
+            .Where(i => i.BillingMonth >= from && i.BillingMonth <= to)
+            .GroupBy(i => i.BillingMonth)
+            .Select(g => new
+            {
+                Month = g.Key,
+                Invoiced = g.Sum(i => i.TotalAmount),
+                Outstanding = g.Sum(i => i.TotalAmount - i.PaidAmount)
+            })
+            .ToDictionaryAsync(x => x.Month, cancellationToken);
+
+        var (start, end) = (StartOf(from), StartOf(to.AddMonths(1)));
+        var collected = await PaymentsOf(organizationId, propertyId)
+            .Where(p => p.Status == PaymentStatus.Confirmed && p.PaymentDate >= start && p.PaymentDate < end)
+            .GroupBy(p => new { p.PaymentDate.Year, p.PaymentDate.Month })
+            .Select(g => new { g.Key.Year, g.Key.Month, Amount = g.Sum(p => p.Amount) })
+            .ToDictionaryAsync(x => (x.Year, x.Month), x => x.Amount, cancellationToken);
+
+        return Enumerable.Range(0, from.MonthsUntil(to) + 1)
+            .Select(offset => from.AddMonths(offset))
+            .Select(month => new DashboardMonthlyRevenueResponse
+            {
+                Month = month.FirstDay,
+                InvoicedAmount = invoiced.GetValueOrDefault(month)?.Invoiced ?? 0,
+                CollectedAmount = collected.GetValueOrDefault((month.FirstDay.Year, month.FirstDay.Month)),
+                OutstandingAmount = invoiced.GetValueOrDefault(month)?.Outstanding ?? 0
+            })
+            .ToList();
+    }
+
     private static DashboardRoomsResponse ToRooms(Dictionary<RoomStatus, int> counts)
     {
         var total = counts.Values.Sum();

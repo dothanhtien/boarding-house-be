@@ -27,6 +27,25 @@ public class DashboardService(
             organizationId, query.PropertyId, month, today, query.ExpiringWithinDays, cancellationToken);
     }
 
+    public async Task<List<DashboardMonthlyRevenueResponse>> GetRevenueAsync(
+        DashboardRevenueQuery query, CancellationToken cancellationToken = default)
+    {
+        var to = query.To is { } toDay ? BillingMonth.FromFirstDay(toDay) : BillingMonth.Of(Today);
+        var from = query.From is { } fromDay
+            ? BillingMonth.FromFirstDay(fromDay)
+            : to.AddMonths(-(DashboardRevenueQuery.DefaultMonths - 1));
+
+        if (from > to || from.MonthsUntil(to) >= DashboardRevenueQuery.MaxMonths)
+        {
+            throw new AppValidationException(
+                $"The range must run forward and cover at most {DashboardRevenueQuery.MaxMonths} months");
+        }
+
+        var organizationId = await ResolveOrganizationAsync(query.OrganizationId, query.PropertyId, cancellationToken);
+
+        return await dashboardQueries.GetRevenueAsync(organizationId, query.PropertyId, from, to, cancellationToken);
+    }
+
     private async Task<Guid> ResolveOrganizationAsync(
         Guid? requestedOrganizationId, Guid? propertyId, CancellationToken cancellationToken)
     {

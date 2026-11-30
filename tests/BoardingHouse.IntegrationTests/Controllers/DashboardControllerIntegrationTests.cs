@@ -371,4 +371,64 @@ public class DashboardControllerIntegrationTests(PostgresApiFactory factory)
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
+
+    [Fact]
+    public async Task Revenue_ReturnsEveryMonthOfTheRange()
+    {
+        var from = CurrentMonth.AddMonths(-2).FirstDay;
+        var response = await _client.GetAsync(
+            $"/api/dashboard/revenue?organizationId={_organizationId}&from={from:yyyy-MM-dd}&to={CurrentMonth.FirstDay:yyyy-MM-dd}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var revenue = await ReadDataAsync<List<DashboardMonthlyRevenueResponse>>(response);
+        Assert.Equal(
+        new[]
+        {
+            new DashboardMonthlyRevenueResponse { Month = from, InvoicedAmount = 0, CollectedAmount = 0, OutstandingAmount = 0 },
+            new DashboardMonthlyRevenueResponse
+            {
+                Month = PreviousMonth.FirstDay, InvoicedAmount = 2_500_000, CollectedAmount = 1_000_000, OutstandingAmount = 1_500_000
+            },
+            new DashboardMonthlyRevenueResponse
+            {
+                Month = CurrentMonth.FirstDay, InvoicedAmount = 9_000_000, CollectedAmount = 3_500_000, OutstandingAmount = 5_500_000
+            }
+        }, revenue);
+    }
+
+    [Fact]
+    public async Task Revenue_DefaultsToSixMonthsEndingThisMonth()
+    {
+        var response = await _client.GetAsync($"/api/dashboard/revenue?organizationId={_organizationId}&propertyId={_propertyBId}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var revenue = await ReadDataAsync<List<DashboardMonthlyRevenueResponse>>(response);
+        Assert.Equal(6, revenue.Count);
+        Assert.Equal(CurrentMonth.AddMonths(-5).FirstDay, revenue[0].Month);
+        Assert.Equal(CurrentMonth.FirstDay, revenue[^1].Month);
+        Assert.Equal(4_000_000, revenue[^1].InvoicedAmount);
+        Assert.Equal(0, revenue[^1].CollectedAmount);
+        Assert.Equal(1_000_000, revenue[^2].CollectedAmount);
+    }
+
+    [Theory]
+    [InlineData("from=2026-01-15")]
+    [InlineData("from=2024-01-01&to=2026-01-01")]
+    [InlineData("from=2026-03-01&to=2026-02-01")]
+    public async Task Revenue_InvalidRange_Returns400(string queryString)
+    {
+        var response = await _client.GetAsync($"/api/dashboard/revenue?organizationId={_organizationId}&{queryString}");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Revenue_OrganizationOutOfScope_Returns404()
+    {
+        var staff = await CreateOrganizationMemberClientAsync(_otherOrganizationId, RoleSlugs.OrganizationStaff);
+
+        var response = await staff.GetAsync($"/api/dashboard/revenue?organizationId={_organizationId}");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
 }

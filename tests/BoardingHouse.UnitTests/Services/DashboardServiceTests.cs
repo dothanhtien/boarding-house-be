@@ -70,4 +70,46 @@ public class DashboardServiceTests
         await Assert.ThrowsAsync<AppNotFoundException>(() => _service.GetSummaryAsync(query));
         _queries.VerifyNoOtherCalls();
     }
+
+    [Fact]
+    public async Task GetRevenueAsync_DefaultsToTheLastSixMonths()
+    {
+        await _service.GetRevenueAsync(new DashboardRevenueQuery { OrganizationId = _organizationId });
+
+        _queries.Verify(q => q.GetRevenueAsync(
+            _organizationId, null, CurrentMonth.AddMonths(-5), CurrentMonth, It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
+    public async Task GetRevenueAsync_TwentyFourMonths_IsAllowed()
+    {
+        var query = new DashboardRevenueQuery
+        {
+            OrganizationId = _organizationId,
+            From = CurrentMonth.AddMonths(-23).FirstDay,
+            To = CurrentMonth.FirstDay
+        };
+
+        await _service.GetRevenueAsync(query);
+
+        _queries.Verify(q => q.GetRevenueAsync(
+            _organizationId, null, CurrentMonth.AddMonths(-23), CurrentMonth, It.IsAny<CancellationToken>()));
+    }
+
+    [Theory]
+    [InlineData(-24, 0)]
+    [InlineData(1, null)]
+    [InlineData(0, -1)]
+    public async Task GetRevenueAsync_RangeOutOfBounds_ThrowsValidation(int fromOffset, int? toOffset)
+    {
+        var query = new DashboardRevenueQuery
+        {
+            OrganizationId = _organizationId,
+            From = CurrentMonth.AddMonths(fromOffset).FirstDay,
+            To = toOffset is { } offset ? CurrentMonth.AddMonths(offset).FirstDay : null
+        };
+
+        await Assert.ThrowsAsync<AppValidationException>(() => _service.GetRevenueAsync(query));
+        _queries.VerifyNoOtherCalls();
+    }
 }

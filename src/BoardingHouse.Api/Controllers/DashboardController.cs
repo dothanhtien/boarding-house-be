@@ -21,4 +21,13 @@ public class DashboardController(IDashboardService dashboardService) : Controlle
         var summary = await dashboardService.GetSummaryAsync(query, cancellationToken);
         return Ok(new ApiResponse<DashboardSummaryResponse> { Data = summary });
     }
+
+    [HttpGet("revenue")]
+    [RequireOrganizationScopedPermission(PermissionResources.Dashboard, PermissionActions.Read)]
+    public async Task<ActionResult<ApiResponse<List<DashboardMonthlyRevenueResponse>>>> GetRevenue(
+        [FromQuery] DashboardRevenueQuery query, CancellationToken cancellationToken)
+    {
+        var revenue = await dashboardService.GetRevenueAsync(query, cancellationToken);
+        return Ok(new ApiResponse<List<DashboardMonthlyRevenueResponse>> { Data = revenue });
+    }
 }

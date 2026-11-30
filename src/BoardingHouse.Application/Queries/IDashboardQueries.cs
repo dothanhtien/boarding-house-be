@@ -12,4 +12,11 @@ public interface IDashboardQueries
         DateOnly today,
         int expiringWithinDays,
         CancellationToken cancellationToken = default);
+
+    Task<List<DashboardMonthlyRevenueResponse>> GetRevenueAsync(
+        Guid organizationId,
+        Guid? propertyId,
+        BillingMonth from,
+        BillingMonth to,
+        CancellationToken cancellationToken = default);
 }
