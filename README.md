@@ -243,6 +243,19 @@ A tenant sees a month when one of their stays (`joined_date`, or the lease start
 day of it. Anything else, including a lease or invoice id of someone else, is `404`. The `X-Organization-Id` header is
 ignored here; a user who is also staff keeps their RBAC permissions on the management API.
 
+## Dashboard
+
+Staff with `dashboard:read` (every default role except tenants) get one organization at a time, from
+`organizationId` or the `X-Organization-Id` header, optionally narrowed with `propertyId`:
+
+| Endpoint | Returns |
+| --- | --- |
+| `GET /api/dashboard/summary?month=&expiringWithinDays=` | rooms by status and occupancy rate, active / draft leases and the ones ending soon, the month's invoices, payments confirmed in the month, payments awaiting confirmation, and what is owed today |
+| `GET /api/dashboard/revenue?from=&to=` | invoiced, collected and still-owed amounts per month (6 months by default, at most 24) |
+
+Months are the first day of a month, in UTC. Overdue counts use the stored invoice status, so they match
+`GET /api/invoices?status=overdue`.
+
 ## Online payments (VNPay)
 
 Tenants can pay an invoice through [VNPay](https://vnpay.vn/); the money goes straight to the organization's own
