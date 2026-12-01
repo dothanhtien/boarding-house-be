@@ -50,6 +50,7 @@ public static class DependencyInjection
 
         services.AddScoped<IVietQrService, VietQrService>();
         services.AddScoped<ITenantPortalService, TenantPortalService>();
+        services.AddScoped<IDashboardService, DashboardService>();
 
         services.AddScoped<ExpireLeasesJob>();
         services.AddScoped<MarkOverdueInvoicesJob>();

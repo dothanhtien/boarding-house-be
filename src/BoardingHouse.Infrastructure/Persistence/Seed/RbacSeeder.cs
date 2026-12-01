@@ -61,6 +61,7 @@ public class RbacSeeder
         (PermissionResources.Payment, PermissionActions.Create, "Record a cash or bank transfer payment for an invoice"),
         (PermissionResources.Payment, PermissionActions.Confirm, "Confirm a payment (adds it to the invoice paid amount)"),
         (PermissionResources.Payment, PermissionActions.Void, "Void a payment (a confirmed one is taken off the invoice paid amount)"),
+        (PermissionResources.Dashboard, PermissionActions.Read, "View the dashboard (rooms, leases, invoices, collections, receivables)"),
     ];
 
     internal static readonly (string Slug, string Name, string Description, RoleScope Scope, string[] Permissions)[] RoleSeeds =
@@ -70,7 +71,7 @@ public class RbacSeeder
             [
                 "user:read", "role:read", "organization:read", "organization-setting:read",
                 "organization-member:read", "property:read", "room:read", "utility-service:read", "utility-reading:read", "lease:read", "tenant:read",
-                "invoice:read", "payment:read"]),
+                "invoice:read", "payment:read", "dashboard:read"]),
         (RoleSlugs.OrganizationAdmin, "Organization Admin", "Full rights within the organization", RoleScope.Organization,
             [
                 "organization:read", "organization:update", "organization-setting:read", "organization-setting:update",
@@ -82,7 +83,8 @@ public class RbacSeeder
                 "lease:read", "lease:create", "lease:update", "lease:delete", "lease:activate", "lease:terminate",
                 "invoice:read", "invoice:create", "invoice:update", "invoice:cancel",
                 "payment:read", "payment:create", "payment:confirm", "payment:void",
-                "tenant:read", "tenant:create", "tenant:update"]),
+                "tenant:read", "tenant:create", "tenant:update",
+                "dashboard:read"]),
         (RoleSlugs.OrganizationStaff, "Organization staff", "Manage day-to-day operations within the organization", RoleScope.Organization,
             [
                 "organization:read", "organization-setting:read",
@@ -94,7 +96,8 @@ public class RbacSeeder
                 "lease:read", "lease:create", "lease:update", "lease:delete", "lease:activate", "lease:terminate",
                 "invoice:read", "invoice:create", "invoice:update",
                 "payment:read", "payment:create", "payment:confirm",
-                "tenant:read", "tenant:create", "tenant:update"]),
+                "tenant:read", "tenant:create", "tenant:update",
+                "dashboard:read"]),
     ];
 
     public static async Task SeedAsync(
