@@ -250,7 +250,7 @@ Staff with `dashboard:read` (every default role except tenants) get one organiza
 
 | Endpoint | Returns |
 | --- | --- |
-| `GET /api/dashboard/summary?month=&expiringWithinDays=` | rooms by status and occupancy rate, active / draft leases and the ones ending soon, the month's invoices, payments confirmed in the month, payments awaiting confirmation, and what is owed today |
+| `GET /api/dashboard/summary?month=&expiringWithinDays=` | rooms by status and occupancy rate, active / draft leases and the ones ending soon, the month's invoices, confirmed payments dated in the month, payments awaiting confirmation, and what is owed today |
 | `GET /api/dashboard/revenue?from=&to=` | invoiced, collected and still-owed amounts per month (6 months by default, at most 24) |
 
 Months are the first day of a month, in UTC. Overdue counts use the stored invoice status, so they match

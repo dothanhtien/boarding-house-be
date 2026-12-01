@@ -330,6 +330,7 @@ public class DashboardControllerIntegrationTests(PostgresApiFactory factory)
 
     [Theory]
     [InlineData("month=2026-11-15")]
+    [InlineData("month=9999-12-01")]
     [InlineData("expiringWithinDays=0")]
     [InlineData("expiringWithinDays=91")]
     public async Task Summary_InvalidQuery_Returns400(string queryString)
@@ -415,6 +416,9 @@ public class DashboardControllerIntegrationTests(PostgresApiFactory factory)
     [InlineData("from=2026-01-15")]
     [InlineData("from=2024-01-01&to=2026-01-01")]
     [InlineData("from=2026-03-01&to=2026-02-01")]
+    [InlineData("to=9999-12-01")]
+    [InlineData("from=9999-01-01&to=9999-12-01")]
+    [InlineData("to=0001-01-01")]
     public async Task Revenue_InvalidRange_Returns400(string queryString)
     {
         var response = await _client.GetAsync($"/api/dashboard/revenue?organizationId={_organizationId}&{queryString}");
