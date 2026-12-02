@@ -7,6 +7,7 @@ using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Entities;
 using BoardingHouse.Domain.Entities.Enums;
 using BoardingHouse.Api.Common.CurrentUser;
+using BoardingHouse.UnitTests.Common;
 
 namespace BoardingHouse.UnitTests.Repositories;
 
@@ -31,7 +32,7 @@ public class UserRoleRepositoryTests
         var userId = Guid.NewGuid();
         var role = new Role { Name = "Admin", Slug = "admin", Scope = RoleScope.Platform, IsActive = true, CreatedBy = SentinelActors.System };
         context.Roles.Add(role);
-        context.UserRoles.Add(new UserRole { UserId = userId, Role = role, CreatedBy = SentinelActors.System });
+        context.UserRoles.Add(TestEntities.New<UserRole>(new { UserId = userId, Role = role, CreatedBy = SentinelActors.System }));
         await context.SaveChangesAsync();
 
         var repository = new UserRoleRepository(context);
@@ -47,7 +48,7 @@ public class UserRoleRepositoryTests
         var userId = Guid.NewGuid();
         var role = new Role { Name = "Disabled", Slug = "disabled", Scope = RoleScope.Platform, IsActive = false, CreatedBy = SentinelActors.System };
         context.Roles.Add(role);
-        context.UserRoles.Add(new UserRole { UserId = userId, Role = role, CreatedBy = SentinelActors.System });
+        context.UserRoles.Add(TestEntities.New<UserRole>(new { UserId = userId, Role = role, CreatedBy = SentinelActors.System }));
         await context.SaveChangesAsync();
 
         var repository = new UserRoleRepository(context);
@@ -63,7 +64,7 @@ public class UserRoleRepositoryTests
         var userId = Guid.NewGuid();
         var role = new Role { Name = "Admin", Slug = "admin", Scope = RoleScope.Platform, IsActive = true, CreatedBy = SentinelActors.System };
         context.Roles.Add(role);
-        var userRole = new UserRole { UserId = userId, Role = role, CreatedBy = SentinelActors.System };
+        var userRole = TestEntities.New<UserRole>(new { UserId = userId, Role = role, CreatedBy = SentinelActors.System });
         context.UserRoles.Add(userRole);
         await context.SaveChangesAsync();
 
@@ -97,8 +98,8 @@ public class UserRoleRepositoryTests
         var roleB = new Role { Name = "Role B", Slug = "role-b", Scope = RoleScope.Platform, IsActive = true, CreatedBy = SentinelActors.System };
         context.Roles.AddRange(roleA, roleB);
         context.UserRoles.AddRange(
-            new UserRole { UserId = userId, Role = roleA, CreatedBy = SentinelActors.System },
-            new UserRole { UserId = userId, Role = roleB, CreatedBy = SentinelActors.System });
+            TestEntities.New<UserRole>(new { UserId = userId, Role = roleA, CreatedBy = SentinelActors.System }),
+            TestEntities.New<UserRole>(new { UserId = userId, Role = roleB, CreatedBy = SentinelActors.System }));
         await context.SaveChangesAsync();
 
         var repository = new UserRoleRepository(context);

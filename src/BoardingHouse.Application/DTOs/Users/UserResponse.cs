@@ -16,4 +16,5 @@ public record UserResponse
     public DateTimeOffset? UpdatedAt { get; init; }
     public RoleResponse? PlatformRole { get; init; }
     public IReadOnlyList<UserOrganizationResponse> Organizations { get; init; } = [];
+    public IReadOnlyList<UserTenantOrganizationResponse> TenantOrganizations { get; init; } = [];
 }

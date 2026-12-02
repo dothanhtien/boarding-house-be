@@ -11,6 +11,7 @@ using BoardingHouse.Application.Common;
 using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
+using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services;
 using BoardingHouse.Application.Services.Caching;
@@ -24,6 +25,9 @@ public class UserServiceTests
 {
     private readonly Mock<IUserRepository> _userRepository = new();
     private readonly Mock<ITenantProfileRepository> _tenantProfileRepository = new();
+    private readonly Mock<IRoleRepository> _roleRepository = new();
+    private readonly Mock<IPermissionService> _permissionService = new();
+    private readonly Mock<IUserQueries> _userQueries = new();
     private readonly Mock<IUserCache> _userCache = new();
     private readonly Mock<ICurrentUserAccessor> _currentUserAccessor = new();
     private readonly Mock<IUnitOfWork> _unitOfWork = new();
@@ -35,6 +39,10 @@ public class UserServiceTests
     {
         MapsterTestSupport.EnsureUserMappingRegistered();
 
+        _userQueries
+            .Setup(q => q.GetTenantOrganizationsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
         _storageProvider
             .Setup(p => p.GetUrl(It.IsAny<string>(), It.IsAny<string>()))
             .Returns((string key, string _) => $"https://storage.test/{key}");
@@ -42,6 +50,9 @@ public class UserServiceTests
         _userService = new UserService(
             _userRepository.Object,
             _tenantProfileRepository.Object,
+            _roleRepository.Object,
+            _permissionService.Object,
+            _userQueries.Object,
             _unitOfWork.Object,
             _userCache.Object,
             _mediaAttachmentService.Object,
@@ -71,27 +82,22 @@ public class UserServiceTests
     });
 
     [Fact]
-    public async Task GetAllAsync_ReturnsAllUsersAsResponses()
+    public async Task GetAllAsync_ReturnsReadModelResult()
     {
-        var users = new List<EntityWithMedia<User>> { new(NewUser("a@test.com"), null), new(NewUser("b@test.com"), null) };
-        _userRepository
-            .Setup(r => r.SearchAsync(
-                It.IsAny<bool?>(), It.IsAny<string?>(), It.IsAny<PageRequest>(),
-                It.IsAny<System.Linq.Expressions.Expression<Func<User, object>>>(), It.IsAny<SortOrder>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new PagedResult<EntityWithMedia<User>> { Items = users, Page = 1, PageSize = 20, TotalItems = users.Count });
+        var query = new UserListQuery { Search = "a" };
+        var expected = new PagedResult<UserResponse> { Items = [], Page = 1, PageSize = 20, TotalItems = 0 };
+        _userQueries.Setup(q => q.SearchAsync(query, It.IsAny<DateOnly>(), It.IsAny<CancellationToken>())).ReturnsAsync(expected);
 
-        var result = await _userService.GetAllAsync(new UserListQuery());
+        var result = await _userService.GetAllAsync(query);
 
-        Assert.Equal(2, result.Items.Count);
-        Assert.Contains(result.Items, u => u.Email == "a@test.com");
-        Assert.Contains(result.Items, u => u.Email == "b@test.com");
+        Assert.Same(expected, result);
     }
 
     [Fact]
     public async Task GetByIdAsync_ExistingId_ReturnsUserResponse()
     {
         var user = NewUser();
-        _userRepository.Setup(r => r.GetByIdWithAvatarAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
+        _userRepository.Setup(r => r.GetByIdWithRolesAndOrganizationsAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
 
         var result = await _userService.GetByIdAsync(user.Id);
 
@@ -102,7 +108,7 @@ public class UserServiceTests
     [Fact]
     public async Task GetByIdAsync_UnknownId_ThrowsAppNotFoundException()
     {
-        _userRepository.Setup(r => r.GetByIdWithAvatarAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((EntityWithMedia<User>?)null);
+        _userRepository.Setup(r => r.GetByIdWithRolesAndOrganizationsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((EntityWithMedia<User>?)null);
 
         await Assert.ThrowsAsync<AppNotFoundException>(() => _userService.GetByIdAsync(Guid.NewGuid()));
     }
@@ -146,6 +152,128 @@ public class UserServiceTests
         Assert.Equal("new@test.com", response.Email);
         _userRepository.Verify(r => r.AddAsync(
             It.Is<User>(u => u.Email == "new@test.com" && u.PasswordHash != "password" && u.PasswordHash != string.Empty),
+            It.IsAny<CancellationToken>()), Times.Once);
+        _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateAsync_WithPlatformRole_CallerCanAssign_PersistsUserRole()
+    {
+        var caller = NewUser("admin@test.com");
+        var role = NewRole(RoleScope.Platform);
+        _currentUserAccessor.SetupGet(a => a.User).Returns(caller);
+        _currentUserAccessor.SetupGet(a => a.RequiredUser).Returns(caller);
+        _permissionService
+            .Setup(p => p.HasPermissionAsync(caller.Id, PermissionResources.Role, PermissionActions.Assign, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        _roleRepository.Setup(r => r.GetByIdAsync(role.Id, It.IsAny<CancellationToken>())).ReturnsAsync(role);
+
+        var response = await _userService.CreateAsync(NewCreateRequest() with { PlatformRoleId = role.Id });
+
+        Assert.Equal(role.Slug, response.PlatformRole?.Slug);
+        _userRepository.Verify(r => r.AddAsync(
+            It.Is<User>(u => u.UserRoles.Count == 1 && u.UserRoles.Single().RoleId == role.Id && u.UserRoles.Single().UserId == u.Id),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateAsync_WithPlatformRole_CallerCannotAssign_ThrowsAppForbiddenException()
+    {
+        var caller = NewUser("staff@test.com");
+        _currentUserAccessor.SetupGet(a => a.RequiredUser).Returns(caller);
+        _permissionService
+            .Setup(p => p.HasPermissionAsync(caller.Id, PermissionResources.Role, PermissionActions.Assign, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        await Assert.ThrowsAsync<AppForbiddenException>(
+            () => _userService.CreateAsync(NewCreateRequest() with { PlatformRoleId = Guid.NewGuid() }));
+        _userRepository.Verify(r => r.AddAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateAsync_WithUnknownPlatformRole_ThrowsAppNotFoundException()
+    {
+        var caller = NewUser("admin@test.com");
+        _currentUserAccessor.SetupGet(a => a.RequiredUser).Returns(caller);
+        _permissionService
+            .Setup(p => p.HasPermissionAsync(caller.Id, PermissionResources.Role, PermissionActions.Assign, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        await Assert.ThrowsAsync<AppNotFoundException>(
+            () => _userService.CreateAsync(NewCreateRequest() with { PlatformRoleId = Guid.NewGuid() }));
+    }
+
+    [Fact]
+    public async Task CreateAsync_WithOrganizationScopedRole_ThrowsDomainException()
+    {
+        var caller = NewUser("admin@test.com");
+        var role = NewRole(RoleScope.Organization);
+        _currentUserAccessor.SetupGet(a => a.RequiredUser).Returns(caller);
+        _permissionService
+            .Setup(p => p.HasPermissionAsync(caller.Id, PermissionResources.Role, PermissionActions.Assign, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        _roleRepository.Setup(r => r.GetByIdAsync(role.Id, It.IsAny<CancellationToken>())).ReturnsAsync(role);
+
+        await Assert.ThrowsAsync<DomainException>(
+            () => _userService.CreateAsync(NewCreateRequest() with { PlatformRoleId = role.Id }));
+        _userRepository.Verify(r => r.AddAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateAsync_WithInactivePlatformRole_ThrowsDomainException()
+    {
+        var caller = NewUser("admin@test.com");
+        var role = NewRole(RoleScope.Platform);
+        role.IsActive = false;
+        _currentUserAccessor.SetupGet(a => a.RequiredUser).Returns(caller);
+        _permissionService
+            .Setup(p => p.HasPermissionAsync(caller.Id, PermissionResources.Role, PermissionActions.Assign, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        _roleRepository.Setup(r => r.GetByIdAsync(role.Id, It.IsAny<CancellationToken>())).ReturnsAsync(role);
+
+        var ex = await Assert.ThrowsAsync<DomainException>(
+            () => _userService.CreateAsync(NewCreateRequest() with { PlatformRoleId = role.Id }));
+        Assert.Equal("Role is inactive", ex.Message);
+        _userRepository.Verify(r => r.AddAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    private static CreateUserRequest NewCreateRequest() => new()
+    {
+        Email = "new@test.com",
+        FullName = "Test User",
+        Password = "password",
+        PasswordConfirmation = "password"
+    };
+
+    private static Role NewRole(RoleScope scope) => new()
+    {
+        Name = "Platform Staff",
+        Slug = scope == RoleScope.Platform ? RoleSlugs.PlatformStaff : RoleSlugs.OrganizationStaff,
+        Scope = scope,
+        CreatedBy = SentinelActors.System
+    };
+
+    [Fact]
+    public async Task CreateAsync_PhoneWithoutEmail_PersistsUserWithoutEmail()
+    {
+        _userRepository
+            .Setup(r => r.ExistsByEmailOrPhoneAsync(null, "0900000000", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        var request = new CreateUserRequest
+        {
+            Phone = "0900000000",
+            FullName = "Test User",
+            Password = "password",
+            PasswordConfirmation = "password"
+        };
+
+        var response = await _userService.CreateAsync(request);
+
+        Assert.Null(response.Email);
+        Assert.Equal("0900000000", response.Phone);
+        _userRepository.Verify(r => r.AddAsync(
+            It.Is<User>(u => u.Email == null && u.Phone == "0900000000"),
             It.IsAny<CancellationToken>()), Times.Once);
         _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -259,7 +387,7 @@ public class UserServiceTests
     [Fact]
     public async Task UpdateAsync_UnknownId_ThrowsAppNotFoundException()
     {
-        _userRepository.Setup(r => r.GetByIdWithAvatarAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((EntityWithMedia<User>?)null);
+        _userRepository.Setup(r => r.GetByIdWithRolesAndOrganizationsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((EntityWithMedia<User>?)null);
 
         var request = new UpdateUserRequest { FullName = "New Name", IsActive = true };
 
@@ -270,7 +398,7 @@ public class UserServiceTests
     public async Task UpdateAsync_ExistingUser_UpdatesFields_SavesChanges_AndInvalidatesCache()
     {
         var user = NewUser();
-        _userRepository.Setup(r => r.GetByIdWithAvatarAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
+        _userRepository.Setup(r => r.GetByIdWithRolesAndOrganizationsAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
         _userRepository.Setup(r => r.ExistsByEmailExcludingUserAsync("new@test.com", user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(false);
 
         var request = new UpdateUserRequest { Email = "new@test.com", Phone = "0900000000", FullName = "New Name", IsActive = false };
@@ -289,7 +417,7 @@ public class UserServiceTests
     public async Task UpdateAsync_ConcurrentUniqueViolation_ThrowsAppConflictException()
     {
         var user = NewUser();
-        _userRepository.Setup(r => r.GetByIdWithAvatarAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
+        _userRepository.Setup(r => r.GetByIdWithRolesAndOrganizationsAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
         _userRepository.Setup(r => r.ExistsByEmailExcludingUserAsync("new@test.com", user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(false);
         SetupSaveChangesThrows(new UniqueConstraintViolationException(UniqueIndexNames.UserEmail, new Exception("duplicate key")));
 
@@ -305,7 +433,7 @@ public class UserServiceTests
         var user = NewUser();
         var originalEmail = user.Email;
         var originalFullName = user.FullName;
-        _userRepository.Setup(r => r.GetByIdWithAvatarAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
+        _userRepository.Setup(r => r.GetByIdWithRolesAndOrganizationsAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
 
         var request = new UpdateUserRequest { IsActive = false };
 
@@ -322,7 +450,7 @@ public class UserServiceTests
     {
         var user = NewUser();
         user.ChangePhone("0900000000");
-        _userRepository.Setup(r => r.GetByIdWithAvatarAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
+        _userRepository.Setup(r => r.GetByIdWithRolesAndOrganizationsAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
 
         var request = new UpdateUserRequest { FullName = "New Name" };
 
@@ -336,7 +464,7 @@ public class UserServiceTests
     public async Task UpdateAsync_SameEmailAsCurrent_DoesNotCheckDuplicate()
     {
         var user = NewUser();
-        _userRepository.Setup(r => r.GetByIdWithAvatarAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
+        _userRepository.Setup(r => r.GetByIdWithRolesAndOrganizationsAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
 
         var request = new UpdateUserRequest { Email = user.Email, FullName = "New Name" };
 
@@ -349,7 +477,7 @@ public class UserServiceTests
     public async Task UpdateAsync_EmailAlreadyUsedByAnotherUser_ThrowsAppConflictException()
     {
         var user = NewUser();
-        _userRepository.Setup(r => r.GetByIdWithAvatarAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
+        _userRepository.Setup(r => r.GetByIdWithRolesAndOrganizationsAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
         _userRepository.Setup(r => r.ExistsByEmailExcludingUserAsync("taken@test.com", user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
         var request = new UpdateUserRequest { Email = "taken@test.com" };
@@ -363,7 +491,7 @@ public class UserServiceTests
     {
         var user = NewUser();
         user.ChangePhone("0900000000");
-        _userRepository.Setup(r => r.GetByIdWithAvatarAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
+        _userRepository.Setup(r => r.GetByIdWithRolesAndOrganizationsAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
 
         var request = new UpdateUserRequest { Phone = "0900000000", FullName = "New Name" };
 
@@ -376,7 +504,7 @@ public class UserServiceTests
     public async Task UpdateAsync_PhoneAlreadyUsedByAnotherUser_ThrowsAppConflictException()
     {
         var user = NewUser();
-        _userRepository.Setup(r => r.GetByIdWithAvatarAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
+        _userRepository.Setup(r => r.GetByIdWithRolesAndOrganizationsAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
         _userRepository.Setup(r => r.ExistsByPhoneExcludingUserAsync("0911111111", user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
         var request = new UpdateUserRequest { Phone = "0911111111" };
@@ -443,34 +571,11 @@ public class UserServiceTests
     }
 
     [Fact]
-    public async Task GetAllAsync_BuildsAvatarUrlsFromStoredMediaLocation()
-    {
-        var withAvatar = NewUser("a@test.com");
-        var withoutAvatar = NewUser("b@test.com");
-        _userRepository
-            .Setup(r => r.SearchAsync(
-                It.IsAny<bool?>(), It.IsAny<string?>(), It.IsAny<PageRequest>(),
-                It.IsAny<System.Linq.Expressions.Expression<Func<User, object>>>(), It.IsAny<SortOrder>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new PagedResult<EntityWithMedia<User>>
-            {
-                Items = [new(withAvatar, new MediaLocation("root/users/a", "image/png")), new(withoutAvatar, null)],
-                Page = 1,
-                PageSize = 20,
-                TotalItems = 2
-            });
-
-        var result = await _userService.GetAllAsync(new UserListQuery());
-
-        Assert.Equal("https://storage.test/root/users/a", result.Items.Single(u => u.Id == withAvatar.Id).AvatarUrl);
-        Assert.Null(result.Items.Single(u => u.Id == withoutAvatar.Id).AvatarUrl);
-    }
-
-    [Fact]
     public async Task GetByIdAsync_UserWithAvatar_ReturnsDerivedAvatarUrl()
     {
         var user = NewUser();
         _userRepository
-            .Setup(r => r.GetByIdWithAvatarAsync(user.Id, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetByIdWithRolesAndOrganizationsAsync(user.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new EntityWithMedia<User>(user, new MediaLocation("root/users/x/avatar", "image/png")));
 
         var result = await _userService.GetByIdAsync(user.Id);
@@ -483,7 +588,7 @@ public class UserServiceTests
     {
         var user = NewUser();
         _userRepository
-            .Setup(r => r.GetByIdWithAvatarAsync(user.Id, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetByIdWithRolesAndOrganizationsAsync(user.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new EntityWithMedia<User>(user, new MediaLocation("root/users/x/current", "image/png")));
 
         var response = await _userService.UpdateAsync(user.Id, new UpdateUserRequest { FullName = "New Name" });
@@ -521,6 +626,25 @@ public class UserServiceTests
         _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
         _mediaAttachmentService.Verify(s => s.CompleteAsync(change), Times.Once);
         _mediaAttachmentService.Verify(s => s.DiscardAsync(It.IsAny<MediaAttachmentChange>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task UpdateAvatarAsync_UserIsTenant_ReturnsTenantOrganizations()
+    {
+        var user = NewUser();
+        _userRepository.Setup(r => r.GetByIdWithRolesAndOrganizationsAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
+        _mediaAttachmentService
+            .Setup(s => s.StageReplaceAsync(
+                MediaAssetEntityType.UserAvatar, user.Id, It.IsAny<IFileUpload>(), $"users/{user.Id}", null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new MediaAttachmentChange(NewAvatarAsset("root/users/x/new"), null));
+        var tenantOrganization = new UserTenantOrganizationResponse { OrganizationId = Guid.NewGuid(), OrganizationName = "Org A", HasActiveLease = true };
+        _userQueries
+            .Setup(q => q.GetTenantOrganizationsAsync(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Single() == user.Id), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, List<UserTenantOrganizationResponse>> { [user.Id] = [tenantOrganization] });
+
+        var response = await _userService.UpdateAvatarAsync(user.Id, NewAvatarFile());
+
+        Assert.Equal(tenantOrganization, Assert.Single(response.TenantOrganizations));
     }
 
     [Fact]

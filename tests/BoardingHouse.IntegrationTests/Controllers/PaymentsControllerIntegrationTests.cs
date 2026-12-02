@@ -217,7 +217,7 @@ public class PaymentsControllerIntegrationTests(PostgresApiFactory factory)
             await RbacSeeder.SeedAsync(context);
 
             var role = await context.Roles.SingleAsync(r => r.Slug == RoleSlugs.PlatformStaff);
-            context.UserRoles.Add(new UserRole { UserId = userId, RoleId = role.Id, CreatedBy = SentinelActors.System });
+            context.UserRoles.Add(UserRole.Create(userId, role, SentinelActors.System));
             await context.SaveChangesAsync();
         }
 

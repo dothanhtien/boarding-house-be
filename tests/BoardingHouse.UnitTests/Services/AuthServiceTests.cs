@@ -6,8 +6,10 @@ using BoardingHouse.Domain.Entities.Enums;
 using BoardingHouse.UnitTests.Common;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.DTOs.Auth;
+using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
+using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services;
 using BoardingHouse.Application.Services.Storage;
@@ -21,6 +23,7 @@ public class AuthServiceTests
     private readonly Mock<IRefreshTokenRepository> _refreshTokenRepository = new();
     private readonly Mock<ITokenService> _tokenService = new();
     private readonly Mock<IUnitOfWork> _unitOfWork = new();
+    private readonly Mock<IUserQueries> _userQueries = new();
     private static readonly BcryptPasswordHasher Hasher = new(workFactor: 4);
     private readonly AuthService _authService;
 
@@ -29,10 +32,14 @@ public class AuthServiceTests
         MapsterTestSupport.EnsureUserMappingRegistered();
 
         _tokenService.SetupGet(t => t.RefreshTokenLifetime).Returns(TimeSpan.FromDays(7));
+        _userQueries
+            .Setup(q => q.GetTenantOrganizationsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
 
         _authService = new AuthService(
             _userRepository.Object,
             _refreshTokenRepository.Object,
+            _userQueries.Object,
             _unitOfWork.Object,
             _tokenService.Object,
             new Mock<IStorageProvider>().Object,
@@ -95,7 +102,7 @@ public class AuthServiceTests
         {
             UserRoles = new List<UserRole>
             {
-                new() { UserId = user.Id, User = user, RoleId = platformAdminRole.Id, Role = platformAdminRole, CreatedBy = SentinelActors.System }
+                TestEntities.New<UserRole>(new { UserId = user.Id, User = user, RoleId = platformAdminRole.Id, Role = platformAdminRole, CreatedBy = SentinelActors.System })
             },
             OrganizationMembers = new List<OrganizationMember>
             {
@@ -112,6 +119,21 @@ public class AuthServiceTests
         var organizationEntry = Assert.Single(response.Organizations);
         Assert.Equal(organization.Id, organizationEntry.OrganizationId);
         Assert.Equal(RoleSlugs.OrganizationAdmin, organizationEntry.RoleSlug);
+    }
+
+    [Fact]
+    public async Task GetCurrentUserAsync_UserIsTenant_ReturnsTenantOrganizations()
+    {
+        var user = TestEntities.New<User>(new { Email = "tenant@test.com", PasswordHash = "hash", FullName = "Tenant", CreatedBy = SentinelActors.System });
+        var tenantOrganization = new UserTenantOrganizationResponse { OrganizationId = Guid.NewGuid(), OrganizationName = "Org A", HasActiveLease = true };
+        _userRepository.Setup(r => r.GetByIdWithRolesAndOrganizationsAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
+        _userQueries
+            .Setup(q => q.GetTenantOrganizationsAsync(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Single() == user.Id), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, List<UserTenantOrganizationResponse>> { [user.Id] = [tenantOrganization] });
+
+        var response = await _authService.GetCurrentUserAsync(user.Id);
+
+        Assert.Equal(tenantOrganization, Assert.Single(response.TenantOrganizations));
     }
 
     [Fact]
@@ -314,6 +336,28 @@ public class AuthServiceTests
             _authService.LoginAsync(new LoginRequest { Identifier = "0912345678", Password = "password1" }, null, null));
 
         Assert.Equal("Email/phone or password is invalid", ex.Message);
+    }
+
+    [Fact]
+    public async Task RegisterAsync_PhoneWithoutEmail_PersistsUserWithoutEmail()
+    {
+        _userRepository
+            .Setup(r => r.ExistsByEmailOrPhoneAsync(null, "0900000000", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        var response = await _authService.RegisterAsync(new RegisterRequest
+        {
+            Phone = "0900000000",
+            Password = "password",
+            PasswordConfirmation = "password",
+            FullName = "Test User"
+        });
+
+        Assert.Null(response.Email);
+        Assert.Equal("0900000000", response.Phone);
+        _userRepository.Verify(r => r.AddAsync(
+            It.Is<User>(u => u.Email == null && u.Phone == "0900000000"),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

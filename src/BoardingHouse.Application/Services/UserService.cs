@@ -1,11 +1,12 @@
-using System.Linq.Expressions;
 using Mapster;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.Common.CurrentUser;
+using BoardingHouse.Application.DTOs.Roles;
 using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
+using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services.Caching;
 using BoardingHouse.Application.Services.Security;
@@ -19,6 +20,9 @@ namespace BoardingHouse.Application.Services;
 public class UserService(
     IUserRepository userRepository,
     ITenantProfileRepository tenantProfileRepository,
+    IRoleRepository roleRepository,
+    IPermissionService permissionService,
+    IUserQueries userQueries,
     IUnitOfWork unitOfWork,
     IUserCache userCache,
     IMediaAttachmentService mediaAttachmentService,
@@ -27,51 +31,26 @@ public class UserService(
     IPasswordHasher passwordHasher,
     ILogger<UserService> logger) : IUserService
 {
-    private static readonly Dictionary<string, Expression<Func<User, object>>> SortableFields = new(StringComparer.OrdinalIgnoreCase)
-    {
-        [""] = u => u.CreatedAt,
-        ["email"] = u => u.Email!,
-        ["fullName"] = u => u.FullName,
-        ["createdAt"] = u => u.CreatedAt,
-        ["isActive"] = u => u.IsActive
-    };
-
-    public async Task<PagedResult<UserResponse>> GetAllAsync(UserListQuery query, CancellationToken cancellationToken = default)
-    {
-        var sortField = SortableFields.GetValueOrDefault(query.SortBy ?? "", SortableFields[""]);
-        var paged = await userRepository.SearchAsync(query.IsActive, query.Search, query, sortField, query.SortOrder, cancellationToken);
-
-        return new PagedResult<UserResponse>
-        {
-            Items = paged.Items
-                .Select(u => u.Entity.Adapt<UserResponse>() with
-                {
-                    AvatarUrl = u.Media is null ? null : storageProvider.GetUrl(u.Media.StorageKey, u.Media.MimeType)
-                })
-                .ToList(),
-            Page = paged.Page,
-            PageSize = paged.PageSize,
-            TotalItems = paged.TotalItems
-        };
-    }
+    public Task<PagedResult<UserResponse>> GetAllAsync(UserListQuery query, CancellationToken cancellationToken = default) =>
+        userQueries.SearchAsync(query, Today, cancellationToken);
 
     public async Task<UserResponse> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        var (user, avatar) = await userRepository.GetByIdWithAvatarAsync(id, cancellationToken)
+        var (user, avatar) = await userRepository.GetByIdWithRolesAndOrganizationsAsync(id, cancellationToken)
             ?? throw new AppNotFoundException(NotFoundMessages.User(id));
 
-        return user.Adapt<UserResponse>() with
-        {
-            AvatarUrl = avatar is null ? null : storageProvider.GetUrl(avatar.StorageKey, avatar.MimeType)
-        };
+        return await ToResponseAsync(user, avatar, cancellationToken);
     }
 
     public async Task<UserResponse> CreateAsync(CreateUserRequest request, CancellationToken cancellationToken = default)
     {
-        var email = EmailAddress.Normalize(request.Email)!;
+        var email = EmailAddress.Normalize(request.Email);
         var phone = PhoneNumber.Normalize(request.Phone);
-        var maskedEmail = EmailAddress.Mask(email);
+        var maskedEmail = EmailAddress.Mask(email ?? "");
         var maskedPhone = PhoneNumber.Mask(phone ?? "");
+        var platformRole = request.PlatformRoleId is { } roleId
+            ? await GetAssignablePlatformRoleAsync(roleId, cancellationToken)
+            : null;
 
         if (await userRepository.ExistsByEmailOrPhoneAsync(email, phone, cancellationToken))
         {
@@ -79,7 +58,13 @@ public class UserService(
             throw new AppConflictException("Email or phone already in use");
         }
 
-        var user = User.Register(email, phone, passwordHasher.Hash(request.Password), request.FullName, currentUserAccessor.User?.Id ?? SentinelActors.System);
+        var user = User.Register(
+            email,
+            phone,
+            passwordHasher.Hash(request.Password),
+            request.FullName,
+            currentUserAccessor.User?.Id ?? SentinelActors.System,
+            platformRole);
 
         try
         {
@@ -92,14 +77,44 @@ public class UserService(
             throw new AppConflictException("Email or phone already in use");
         }
 
-        logger.LogInformation("User created ({UserId}, {Email}, {Phone})", user.Id, maskedEmail, maskedPhone);
+        logger.LogInformation(
+            "User created ({UserId}, {Email}, {Phone}, {PlatformRole})",
+            user.Id, maskedEmail, maskedPhone, platformRole?.Slug);
 
-        return user.Adapt<UserResponse>();
+        return user.Adapt<UserResponse>() with { PlatformRole = platformRole?.Adapt<RoleResponse>() };
+    }
+
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
+
+    private async Task<UserResponse> ToResponseAsync(User user, MediaLocation? avatar, CancellationToken cancellationToken)
+    {
+        var tenantOrganizations = await userQueries.GetTenantOrganizationsAsync([user.Id], Today, cancellationToken);
+        return ToResponse(user, avatar, tenantOrganizations.GetValueOrDefault(user.Id, []));
+    }
+
+    private UserResponse ToResponse(User user, MediaLocation? avatar, List<UserTenantOrganizationResponse> tenantOrganizations) =>
+        user.Adapt<UserResponse>() with
+        {
+            AvatarUrl = avatar is null ? null : storageProvider.GetUrl(avatar.StorageKey, avatar.MimeType),
+            TenantOrganizations = tenantOrganizations
+        };
+
+    private async Task<Role> GetAssignablePlatformRoleAsync(Guid roleId, CancellationToken cancellationToken)
+    {
+        var caller = currentUserAccessor.RequiredUser;
+        if (!await permissionService.HasPermissionAsync(caller.Id, PermissionResources.Role, PermissionActions.Assign, cancellationToken))
+        {
+            logger.LogWarning("Create user failed: caller cannot assign roles ({CallerId}, {RoleId})", caller.Id, roleId);
+            throw new AppForbiddenException("You do not have permission to assign roles");
+        }
+
+        return await roleRepository.GetByIdAsync(roleId, cancellationToken)
+            ?? throw new AppNotFoundException(NotFoundMessages.Role(roleId));
     }
 
     public async Task<UserResponse> UpdateAsync(Guid id, UpdateUserRequest request, CancellationToken cancellationToken = default)
     {
-        var (user, avatar) = await userRepository.GetByIdWithAvatarAsync(id, cancellationToken)
+        var (user, avatar) = await userRepository.GetByIdWithRolesAndOrganizationsAsync(id, cancellationToken)
             ?? throw new AppNotFoundException(NotFoundMessages.User(id));
 
         if (request.Email.IsSet)
@@ -149,10 +164,7 @@ public class UserService(
 
         logger.LogInformation("User updated ({UserId})", user.Id);
 
-        return user.Adapt<UserResponse>() with
-        {
-            AvatarUrl = avatar is null ? null : storageProvider.GetUrl(avatar.StorageKey, avatar.MimeType)
-        };
+        return await ToResponseAsync(user, avatar, cancellationToken);
     }
 
     public async Task<UserResponse> UpdateAvatarAsync(Guid id, IFileUpload file, CancellationToken cancellationToken = default)
@@ -188,10 +200,7 @@ public class UserService(
 
         logger.LogInformation("User avatar updated ({UserId})", user.Id);
 
-        return user.Adapt<UserResponse>() with
-        {
-            AvatarUrl = storageProvider.GetUrl(change.Added!.StorageKey, change.Added.MimeType)
-        };
+        return await ToResponseAsync(user, new MediaLocation(change.Added!.StorageKey, change.Added.MimeType), cancellationToken);
     }
 
     public async Task DeleteAvatarAsync(Guid id, CancellationToken cancellationToken = default)

@@ -31,6 +31,28 @@ public class RegisterRequestValidatorTests
         Assert.True(result.IsValid);
     }
 
+    [Fact]
+    public void Validate_PhoneWithoutEmail_IsValid()
+    {
+        var result = _validator.Validate(Valid() with { Email = null });
+
+        Assert.True(result.IsValid);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Validate_NoEmailAndNoPhone_HasEmailOrPhoneRequiredError(string? email)
+    {
+        var result = _validator.Validate(Valid() with { Email = email, Phone = null });
+
+        Assert.False(result.IsValid);
+        var error = Assert.Single(result.Errors);
+        Assert.Equal(nameof(RegisterRequest.Email), error.PropertyName);
+        Assert.Equal("Email or phone is required", error.ErrorMessage);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("not-an-email")]

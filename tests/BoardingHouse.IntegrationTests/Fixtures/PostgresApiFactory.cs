@@ -133,12 +133,7 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
         var role = await context.Roles.SingleAsync(r => r.Slug == "platform_admin");
 
-        context.UserRoles.Add(new UserRole
-        {
-            UserId = userId,
-            RoleId = role.Id,
-            CreatedBy = SentinelActors.System
-        });
+        context.UserRoles.Add(UserRole.Create(userId, role, SentinelActors.System));
 
         await context.SaveChangesAsync();
     }
