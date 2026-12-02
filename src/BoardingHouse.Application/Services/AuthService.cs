@@ -1,8 +1,10 @@
 using Mapster;
+using BoardingHouse.Application.Common;
 using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
+using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services.Security;
 using BoardingHouse.Application.Services.Storage;
@@ -15,6 +17,7 @@ namespace BoardingHouse.Application.Services;
 public class AuthService(
     IUserRepository userRepository,
     IRefreshTokenRepository refreshTokenRepository,
+    IUserQueries userQueries,
     IUnitOfWork unitOfWork,
     ITokenService tokenService,
     IStorageProvider storageProvider,
@@ -23,9 +26,9 @@ public class AuthService(
 {
     public async Task<UserResponse> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken = default)
     {
-        var email = EmailAddress.Normalize(request.Email)!;
+        var email = EmailAddress.Normalize(request.Email);
         var phone = PhoneNumber.Normalize(request.Phone);
-        var maskedEmail = EmailAddress.Mask(email);
+        var maskedEmail = EmailAddress.Mask(email ?? "");
         var maskedPhone = PhoneNumber.Mask(phone ?? "");
 
         if (await userRepository.ExistsByEmailOrPhoneAsync(email, phone, cancellationToken))
@@ -34,7 +37,12 @@ public class AuthService(
             throw new AppConflictException("Email or phone already in use");
         }
 
-        var user = User.Register(email, phone, passwordHasher.Hash(request.Password), request.FullName, SentinelActors.SelfRegistration);
+        var user = User.Register(
+            email,
+            phone,
+            passwordHasher.Hash(request.Password),
+            request.FullName,
+            SentinelActors.SelfRegistration);
 
         await userRepository.AddAsync(user, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
@@ -49,10 +57,7 @@ public class AuthService(
         var (user, avatar) = await userRepository.GetByIdWithRolesAndOrganizationsAsync(userId, cancellationToken)
             ?? throw new AppUnauthorizedException("Current user is not set on an authenticated request");
 
-        return user.Adapt<UserResponse>() with
-        {
-            AvatarUrl = avatar is null ? null : storageProvider.GetUrl(avatar.StorageKey, avatar.MimeType)
-        };
+        return await ToResponseAsync(user, avatar, cancellationToken);
     }
 
     public async Task<(UserResponse User, AuthTokens Tokens)> LoginAsync(
@@ -82,10 +87,7 @@ public class AuthService(
 
         logger.LogInformation("User {UserId} logged in from {IpAddress}", user.Id, ipAddress);
 
-        var response = user.Adapt<UserResponse>() with
-        {
-            AvatarUrl = userWithAvatar!.Media is { } avatar ? storageProvider.GetUrl(avatar.StorageKey, avatar.MimeType) : null
-        };
+        var response = await ToResponseAsync(user, userWithAvatar!.Media, cancellationToken);
 
         return (response, tokens);
     }
@@ -167,6 +169,18 @@ public class AuthService(
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         logger.LogInformation("User {UserId} logged out", existingToken.UserId);
+    }
+
+    private async Task<UserResponse> ToResponseAsync(User user, MediaLocation? avatar, CancellationToken cancellationToken)
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var tenantOrganizations = await userQueries.GetTenantOrganizationsAsync([user.Id], today, cancellationToken);
+
+        return user.Adapt<UserResponse>() with
+        {
+            AvatarUrl = avatar is null ? null : storageProvider.GetUrl(avatar.StorageKey, avatar.MimeType),
+            TenantOrganizations = tenantOrganizations.GetValueOrDefault(user.Id, [])
+        };
     }
 
     private async Task<AuthTokens> IssueTokensAsync(

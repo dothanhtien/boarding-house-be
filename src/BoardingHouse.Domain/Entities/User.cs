@@ -18,7 +18,13 @@ public class User : BaseEntity
 
     private User() { }
 
-    public static User Register(string? email, string? phone, string passwordHash, string fullName, Guid createdBy)
+    public static User Register(
+        string? email,
+        string? phone,
+        string passwordHash,
+        string fullName,
+        Guid createdBy,
+        Role? platformRole = null)
     {
         var normalizedEmail = EmailAddress.Normalize(email);
         var normalizedPhone = PhoneNumber.Normalize(phone);
@@ -26,6 +32,12 @@ public class User : BaseEntity
 
         var user = new User { Email = normalizedEmail, Phone = normalizedPhone, PasswordHash = passwordHash, CreatedBy = createdBy };
         user.Rename(fullName);
+
+        if (platformRole is not null)
+        {
+            user.UserRoles = new List<UserRole> { UserRole.Create(user.Id, platformRole, createdBy) };
+        }
+
         return user;
     }
 
@@ -57,7 +69,6 @@ public class User : BaseEntity
 
     public void RecordLogin(DateTimeOffset now) => LastLoginAt = now;
 
-    // Email or phone is the login identifier: a user without both could never sign in again
     private static void EnsureHasContact(string? email, string? phone)
     {
         if (email is null && phone is null)

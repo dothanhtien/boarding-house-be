@@ -1,15 +1,22 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using BoardingHouse.IntegrationTests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using BoardingHouse.Api.Common;
 using BoardingHouse.Infrastructure.Persistence;
+using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Entities;
 using BoardingHouse.Domain.Entities.Enums;
 using BoardingHouse.Application.DTOs.Auth;
+using BoardingHouse.Application.DTOs.Leases;
+using BoardingHouse.Application.DTOs.Properties;
+using BoardingHouse.Application.DTOs.Rooms;
 using BoardingHouse.Application.DTOs.Users;
+using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.Listing;
 
 namespace BoardingHouse.IntegrationTests.Controllers;
@@ -23,6 +30,11 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
     private const string ActorPassword = "password123";
 
     private static readonly byte[] PngBytes = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52];
+
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
+    };
 
     private Guid _actorId;
 
@@ -87,6 +99,166 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
         Assert.NotNull(body);
         Assert.Equal("user@test.com", body!.Email);
         Assert.True(body.IsActive);
+    }
+
+    [Fact]
+    public async Task Create_WithPlatformRole_PersistsRoleAndReturnsIt()
+    {
+        var roleId = await GetRoleIdAsync(RoleSlugs.PlatformStaff);
+
+        var response = await _client.PostAsJsonAsync("/api/users", ValidCreateRequest() with { PlatformRoleId = roleId });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var body = (await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())?.Data;
+        Assert.Equal(RoleSlugs.PlatformStaff, body!.PlatformRole?.Slug);
+
+        var fetched = (await _client.GetFromJsonAsync<ApiResponse<UserResponse>>($"/api/users/{body.Id}"))?.Data;
+        Assert.Equal(RoleSlugs.PlatformStaff, fetched!.PlatformRole?.Slug);
+    }
+
+    [Fact]
+    public async Task GetAll_ReturnsTenantOrganizations_IgnoringDraftLeases()
+    {
+        var tenant = await CreateUserAsync(ValidCreateRequest("tenant@test.com"));
+        var activeRoomId = await CreateRoomAsync(await CreateOrganizationAsync("Alpha"));
+        var draftRoomId = await CreateRoomAsync(await CreateOrganizationAsync("Beta"));
+        var activeLeaseId = await CreateLeaseAsync(activeRoomId, tenant.Id);
+        await CreateLeaseAsync(draftRoomId, tenant.Id);
+
+        var activate = await _client.PostAsync($"/api/leases/{activeLeaseId}/activate", null);
+        Assert.Equal(HttpStatusCode.OK, activate.StatusCode);
+
+        var body = (await _client.GetFromJsonAsync<ApiResponse<PagedResult<UserResponse>>>("/api/users"))?.Data;
+        var listed = body!.Items.Single(u => u.Id == tenant.Id);
+        var organization = Assert.Single(listed.TenantOrganizations);
+        Assert.Equal("Alpha", organization.OrganizationName);
+        Assert.True(organization.HasActiveLease);
+        Assert.Empty(body.Items.Single(u => u.Id == _actorId).TenantOrganizations);
+    }
+
+    [Fact]
+    public async Task GetAll_TenantOfDeletedOrganization_HidesThatOrganization()
+    {
+        var tenant = await CreateUserAsync(ValidCreateRequest("tenant@test.com"));
+        var organizationId = await CreateOrganizationAsync("Gone");
+        var leaseId = await CreateLeaseAsync(await CreateRoomAsync(organizationId), tenant.Id);
+        var activate = await _client.PostAsync($"/api/leases/{leaseId}/activate", null);
+        Assert.Equal(HttpStatusCode.OK, activate.StatusCode);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await context.Organizations
+                .Where(o => o.Id == organizationId)
+                .ExecuteUpdateAsync(s => s.SetProperty(o => o.DeletedAt, DateTimeOffset.UtcNow));
+        }
+
+        var body = (await _client.GetFromJsonAsync<ApiResponse<PagedResult<UserResponse>>>("/api/users"))?.Data;
+        Assert.Empty(body!.Items.Single(u => u.Id == tenant.Id).TenantOrganizations);
+    }
+
+    private async Task<UserResponse> CreateUserAsync(CreateUserRequest request)
+    {
+        var response = await _client.PostAsJsonAsync("/api/users", request);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!;
+    }
+
+    private async Task<Guid> CreateOrganizationAsync(string name)
+    {
+        var organization = TestEntities.New<Organization>(new { Name = name, CreatedBy = SentinelActors.System });
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        context.Organizations.Add(organization);
+        await context.SaveChangesAsync();
+        return organization.Id;
+    }
+
+    private async Task<Guid> CreateRoomAsync(Guid organizationId)
+    {
+        var property = await _client.PostAsJsonAsync("/api/properties", new CreatePropertyRequest
+        {
+            OrganizationId = organizationId,
+            Name = $"Property {Guid.NewGuid():N}"
+        });
+        Assert.Equal(HttpStatusCode.Created, property.StatusCode);
+        var propertyId = (await property.Content.ReadFromJsonAsync<ApiResponse<PropertyResponse>>())!.Data!.Id;
+
+        var room = await _client.PostAsJsonAsync("/api/rooms", new CreateRoomRequest
+        {
+            PropertyId = propertyId,
+            RoomNumber = "101",
+            MonthlyRent = 3_000_000,
+            DepositAmount = 2_000_000
+        }, JsonOptions);
+        Assert.Equal(HttpStatusCode.Created, room.StatusCode);
+        return (await room.Content.ReadFromJsonAsync<ApiResponse<RoomResponse>>(JsonOptions))!.Data!.Id;
+    }
+
+    private async Task<Guid> CreateLeaseAsync(Guid roomId, Guid tenantUserId)
+    {
+        var response = await _client.PostAsJsonAsync("/api/leases", new CreateLeaseRequest
+        {
+            RoomId = roomId,
+            StartDate = new DateOnly(2026, 11, 1),
+            Tenants = [new CreateLeaseTenantRequest { UserId = tenantUserId, IsRepresentative = true }]
+        }, JsonOptions);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<ApiResponse<LeaseResponse>>(JsonOptions))!.Data!.Id;
+    }
+
+    [Fact]
+    public async Task GetAll_ReturnsPlatformRole()
+    {
+        var response = await _client.GetAsync("/api/users");
+
+        var body = (await response.Content.ReadFromJsonAsync<ApiResponse<PagedResult<UserResponse>>>())?.Data;
+        var actor = Assert.Single(body!.Items);
+        Assert.Equal(RoleSlugs.PlatformAdmin, actor.PlatformRole?.Slug);
+    }
+
+    [Fact]
+    public async Task Update_ReturnsPlatformRole()
+    {
+        var response = await _client.PatchAsJsonAsync($"/api/users/{_actorId}", new { fullName = "Renamed Actor" });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = (await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())?.Data;
+        Assert.Equal("Renamed Actor", body!.FullName);
+        Assert.Equal(RoleSlugs.PlatformAdmin, body.PlatformRole?.Slug);
+    }
+
+    [Fact]
+    public async Task Create_WithOrganizationRole_Returns400()
+    {
+        var roleId = await GetRoleIdAsync(RoleSlugs.OrganizationStaff);
+
+        var response = await _client.PostAsJsonAsync("/api/users", ValidCreateRequest() with { PlatformRoleId = roleId });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Create_WithInactivePlatformRole_Returns400()
+    {
+        var role = new Role { Name = "Retired", Slug = "retired", Scope = RoleScope.Platform, IsActive = false, CreatedBy = SentinelActors.System };
+        using (var scope = factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            context.Roles.Add(role);
+            await context.SaveChangesAsync();
+        }
+
+        var response = await _client.PostAsJsonAsync("/api/users", ValidCreateRequest() with { PlatformRoleId = role.Id });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    private async Task<Guid> GetRoleIdAsync(string slug)
+    {
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return await context.Roles.Where(r => r.Slug == slug).Select(r => r.Id).SingleAsync();
     }
 
     [Fact]
@@ -186,6 +358,47 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
 
         Assert.Single(result!.Items);
         Assert.Equal("coffee.lover@test.com", result.Items[0].Email);
+    }
+
+    [Theory]
+    [InlineData("0912345")]
+    [InlineData("+84 912.345")]
+    [InlineData("12345678")]
+    public async Task GetAll_SearchByPhone_MatchesNormalizedPhone(string search)
+    {
+        await _client.PostAsJsonAsync("/api/users", ValidCreateRequest("phone.match@test.com") with { Phone = "0912345678" });
+        await _client.PostAsJsonAsync("/api/users", ValidCreateRequest("phone.other@test.com") with { Phone = "0987654321" });
+
+        var result = (await _client.GetFromJsonAsync<ApiResponse<PagedResult<UserResponse>>>(
+            $"/api/users?search={Uri.EscapeDataString(search)}"))?.Data;
+
+        var user = Assert.Single(result!.Items);
+        Assert.Equal("phone.match@test.com", user.Email);
+    }
+
+    [Theory]
+    [InlineData("+84")]
+    [InlineData("+84 ")]
+    [InlineData("+84 9")]
+    public async Task GetAll_SearchByCountryPrefixOnly_DoesNotMatchEveryPhone(string search)
+    {
+        await _client.PostAsJsonAsync("/api/users", ValidCreateRequest("phone.match@test.com") with { Phone = "0912345678" });
+
+        var result = (await _client.GetFromJsonAsync<ApiResponse<PagedResult<UserResponse>>>(
+            $"/api/users?search={Uri.EscapeDataString(search)}"))?.Data;
+
+        Assert.Empty(result!.Items);
+    }
+
+    [Fact]
+    public async Task GetAll_SearchByFullName_IsCaseInsensitive()
+    {
+        await _client.PostAsJsonAsync("/api/users", ValidCreateRequest("named@test.com") with { Phone = "0911111115", FullName = "Nguyen Van Binh" });
+
+        var result = (await _client.GetFromJsonAsync<ApiResponse<PagedResult<UserResponse>>>("/api/users?search=van%20BINH"))?.Data;
+
+        var user = Assert.Single(result!.Items);
+        Assert.Equal("named@test.com", user.Email);
     }
 
     [Fact]

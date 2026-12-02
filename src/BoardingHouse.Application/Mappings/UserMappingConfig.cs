@@ -17,6 +17,7 @@ public class UserMappingConfig : IRegister
         config.NewConfig<User, UserResponse>()
             .Map(dest => dest.PlatformRole, src => src.UserRoles
                 .Select(ur => ur.Role)
+                .Where(r => r != null)
                 .OrderByDescending(r => r!.Slug == RoleSlugs.PlatformAdmin)
                 .ThenBy(r => r!.Slug)
                 .FirstOrDefault())
