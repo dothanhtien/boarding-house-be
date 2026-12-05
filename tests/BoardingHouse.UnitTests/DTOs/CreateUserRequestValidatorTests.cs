@@ -35,6 +35,45 @@ public class CreateUserRequestValidatorTests
     }
 
     [Fact]
+    public void Validate_PhoneWithoutEmail_IsValid()
+    {
+        var result = _validator.Validate(Valid() with { Email = null });
+
+        Assert.True(result.IsValid);
+    }
+
+    [Fact]
+    public void Validate_EmailWithoutPhone_IsValid()
+    {
+        var result = _validator.Validate(Valid() with { Phone = null });
+
+        Assert.True(result.IsValid);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Validate_NoEmailAndNoPhone_HasEmailOrPhoneRequiredError(string? email)
+    {
+        var result = _validator.Validate(Valid() with { Email = email, Phone = null });
+
+        Assert.False(result.IsValid);
+        var error = Assert.Single(result.Errors);
+        Assert.Equal(nameof(CreateUserRequest.Email), error.PropertyName);
+        Assert.Equal("Email or phone is required", error.ErrorMessage);
+    }
+
+    [Fact]
+    public void Validate_EmptyPlatformRoleId_HasPlatformRoleIdError()
+    {
+        var result = _validator.Validate(Valid() with { PlatformRoleId = Guid.Empty });
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.PropertyName == nameof(CreateUserRequest.PlatformRoleId));
+    }
+
+    [Fact]
     public void Validate_PhoneExceeds20Characters_HasPhoneError()
     {
         var result = _validator.Validate(Valid() with { Phone = new string('1', 21) });

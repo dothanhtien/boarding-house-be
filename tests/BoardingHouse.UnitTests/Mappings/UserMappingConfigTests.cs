@@ -38,8 +38,8 @@ public class UserMappingConfigTests
         {
             UserRoles = new List<UserRole>
             {
-                new() { User = user, Role = platformStaffRole, CreatedBy = SentinelActors.System },
-                new() { User = user, Role = platformAdminRole, CreatedBy = SentinelActors.System }
+                TestEntities.New<UserRole>(new { User = user, Role = platformStaffRole, CreatedBy = SentinelActors.System }),
+                TestEntities.New<UserRole>(new { User = user, Role = platformAdminRole, CreatedBy = SentinelActors.System })
             }
         });
 

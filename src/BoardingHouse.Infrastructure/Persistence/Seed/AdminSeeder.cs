@@ -39,12 +39,7 @@ public static class AdminSeeder
 
         context.Users.Add(user);
 
-        context.UserRoles.Add(new UserRole
-        {
-            UserId = user.Id,
-            RoleId = role.Id,
-            CreatedBy = SentinelActors.System
-        });
+        context.UserRoles.Add(UserRole.Create(user.Id, role, SentinelActors.System));
 
         try
         {
