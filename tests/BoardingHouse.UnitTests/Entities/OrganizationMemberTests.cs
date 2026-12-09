@@ -1,3 +1,4 @@
+using BoardingHouse.UnitTests.Common;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Entities;
 using BoardingHouse.Domain.Entities.Enums;
@@ -7,7 +8,7 @@ namespace BoardingHouse.UnitTests.Entities;
 public class OrganizationMemberTests
 {
     private static Role NewRole(RoleScope scope) =>
-        new() { Name = "Role", Slug = $"role-{Guid.NewGuid():N}", Scope = scope, CreatedBy = SentinelActors.System };
+        TestEntities.New<Role>(new { Name = "Role", Slug = $"role-{Guid.NewGuid():N}", Scope = scope, CreatedBy = SentinelActors.System });
 
     [Fact]
     public void Create_OrganizationRole_SetsIdsOnly()

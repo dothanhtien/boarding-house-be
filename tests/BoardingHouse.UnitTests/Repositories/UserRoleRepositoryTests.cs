@@ -30,7 +30,7 @@ public class UserRoleRepositoryTests
     {
         using var context = CreateContext();
         var userId = Guid.NewGuid();
-        var role = new Role { Name = "Admin", Slug = "admin", Scope = RoleScope.Platform, IsActive = true, CreatedBy = SentinelActors.System };
+        var role = TestEntities.New<Role>(new { Name = "Admin", Slug = "admin", Scope = RoleScope.Platform, IsActive = true, CreatedBy = SentinelActors.System });
         context.Roles.Add(role);
         context.UserRoles.Add(TestEntities.New<UserRole>(new { UserId = userId, Role = role, CreatedBy = SentinelActors.System }));
         await context.SaveChangesAsync();
@@ -46,7 +46,7 @@ public class UserRoleRepositoryTests
     {
         using var context = CreateContext();
         var userId = Guid.NewGuid();
-        var role = new Role { Name = "Disabled", Slug = "disabled", Scope = RoleScope.Platform, IsActive = false, CreatedBy = SentinelActors.System };
+        var role = TestEntities.New<Role>(new { Name = "Disabled", Slug = "disabled", Scope = RoleScope.Platform, IsActive = false, CreatedBy = SentinelActors.System });
         context.Roles.Add(role);
         context.UserRoles.Add(TestEntities.New<UserRole>(new { UserId = userId, Role = role, CreatedBy = SentinelActors.System }));
         await context.SaveChangesAsync();
@@ -62,7 +62,7 @@ public class UserRoleRepositoryTests
     {
         using var context = CreateContext();
         var userId = Guid.NewGuid();
-        var role = new Role { Name = "Admin", Slug = "admin", Scope = RoleScope.Platform, IsActive = true, CreatedBy = SentinelActors.System };
+        var role = TestEntities.New<Role>(new { Name = "Admin", Slug = "admin", Scope = RoleScope.Platform, IsActive = true, CreatedBy = SentinelActors.System });
         context.Roles.Add(role);
         var userRole = TestEntities.New<UserRole>(new { UserId = userId, Role = role, CreatedBy = SentinelActors.System });
         context.UserRoles.Add(userRole);
@@ -94,8 +94,8 @@ public class UserRoleRepositoryTests
     {
         using var context = CreateContext();
         var userId = Guid.NewGuid();
-        var roleA = new Role { Name = "Role A", Slug = "role-a", Scope = RoleScope.Platform, IsActive = true, CreatedBy = SentinelActors.System };
-        var roleB = new Role { Name = "Role B", Slug = "role-b", Scope = RoleScope.Platform, IsActive = true, CreatedBy = SentinelActors.System };
+        var roleA = TestEntities.New<Role>(new { Name = "Role A", Slug = "role-a", Scope = RoleScope.Platform, IsActive = true, CreatedBy = SentinelActors.System });
+        var roleB = TestEntities.New<Role>(new { Name = "Role B", Slug = "role-b", Scope = RoleScope.Platform, IsActive = true, CreatedBy = SentinelActors.System });
         context.Roles.AddRange(roleA, roleB);
         context.UserRoles.AddRange(
             TestEntities.New<UserRole>(new { UserId = userId, Role = roleA, CreatedBy = SentinelActors.System }),

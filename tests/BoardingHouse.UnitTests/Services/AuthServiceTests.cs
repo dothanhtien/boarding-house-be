@@ -95,8 +95,8 @@ public class AuthServiceTests
     public async Task GetCurrentUserAsync_UserExists_ReturnsUserResponse_WithPlatformRoleAndOrganizations()
     {
         var user = TestEntities.New<User>(new { Email = "user@test.com", PasswordHash = "hash", FullName = "Test User", CreatedBy = SentinelActors.System });
-        var platformAdminRole = new Role { Slug = RoleSlugs.PlatformAdmin, Name = "Platform Admin", Scope = RoleScope.Platform, CreatedBy = SentinelActors.System };
-        var organizationRole = new Role { Slug = RoleSlugs.OrganizationAdmin, Name = "Organization Admin", Scope = RoleScope.Organization, CreatedBy = SentinelActors.System };
+        var platformAdminRole = TestEntities.New<Role>(new { Slug = RoleSlugs.PlatformAdmin, Name = "Platform Admin", Scope = RoleScope.Platform, CreatedBy = SentinelActors.System });
+        var organizationRole = TestEntities.New<Role>(new { Slug = RoleSlugs.OrganizationAdmin, Name = "Organization Admin", Scope = RoleScope.Organization, CreatedBy = SentinelActors.System });
         var organization = TestEntities.New<Organization>(new { Name = "Test Org", CreatedBy = SentinelActors.System });
         TestEntities.Set(user, new
         {

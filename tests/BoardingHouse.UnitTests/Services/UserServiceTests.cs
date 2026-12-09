@@ -224,7 +224,7 @@ public class UserServiceTests
     {
         var caller = NewUser("admin@test.com");
         var role = NewRole(RoleScope.Platform);
-        role.IsActive = false;
+        TestEntities.Set(role, new { IsActive = false });
         _currentUserAccessor.SetupGet(a => a.RequiredUser).Returns(caller);
         _permissionService
             .Setup(p => p.HasPermissionAsync(caller.Id, PermissionResources.Role, PermissionActions.Assign, It.IsAny<CancellationToken>()))
@@ -245,13 +245,13 @@ public class UserServiceTests
         PasswordConfirmation = "password"
     };
 
-    private static Role NewRole(RoleScope scope) => new()
+    private static Role NewRole(RoleScope scope) => TestEntities.New<Role>(new
     {
         Name = "Platform Staff",
         Slug = scope == RoleScope.Platform ? RoleSlugs.PlatformStaff : RoleSlugs.OrganizationStaff,
         Scope = scope,
         CreatedBy = SentinelActors.System
-    };
+    });
 
     [Fact]
     public async Task CreateAsync_PhoneWithoutEmail_PersistsUserWithoutEmail()

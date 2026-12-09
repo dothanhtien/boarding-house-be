@@ -20,13 +20,13 @@ public class UserMappingConfigTests
         CreatedBy = SentinelActors.System
     });
 
-    private static Role NewRole(string slug, string name, RoleScope scope = RoleScope.Platform) => new()
+    private static Role NewRole(string slug, string name, RoleScope scope = RoleScope.Platform) => TestEntities.New<Role>(new
     {
         Slug = slug,
         Name = name,
         Scope = scope,
         CreatedBy = SentinelActors.System
-    };
+    });
 
     [Fact]
     public void Adapt_UserWithMultiplePlatformRoles_PrefersPlatformAdmin()

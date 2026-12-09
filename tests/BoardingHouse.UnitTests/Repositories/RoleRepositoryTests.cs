@@ -1,3 +1,4 @@
+using BoardingHouse.UnitTests.Common;
 using Microsoft.EntityFrameworkCore;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Infrastructure.Repositories;
@@ -18,13 +19,13 @@ public class RoleRepositoryTests
         return new AppDbContext(options);
     }
 
-    private static Role NewRole(string slug) => new()
+    private static Role NewRole(string slug) => TestEntities.New<Role>(new
     {
         Name = slug,
         Slug = slug,
         Scope = RoleScope.Platform,
         CreatedBy = SentinelActors.System
-    };
+    });
 
     [Fact]
     public async Task GetByIdAsync_ExistingId_ReturnsRole()

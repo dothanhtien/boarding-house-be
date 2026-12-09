@@ -1,3 +1,4 @@
+using BoardingHouse.UnitTests.Common;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Entities;
 using BoardingHouse.Domain.Entities.Enums;
@@ -11,7 +12,7 @@ public class OrganizationTests
     private static readonly Role StaffRole = NewRole("organization_staff");
 
     private static Role NewRole(string slug, RoleScope scope = RoleScope.Organization) =>
-        new() { Name = slug, Slug = slug, Scope = scope, CreatedBy = SentinelActors.System };
+        TestEntities.New<Role>(new { Name = slug, Slug = slug, Scope = scope, CreatedBy = SentinelActors.System });
 
     private static OrganizationDetails Details(string name = "Org") =>
         new(name, TaxCode: null, Phone: null, Email: null, Province: null, District: null, Ward: null, Address: null, IsActive: true);

@@ -241,7 +241,7 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Create_WithInactivePlatformRole_Returns400()
     {
-        var role = new Role { Name = "Retired", Slug = "retired", Scope = RoleScope.Platform, IsActive = false, CreatedBy = SentinelActors.System };
+        var role = TestEntities.New<Role>(new { Name = "Retired", Slug = "retired", Scope = RoleScope.Platform, IsActive = false, CreatedBy = SentinelActors.System });
         using (var scope = factory.Services.CreateScope())
         {
             var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
