@@ -15,7 +15,7 @@ public class LeaseRepositoryIntegrationTests(PostgresContainerFixture fixture)
     public Task DisposeAsync() => Task.CompletedTask;
 
     [Fact]
-    public async Task GetAggregateForUpdateAsync_LoadsRoomCurrentTenantsWithUsersAndUtilityServices()
+    public async Task GetAggregateForUpdateAsync_LoadsCurrentTenantsAndUtilityServicesButNotTheRoomOrUsers()
     {
         var leaseId = await SeedAsync();
 
@@ -24,10 +24,11 @@ public class LeaseRepositoryIntegrationTests(PostgresContainerFixture fixture)
         var lease = await new LeaseRepository(context).GetAggregateForUpdateAsync(leaseId);
 
         Assert.NotNull(lease);
-        Assert.NotNull(lease.Room);
+        // Other aggregates: the lease keeps their ids only
+        Assert.Null(lease.Room);
         // The tenant removed from the draft is soft-deleted and must not come back
         var tenant = Assert.Single(lease.Tenants);
-        Assert.Equal("Representative", tenant.User!.FullName);
+        Assert.Null(tenant.User);
         var service = Assert.Single(lease.UtilityServices);
         Assert.Equal("Internet", service.Service!.Name);
     }
@@ -81,9 +82,9 @@ public class LeaseRepositoryIntegrationTests(PostgresContainerFixture fixture)
 
             var movedOutUser = TestEntities.New<User>(new { FullName = "Moved out", PasswordHash = "hash", CreatedBy = staffId });
             var removedUser = TestEntities.New<User>(new { FullName = "Removed", PasswordHash = "hash", CreatedBy = staffId });
-            var movedOut = new LeaseTenant(leaseId, movedOutUser, isRepresentative: false, joinedDate: null, staffId);
+            var movedOut = new LeaseTenant(leaseId, movedOutUser.Id, isRepresentative: false, joinedDate: null, staffId);
             movedOut.SetLeftDate(DateOnly.FromDateTime(DateTime.UtcNow));
-            var removed = new LeaseTenant(leaseId, removedUser, isRepresentative: false, joinedDate: null, staffId);
+            var removed = new LeaseTenant(leaseId, removedUser.Id, isRepresentative: false, joinedDate: null, staffId);
             TestEntities.Set(removed, new { DeletedAt = (DateTimeOffset?)DateTimeOffset.UtcNow, DeletedBy = (Guid?)staffId });
             context.AddRange(movedOutUser, removedUser, movedOut, removed);
             await context.SaveChangesAsync();
@@ -141,7 +142,7 @@ public class LeaseRepositoryIntegrationTests(PostgresContainerFixture fixture)
         await context.SaveChangesAsync();
 
         var removedTenant = lease.Tenants.Single(t => t.UserId == removed.Id);
-        lease.Update(lease.CurrentTerms, [new TenantChange { TenantId = removedTenant.Id, IsDeleted = true }], users, today, actor);
+        lease.Update(lease.CurrentTerms, [new TenantChange { TenantId = removedTenant.Id, IsDeleted = true }], users, room, today, actor);
         await context.SaveChangesAsync();
 
         return lease.Id;

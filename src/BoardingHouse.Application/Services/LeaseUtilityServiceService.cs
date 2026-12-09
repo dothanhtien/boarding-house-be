@@ -12,6 +12,7 @@ namespace BoardingHouse.Application.Services;
 public class LeaseUtilityServiceService(
     ILeaseRepository leaseRepository,
     IUtilityServiceRepository utilityServiceRepository,
+    IRoomRepository roomRepository,
     IUnitOfWork unitOfWork,
     IOrganizationScopeAccessor organizationScopeAccessor,
     ICurrentUserAccessor currentUserAccessor,
@@ -53,6 +54,9 @@ public class LeaseUtilityServiceService(
             var service = await utilityServiceRepository.GetByIdForShareAsync(serviceId, ct)
                 ?? throw new AppNotFoundException(NotFoundMessages.UtilityService(serviceId));
 
+            var room = await roomRepository.GetByIdAsync(lease.RoomId, ct)
+                ?? throw new AppNotFoundException(NotFoundMessages.Lease(leaseId));
+
             return lease.UpsertUtilityService(
                 service,
                 new LeaseUtilityServiceChange
@@ -61,6 +65,7 @@ public class LeaseUtilityServiceService(
                     Quantity = request.Quantity.IsSet ? request.Quantity.Value : null,
                     IsActive = request.IsActive.IsSet ? request.IsActive.Value : null
                 },
+                room,
                 currentUserAccessor.RequiredUser.Id);
         }, cancellationToken);
 

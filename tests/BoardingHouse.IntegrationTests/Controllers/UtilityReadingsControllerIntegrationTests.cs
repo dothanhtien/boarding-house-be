@@ -691,7 +691,7 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
             var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var leftUser = await context.Users.SingleAsync(u => u.Id == leftTenantId);
             var leftTenant = new LeaseTenant(
-                lease.Id, leftUser, isRepresentative: false, joinedDate: null, SentinelActors.System);
+                lease.Id, leftUser.Id, isRepresentative: false, joinedDate: null, SentinelActors.System);
             leftTenant.SetLeftDate(Today);
             context.LeaseTenants.Add(leftTenant);
             await context.SaveChangesAsync();

@@ -20,11 +20,10 @@ public class LeaseTenant : BaseEntity
 
     private LeaseTenant() { }
 
-    public LeaseTenant(Guid leaseId, User user, bool isRepresentative, DateOnly? joinedDate, Guid createdBy)
+    public LeaseTenant(Guid leaseId, Guid userId, bool isRepresentative, DateOnly? joinedDate, Guid createdBy)
     {
         LeaseId = leaseId;
-        UserId = user.Id;
-        User = user;
+        UserId = userId;
         IsRepresentative = isRepresentative;
         JoinedDate = joinedDate;
         CreatedBy = createdBy;

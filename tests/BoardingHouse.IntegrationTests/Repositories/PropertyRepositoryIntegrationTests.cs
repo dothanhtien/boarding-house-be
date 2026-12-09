@@ -66,7 +66,7 @@ public class PropertyRepositoryIntegrationTests(PostgresContainerFixture fixture
         var actor = lease.CreatedBy;
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
 
-        lease.Activate(DateTimeOffset.UtcNow, today, actor);
+        lease.Activate(lease.Room!, lease.Tenants.ToDictionary(t => t.UserId, t => t.User!), DateTimeOffset.UtcNow, today, actor);
         lease.Terminate(DateTimeOffset.UtcNow, today, actor, leftDate: today, "Moving out");
         TestEntities.Set(lease.Room!, new { DeletedAt = (DateTimeOffset?)DateTimeOffset.UtcNow, DeletedBy = (Guid?)actor });
 

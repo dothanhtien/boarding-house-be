@@ -160,7 +160,7 @@ public class PaymentServiceTests
             .ReturnsAsync(tenants.ToList());
 
     private static LeaseTenant Tenant(Invoice invoice, User user, bool isRepresentative) =>
-        new(invoice.LeaseId, user, isRepresentative, joinedDate: null, SentinelActors.System);
+        new(invoice.LeaseId, user.Id, isRepresentative, joinedDate: null, SentinelActors.System);
 
     private static RecordPaymentRequest Cash(decimal amount, bool confirm = false) => new()
     {

@@ -142,7 +142,7 @@ public class LeaseService(
             }, cancellationToken);
 
             logger.LogInformation("Lease created ({LeaseId})", lease.Id);
-            return lease.Adapt<LeaseResponse>();
+            return await GetDetailAsync(lease.Id, cancellationToken);
         }
         catch (UniqueConstraintViolationException ex) when (ex.ConstraintName == UniqueIndexNames.LeaseOrganizationIdLeaseCode)
         {
@@ -167,7 +167,7 @@ public class LeaseService(
                 var roomId = await leaseRepository.GetRoomIdAsync(id, ct)
                     ?? throw new AppNotFoundException(NotFoundMessages.Lease(id));
 
-                _ = await roomRepository.GetByIdWithOrganizationIdForShareAsync(roomId, ct)
+                var (room, _) = await roomRepository.GetByIdWithOrganizationIdForShareAsync(roomId, ct)
                     ?? throw new AppNotFoundException(NotFoundMessages.Lease(id));
 
                 var existing = await leaseRepository.GetAggregateForUpdateAsync(id, ct)
@@ -199,7 +199,7 @@ public class LeaseService(
                 var newUsers = await GetUsersAsync(
                     tenantChanges?.Where(c => c.TenantId is null).Select(c => c.UserId!.Value).ToList() ?? [], ct);
 
-                existing.Update(terms, tenantChanges, newUsers, Today, currentUserAccessor.RequiredUser.Id);
+                existing.Update(terms, tenantChanges, newUsers, room, Today, currentUserAccessor.RequiredUser.Id);
 
                 if (request.PreviousLeaseId is { IsSet: true, Value: { } previousLeaseId })
                 {
@@ -221,7 +221,7 @@ public class LeaseService(
             }, cancellationToken);
 
             logger.LogInformation("Lease updated ({LeaseId})", lease.Id);
-            return lease.Adapt<LeaseResponse>();
+            return await GetDetailAsync(lease.Id, cancellationToken);
         }
         catch (UniqueConstraintViolationException ex) when (ex.ConstraintName == UniqueIndexNames.LeaseOrganizationIdLeaseCode)
         {
@@ -294,13 +294,15 @@ public class LeaseService(
                     throw new AppConflictException("Room already has an active lease");
                 }
 
-                existing.Activate(DateTimeOffset.UtcNow, Today, currentUserAccessor.RequiredUser.Id);
+                var tenantUsers = await userRepository.ListByIdsAsync(existing.Tenants.Select(t => t.UserId).ToList(), ct);
+                existing.Activate(
+                    room, tenantUsers.ToDictionary(u => u.Id), DateTimeOffset.UtcNow, Today, currentUserAccessor.RequiredUser.Id);
 
                 return existing;
             }, cancellationToken);
 
             logger.LogInformation("Lease activated ({LeaseId})", lease.Id);
-            return lease.Adapt<LeaseResponse>();
+            return await GetDetailAsync(lease.Id, cancellationToken);
         }
         catch (UniqueConstraintViolationException ex) when (ex.ConstraintName == UniqueIndexNames.LeaseRoomIdActive)
         {
@@ -341,7 +343,7 @@ public class LeaseService(
         }, cancellationToken);
 
         logger.LogInformation("Lease terminated ({LeaseId})", lease.Id);
-        return lease.Adapt<LeaseResponse>();
+        return await GetDetailAsync(lease.Id, cancellationToken);
     }
 
     public async Task<List<LeaseStatusHistoryResponse>> GetStatusHistoriesAsync(Guid id, CancellationToken cancellationToken = default)
@@ -426,6 +428,14 @@ public class LeaseService(
         {
             throw new AppConflictException("The previous lease has already been renewed by another lease");
         }
+    }
+
+    private async Task<LeaseResponse> GetDetailAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var lease = await leaseRepository.GetByIdWithDetailsAsync(id, cancellationToken)
+            ?? throw new AppNotFoundException(NotFoundMessages.Lease(id));
+
+        return lease.Adapt<LeaseResponse>();
     }
 
     private static string GenerateLeaseCode() =>

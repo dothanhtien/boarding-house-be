@@ -79,7 +79,6 @@ public class Lease : BaseEntity, IAggregateRoot
         {
             OrganizationId = organizationId,
             RoomId = room.Id,
-            Room = room,
             CreatedBy = createdBy
         };
         lease.ApplyTerms(terms);
@@ -126,9 +125,12 @@ public class Lease : BaseEntity, IAggregateRoot
         LeaseTerms terms,
         IReadOnlyList<TenantChange>? tenantChanges,
         IReadOnlyDictionary<Guid, User> newUsers,
+        Room room,
         DateOnly today,
         Guid actor)
     {
+        EnsureIsTheRoom(room);
+
         switch (Status)
         {
             case LeaseStatus.Draft:
@@ -156,7 +158,7 @@ public class Lease : BaseEntity, IAggregateRoot
             return;
         }
 
-        EnsureTenantChangesValid(tenantChanges, newUsers, today, RequiredRoom.Capacity);
+        EnsureTenantChangesValid(tenantChanges, newUsers, today, room.Capacity);
         ApplyTenantRemovalsAndUpdates(tenantChanges);
 
         _pendingTenantChanges = tenantChanges.Any(c => c.TenantId is null || c is { IsDeleted: false, IsRepresentative: true })
@@ -189,7 +191,7 @@ public class Lease : BaseEntity, IAggregateRoot
         {
             _tenants.Add(new LeaseTenant(
                 Id,
-                newUsers[change.UserId!.Value],
+                newUsers[change.UserId!.Value].Id,
                 change.IsRepresentative ?? false,
                 change.JoinedDate.Value ?? defaultJoinedDate,
                 createdBy));
@@ -373,8 +375,10 @@ public class Lease : BaseEntity, IAggregateRoot
         }
     }
 
-    public void Activate(DateTimeOffset now, DateOnly today, Guid changedBy)
+    public void Activate(
+        Room room, IReadOnlyDictionary<Guid, User> tenantUsers, DateTimeOffset now, DateOnly today, Guid changedBy)
     {
+        EnsureIsTheRoom(room);
         EnsureCanTransitionTo(LeaseStatus.Active, "Only draft leases can be activated");
 
         if (Tenants.Count == 0)
@@ -387,12 +391,13 @@ public class Lease : BaseEntity, IAggregateRoot
             throw new DomainException("A lease must have exactly one representative tenant to be activated");
         }
 
-        if (RequiredRoom.Capacity is { } capacity && Tenants.Count > capacity)
+        if (room.Capacity is { } capacity && Tenants.Count > capacity)
         {
             throw new DomainException($"The room allows at most {capacity} tenants");
         }
 
-        var unavailable = Tenants.FirstOrDefault(t => t.User is not { IsActive: true, IsDeleted: false });
+        var unavailable = Tenants.FirstOrDefault(
+            t => !tenantUsers.TryGetValue(t.UserId, out var user) || user is not { IsActive: true, IsDeleted: false });
         if (unavailable is not null)
         {
             throw new DomainException($"User '{unavailable.UserId}' is inactive and cannot be a tenant of an active lease");
@@ -403,9 +408,8 @@ public class Lease : BaseEntity, IAggregateRoot
             throw new DomainException("Cannot activate a lease whose end date has passed");
         }
 
-        RequiredRoom.MarkOccupied();
-
         TransitionTo(LeaseStatus.Active, now, changedBy, reason: null);
+        Raise(new LeaseActivated(Id, RoomId));
 
         SignedAt = now;
 
@@ -453,15 +457,18 @@ public class Lease : BaseEntity, IAggregateRoot
         End(EndDate!.Value);
     }
 
-    public LeaseUtilityService UpsertUtilityService(UtilityService service, LeaseUtilityServiceChange change, Guid actor)
+    public LeaseUtilityService UpsertUtilityService(
+        UtilityService service, LeaseUtilityServiceChange change, Room room, Guid actor)
     {
+        EnsureIsTheRoom(room);
+
         if (Status is not (LeaseStatus.Draft or LeaseStatus.Active))
         {
             throw DomainException.Conflict("Utility services can only be changed on draft or active leases");
         }
 
         var leaseService = UtilityServices.FirstOrDefault(s => s.ServiceId == service.Id)
-            ?? AttachUtilityService(service, RequiredRoom.PropertyId, unitPriceOverride: null, quantity: 1, actor);
+            ?? AttachUtilityService(service, room.PropertyId, unitPriceOverride: null, quantity: 1, actor);
 
         if (change.UnitPriceOverride.IsSet)
         {
@@ -564,8 +571,13 @@ public class Lease : BaseEntity, IAggregateRoot
         }
     }
 
-    private Room RequiredRoom =>
-        Room ?? throw new InvalidOperationException("Lease.Room must be loaded");
+    private void EnsureIsTheRoom(Room room)
+    {
+        if (room.Id != RoomId)
+        {
+            throw new InvalidOperationException($"Room '{room.Id}' is not the room of lease '{Id}'");
+        }
+    }
 
     private static readonly Dictionary<LeaseStatus, LeaseStatus[]> AllowedTransitions = new()
     {
@@ -592,7 +604,7 @@ public class Lease : BaseEntity, IAggregateRoot
     private void End(DateOnly leftDate)
     {
         MoveOutTenants(leftDate);
-        RequiredRoom.MarkAvailable();
+        Raise(new LeaseEnded(Id, RoomId));
     }
 
     private void MoveOutTenants(DateOnly leftDate)

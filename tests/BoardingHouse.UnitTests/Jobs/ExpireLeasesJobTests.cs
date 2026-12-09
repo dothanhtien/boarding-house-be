@@ -46,7 +46,7 @@ public class ExpireLeasesJobTests
             Guid.NewGuid(), room, previousLeaseId: null, "HD-TEST", startDate, endDate, billingDay: null,
             monthlyRent: 1, depositAmount: 1, [new TenantChange { UserId = tenant.Id, IsRepresentative = true }],
             new Dictionary<Guid, User> { [tenant.Id] = tenant }, utilityServices: [], now, SentinelActors.System);
-        lease.Activate(now, startDate, SentinelActors.System);
+        lease.Activate(room, new Dictionary<Guid, User> { [tenant.Id] = tenant }, now, startDate, SentinelActors.System);
 
         switch (status)
         {
@@ -76,7 +76,7 @@ public class ExpireLeasesJobTests
             .ReturnsAsync(ids.ToList());
 
     [Fact]
-    public async Task RunAsync_OverdueActiveLease_ExpiresFreesRoomAndWritesSystemHistory()
+    public async Task RunAsync_OverdueActiveLease_ExpiresRaisesLeaseEndedAndWritesSystemHistory()
     {
         var lease = SetupLease(LeaseStatus.Active, Today.AddDays(-1));
         SetupLeaseIdsToExpire(lease.Id);
@@ -84,7 +84,7 @@ public class ExpireLeasesJobTests
         await _job.RunAsync();
 
         Assert.Equal(LeaseStatus.Expired, lease.Status);
-        Assert.Equal(RoomStatus.Available, lease.Room!.RoomStatus);
+        Assert.Contains(new LeaseEnded(lease.Id, lease.RoomId), lease.PullDomainEvents());
         Assert.True(_currentUserAccessor.IsSystemActor);
         var history = lease.StatusHistories.Last();
         Assert.Equal(LeaseStatus.Expired, history.NewStatus);

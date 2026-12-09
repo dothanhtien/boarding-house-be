@@ -53,6 +53,8 @@ public static class DependencyInjection
         services.AddScoped<IDomainEventDispatcher, DomainEventDispatcher>();
         services.AddScoped<IDomainEventHandler<PaymentConfirmed>, InvoicePaymentHandler>();
         services.AddScoped<IDomainEventHandler<PaymentVoided>, InvoicePaymentHandler>();
+        services.AddScoped<IDomainEventHandler<LeaseActivated>, RoomOccupancyHandler>();
+        services.AddScoped<IDomainEventHandler<LeaseEnded>, RoomOccupancyHandler>();
 
         services.AddScoped<IVietQrService, VietQrService>();
         services.AddScoped<ITenantPortalService, TenantPortalService>();
