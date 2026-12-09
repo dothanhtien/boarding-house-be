@@ -1,14 +1,18 @@
+using BoardingHouse.Application.Events;
 using BoardingHouse.Application.Persistence;
+using BoardingHouse.Domain.Common;
 using Microsoft.EntityFrameworkCore;
 
 namespace BoardingHouse.Infrastructure.Persistence;
 
-public class UnitOfWork(AppDbContext context) : IUnitOfWork
+public class UnitOfWork(AppDbContext context, IDomainEventDispatcher domainEventDispatcher) : IUnitOfWork
 {
     public bool HasActiveTransaction => context.Database.CurrentTransaction is not null;
 
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
+        await DispatchDomainEventsAsync(cancellationToken);
+
         try
         {
             return await context.SaveChangesAsync(cancellationToken);
@@ -43,4 +47,23 @@ public class UnitOfWork(AppDbContext context) : IUnitOfWork
         }, cancellationToken);
 
     public void DiscardChanges() => context.ChangeTracker.Clear();
+
+    // Handlers run before the save, in the same SaveChanges (and transaction): what they change commits or rolls back
+    // together with the change that raised the event. A handler may raise events of its own, hence the loop.
+    private async Task DispatchDomainEventsAsync(CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            var domainEvents = context.ChangeTracker.Entries<Entity>()
+                .SelectMany(entry => entry.Entity.PullDomainEvents())
+                .ToList();
+
+            if (domainEvents.Count == 0)
+            {
+                return;
+            }
+
+            await domainEventDispatcher.DispatchAsync(domainEvents, cancellationToken);
+        }
+    }
 }

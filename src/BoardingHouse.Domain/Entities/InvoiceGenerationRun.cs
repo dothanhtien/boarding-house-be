@@ -4,7 +4,7 @@ using BoardingHouse.Domain.Invoicing;
 namespace BoardingHouse.Domain.Entities;
 
 // Append-only record of one bulk generation: the daily job (whole organization) or a staff click (one property)
-public class InvoiceGenerationRun : Entity
+public class InvoiceGenerationRun : Entity, IAggregateRoot
 {
     public Guid OrganizationId { get; private set; }
 

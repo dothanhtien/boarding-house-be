@@ -3,7 +3,7 @@ using BoardingHouse.Domain.Entities.Enums;
 
 namespace BoardingHouse.Domain.Entities;
 
-public class OrganizationPaymentGateway : AuditableEntity
+public class OrganizationPaymentGateway : AuditableEntity, IAggregateRoot
 {
     public const int MerchantCodeMaxLength = 50;
     public const int AccessKeyMaxLength = 100;

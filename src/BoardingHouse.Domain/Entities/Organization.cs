@@ -2,7 +2,7 @@ using BoardingHouse.Domain.Common;
 
 namespace BoardingHouse.Domain.Entities;
 
-public class Organization : BaseEntity
+public class Organization : BaseEntity, IAggregateRoot
 {
     public string Name { get; private set; } = null!;
     public string? TaxCode { get; private set; }

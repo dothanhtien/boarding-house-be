@@ -4,7 +4,7 @@ using BoardingHouse.Domain.VietQr;
 
 namespace BoardingHouse.Domain.Entities;
 
-public class OrganizationSettings
+public class OrganizationSettings : IAggregateRoot
 {
     public const int BankBinLength = 6;
     public const string VndCurrency = "VND";

@@ -1,3 +1,4 @@
+using BoardingHouse.UnitTests.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using BoardingHouse.Infrastructure.Persistence;
@@ -47,7 +48,7 @@ public class TimestampPrecisionSaveChangesInterceptorTests
         context.RoomAssetConditionHistories.Add(history);
         await context.SaveChangesAsync();
 
-        history.UpdatedAt = SubMicrosecond;
+        TestEntities.Set(history, new { UpdatedAt = (DateTimeOffset?)SubMicrosecond });
         context.ChangeTracker.DetectChanges();
         await context.SaveChangesAsync();
 

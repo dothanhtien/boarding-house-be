@@ -3,7 +3,7 @@ using BoardingHouse.Domain.Entities.Enums;
 
 namespace BoardingHouse.Domain.Entities;
 
-public class Room : BaseEntity
+public class Room : BaseEntity, IAggregateRoot
 {
     public const int MaxAmenities = 20;
     public const int MaxMedia = 20;

@@ -5,7 +5,7 @@ using BoardingHouse.Domain.Invoicing;
 
 namespace BoardingHouse.Domain.Entities;
 
-public class Invoice : BaseEntity
+public class Invoice : BaseEntity, IAggregateRoot
 {
     public const int MaxCustomItems = 20;
     public const int InvoiceNumberMaxLength = 50;

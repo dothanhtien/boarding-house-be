@@ -1,3 +1,4 @@
+using BoardingHouse.UnitTests.Common;
 using Microsoft.EntityFrameworkCore;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Domain.Common;
@@ -40,8 +41,8 @@ public class AppDbContextSoftDeleteTests
     {
         using var context = CreateContext();
 
-        var active = new SampleEntity { Name = "Active", CreatedBy = Guid.NewGuid() };
-        var deleted = new SampleEntity { Name = "Deleted", DeletedAt = DateTimeOffset.UtcNow, CreatedBy = Guid.NewGuid() };
+        var active = TestEntities.New<SampleEntity>(new { Name = "Active", CreatedBy = Guid.NewGuid() });
+        var deleted = TestEntities.New<SampleEntity>(new { Name = "Deleted", DeletedAt = DateTimeOffset.UtcNow, CreatedBy = Guid.NewGuid() });
 
         context.Set<SampleEntity>().AddRange(active, deleted);
         context.SaveChanges();
@@ -57,8 +58,8 @@ public class AppDbContextSoftDeleteTests
     {
         using var context = CreateContext();
 
-        var active = new SampleEntity { Name = "Active", CreatedBy = Guid.NewGuid() };
-        var deleted = new SampleEntity { Name = "Deleted", DeletedAt = DateTimeOffset.UtcNow, CreatedBy = Guid.NewGuid() };
+        var active = TestEntities.New<SampleEntity>(new { Name = "Active", CreatedBy = Guid.NewGuid() });
+        var deleted = TestEntities.New<SampleEntity>(new { Name = "Deleted", DeletedAt = DateTimeOffset.UtcNow, CreatedBy = Guid.NewGuid() });
 
         context.Set<SampleEntity>().AddRange(active, deleted);
         context.SaveChanges();
@@ -75,10 +76,10 @@ public class AppDbContextSoftDeleteTests
     {
         using var context = CreateContext();
 
-        var activeSample = new SampleEntity { Name = "Active", CreatedBy = Guid.NewGuid() };
-        var deletedSample = new SampleEntity { Name = "Deleted", DeletedAt = DateTimeOffset.UtcNow, CreatedBy = Guid.NewGuid() };
-        var activeAnother = new AnotherSampleEntity { Quantity = 1, CreatedBy = Guid.NewGuid() };
-        var deletedAnother = new AnotherSampleEntity { Quantity = 2, DeletedAt = DateTimeOffset.UtcNow, CreatedBy = Guid.NewGuid() };
+        var activeSample = TestEntities.New<SampleEntity>(new { Name = "Active", CreatedBy = Guid.NewGuid() });
+        var deletedSample = TestEntities.New<SampleEntity>(new { Name = "Deleted", DeletedAt = DateTimeOffset.UtcNow, CreatedBy = Guid.NewGuid() });
+        var activeAnother = TestEntities.New<AnotherSampleEntity>(new { Quantity = 1, CreatedBy = Guid.NewGuid() });
+        var deletedAnother = TestEntities.New<AnotherSampleEntity>(new { Quantity = 2, DeletedAt = DateTimeOffset.UtcNow, CreatedBy = Guid.NewGuid() });
 
         context.Set<SampleEntity>().AddRange(activeSample, deletedSample);
         context.Set<AnotherSampleEntity>().AddRange(activeAnother, deletedAnother);

@@ -84,8 +84,7 @@ public class LeaseRepositoryIntegrationTests(PostgresContainerFixture fixture)
             var movedOut = new LeaseTenant(leaseId, movedOutUser, isRepresentative: false, joinedDate: null, staffId);
             movedOut.SetLeftDate(DateOnly.FromDateTime(DateTime.UtcNow));
             var removed = new LeaseTenant(leaseId, removedUser, isRepresentative: false, joinedDate: null, staffId);
-            removed.DeletedAt = DateTimeOffset.UtcNow;
-            removed.DeletedBy = staffId;
+            TestEntities.Set(removed, new { DeletedAt = (DateTimeOffset?)DateTimeOffset.UtcNow, DeletedBy = (Guid?)staffId });
             context.AddRange(movedOutUser, removedUser, movedOut, removed);
             await context.SaveChangesAsync();
             movedOutId = movedOutUser.Id;

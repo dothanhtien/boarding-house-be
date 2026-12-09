@@ -3,7 +3,7 @@ using BoardingHouse.Domain.Entities.Enums;
 
 namespace BoardingHouse.Domain.Entities;
 
-public class Role : BaseEntity
+public class Role : BaseEntity, IAggregateRoot
 {
     private readonly List<RolePermission> _rolePermissions = [];
 

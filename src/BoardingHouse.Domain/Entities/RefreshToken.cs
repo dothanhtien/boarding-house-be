@@ -3,7 +3,7 @@ using BoardingHouse.Domain.Entities.Enums;
 
 namespace BoardingHouse.Domain.Entities;
 
-public class RefreshToken : Entity
+public class RefreshToken : Entity, IAggregateRoot
 {
     public Guid UserId { get; private set; }
     public User? User { get; private set; }

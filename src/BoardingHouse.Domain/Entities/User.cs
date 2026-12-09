@@ -2,7 +2,7 @@ using BoardingHouse.Domain.Common;
 
 namespace BoardingHouse.Domain.Entities;
 
-public class User : BaseEntity
+public class User : BaseEntity, IAggregateRoot
 {
     public string? Email { get; private set; }
     public DateTimeOffset? EmailVerifiedAt { get; private set; }

@@ -3,7 +3,7 @@ using BoardingHouse.Domain.Entities.Enums;
 
 namespace BoardingHouse.Domain.Entities;
 
-public class RoomAssetConditionHistory : Entity, IUpdateAuditable
+public class RoomAssetConditionHistory : Entity, IUpdateAuditable, IAggregateRoot
 {
     public const int MaxMedia = 10;
 
@@ -16,8 +16,8 @@ public class RoomAssetConditionHistory : Entity, IUpdateAuditable
     public Guid? ChangedBy { get; private set; }
     public DateTimeOffset ChangedAt { get; private set; }
 
-    public DateTimeOffset? UpdatedAt { get; set; }
-    public Guid? UpdatedBy { get; set; }
+    public DateTimeOffset? UpdatedAt { get; private set; }
+    public Guid? UpdatedBy { get; private set; }
 
     private readonly List<RoomAssetConditionHistoryMedia> _media = [];
 
@@ -68,6 +68,7 @@ public class RoomAssetConditionHistory : Entity, IUpdateAuditable
 
         AddPhotos(addedPhotos, actor);
 
+        // Photo rows are children: without this a photo-only edit leaves this row, and so its audit trail, untouched
         if (removed.Count > 0 || addedPhotos.Count > 0)
         {
             UpdatedAt = now;

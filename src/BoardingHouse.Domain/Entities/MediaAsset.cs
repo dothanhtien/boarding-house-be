@@ -3,7 +3,7 @@ using BoardingHouse.Domain.Entities.Enums;
 
 namespace BoardingHouse.Domain.Entities;
 
-public class MediaAsset : BaseEntity
+public class MediaAsset : BaseEntity, IAggregateRoot
 {
     public Guid? OrganizationId { get; private set; }   // NULL = platform-level asset (e.g. user avatars)
     public Organization? Organization { get; private set; }

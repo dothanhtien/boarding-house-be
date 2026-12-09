@@ -5,7 +5,7 @@ using BoardingHouse.Infrastructure.Persistence;
 
 namespace BoardingHouse.Infrastructure.Repositories;
 
-public class Repository<T>(AppDbContext context) : IRepository<T> where T : BaseEntity
+public class Repository<T>(AppDbContext context) : IRepository<T> where T : BaseEntity, IAggregateRoot
 {
     protected AppDbContext Context => context;
 

@@ -2,7 +2,7 @@ using BoardingHouse.Domain.Common;
 
 namespace BoardingHouse.Domain.Entities;
 
-public class UtilityReading : Entity, ISoftDeletable
+public class UtilityReading : Entity, ISoftDeletable, IAggregateRoot
 {
     public Guid RoomId { get; private set; }
     public Room? Room { get; private set; }
@@ -25,8 +25,8 @@ public class UtilityReading : Entity, ISoftDeletable
     public DateTimeOffset CreatedAt { get; private set; }
     public Guid CreatedBy { get; private set; }
 
-    public DateTimeOffset? DeletedAt { get; set; }
-    public Guid? DeletedBy { get; set; }
+    public DateTimeOffset? DeletedAt { get; private set; }
+    public Guid? DeletedBy { get; private set; }
 
     public bool IsDeleted => DeletedAt.HasValue;
 

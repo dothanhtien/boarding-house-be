@@ -42,8 +42,7 @@ public class MediaAssetConstraintsTests(PostgresApiFactory factory) : IClassFixt
         using var scope = factory.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var asset = await context.MediaAssets.SingleAsync(m => m.Id == id);
-        asset.DeletedAt = DateTimeOffset.UtcNow;
-        asset.DeletedBy = SentinelActors.System;
+        TestEntities.Set(asset, new { DeletedAt = (DateTimeOffset?)DateTimeOffset.UtcNow, DeletedBy = (Guid?)SentinelActors.System });
         await context.SaveChangesAsync();
     }
 

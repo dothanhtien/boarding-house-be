@@ -3,7 +3,7 @@ using BoardingHouse.Domain.Entities.Enums;
 
 namespace BoardingHouse.Domain.Entities;
 
-public class Property : BaseEntity
+public class Property : BaseEntity, IAggregateRoot
 {
     public Guid OrganizationId { get; private set; }
     public Organization? Organization { get; private set; }

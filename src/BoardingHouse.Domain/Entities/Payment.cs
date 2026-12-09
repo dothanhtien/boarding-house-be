@@ -3,7 +3,7 @@ using BoardingHouse.Domain.Entities.Enums;
 
 namespace BoardingHouse.Domain.Entities;
 
-public class Payment : AuditableEntity
+public class Payment : AuditableEntity, IAggregateRoot
 {
     public const int PayerNameOverrideMaxLength = 100;
     public const int TransactionReferenceMaxLength = 100;

@@ -3,7 +3,7 @@ using BoardingHouse.Domain.Entities.Enums;
 
 namespace BoardingHouse.Domain.Entities;
 
-public class PaymentTransaction : Entity
+public class PaymentTransaction : Entity, IAggregateRoot
 {
     public const int GatewayTransactionIdMaxLength = 255;
     public const int ErrorMaxLength = 500;

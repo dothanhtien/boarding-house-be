@@ -2,7 +2,7 @@ using BoardingHouse.Domain.Common;
 
 namespace BoardingHouse.Domain.Entities;
 
-public class Permission : AuditableEntity
+public class Permission : AuditableEntity, IAggregateRoot
 {
     public string Resource { get; private set; } = null!;
     public string Action { get; private set; } = null!;

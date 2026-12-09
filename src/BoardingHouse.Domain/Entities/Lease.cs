@@ -3,7 +3,7 @@ using BoardingHouse.Domain.Entities.Enums;
 
 namespace BoardingHouse.Domain.Entities;
 
-public class Lease : BaseEntity
+public class Lease : BaseEntity, IAggregateRoot
 {
     public const int MaxTenants = 20;
     public const string ExpiredReason = "End date reached";

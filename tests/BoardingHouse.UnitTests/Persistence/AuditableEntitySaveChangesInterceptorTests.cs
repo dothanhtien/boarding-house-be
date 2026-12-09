@@ -203,7 +203,7 @@ public class AuditableEntitySaveChangesInterceptorTests
 
         var explicitActorId = Guid.NewGuid();
         user.Rename("Updated Name");
-        user.UpdatedBy = explicitActorId;
+        TestEntities.Set(user, new { UpdatedBy = (Guid?)explicitActorId });
         context.Users.Update(user);
         await context.SaveChangesAsync();
 
@@ -298,7 +298,7 @@ public class AuditableEntitySaveChangesInterceptorTests
         await context.SaveChangesAsync();
 
         var explicitActorId = Guid.NewGuid();
-        user.DeletedBy = explicitActorId;
+        TestEntities.Set(user, new { DeletedBy = (Guid?)explicitActorId });
         context.Users.Remove(user);
         await context.SaveChangesAsync();
 
