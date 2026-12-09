@@ -73,17 +73,58 @@ public class Payment : AuditableEntity, IAggregateRoot
         };
     }
 
-    public void EnsureCanBeConfirmed()
+    public void ConfirmByStaff(Guid staffId, DateTimeOffset now)
+    {
+        if (IsGatewayMethod(Method))
+        {
+            throw DomainException.Conflict(GatewayConfirmOnlyMessage);
+        }
+
+        Confirm(staffId, now, transactionReference: null);
+    }
+
+    public void ConfirmByGateway(string? gatewayTransactionId, DateTimeOffset now) =>
+        Confirm(confirmedBy: null, now, gatewayTransactionId);
+
+    // What a successful gateway result means for this payment; only Apply confirms it
+    public GatewaySuccessOutcome ClassifyGatewaySuccess(string? gatewayTransactionId) => Status switch
+    {
+        PaymentStatus.Confirmed when TransactionReference == gatewayTransactionId => GatewaySuccessOutcome.AlreadyApplied,
+        PaymentStatus.Confirmed => GatewaySuccessOutcome.ConfirmedByAnotherTransaction,
+        PaymentStatus.Voided => GatewaySuccessOutcome.PaidAfterVoid,
+        _ => GatewaySuccessOutcome.Apply
+    };
+
+    public void VoidByStaff(string reason, Guid staffId, DateTimeOffset now)
+    {
+        if (IsGatewayMethod(Method) && Status == PaymentStatus.Pending)
+        {
+            throw DomainException.Conflict(GatewayPendingVoidMessage);
+        }
+
+        Void(reason, staffId, now);
+    }
+
+    // The system only gives up on a payment nobody has settled yet: false when it is no longer pending
+    public bool VoidIfPending(string reason, Guid? voidedBy, DateTimeOffset now)
+    {
+        if (Status != PaymentStatus.Pending)
+        {
+            return false;
+        }
+
+        Void(reason, voidedBy, now);
+        return true;
+    }
+
+    public static bool IsGatewayMethod(PaymentMethod method) => method is not (PaymentMethod.Cash or PaymentMethod.BankTransfer);
+
+    private void Confirm(Guid? confirmedBy, DateTimeOffset now, string? transactionReference)
     {
         if (Status != PaymentStatus.Pending)
         {
             throw DomainException.Conflict("Only pending payments can be confirmed");
         }
-    }
-
-    public void Confirm(Guid? confirmedBy, DateTimeOffset now, string? transactionReference = null)
-    {
-        EnsureCanBeConfirmed();
 
         if (transactionReference?.Trim().Length > TransactionReferenceMaxLength)
         {
@@ -98,9 +139,11 @@ public class Payment : AuditableEntity, IAggregateRoot
         {
             TransactionReference = transactionReference.Trim();
         }
+
+        Raise(new PaymentConfirmed(Id, InvoiceId, Amount, confirmedBy, now));
     }
 
-    public void Void(string reason, Guid? voidedBy, DateTimeOffset now)
+    private void Void(string reason, Guid? voidedBy, DateTimeOffset now)
     {
         if (Status == PaymentStatus.Voided)
         {
@@ -117,29 +160,14 @@ public class Payment : AuditableEntity, IAggregateRoot
             throw new DomainException($"Reason must not exceed {VoidReasonMaxLength} characters");
         }
 
+        var wasConfirmed = Status == PaymentStatus.Confirmed;
         Status = PaymentStatus.Voided;
         VoidedBy = voidedBy;
         VoidedAt = now;
         VoidReason = reason.Trim();
-    }
 
-    public void EnsureStaffCanConfirm()
-    {
-        if (IsGatewayMethod(Method))
-        {
-            throw DomainException.Conflict(GatewayConfirmOnlyMessage);
-        }
+        Raise(new PaymentVoided(Id, InvoiceId, Amount, wasConfirmed, voidedBy, now));
     }
-
-    public void EnsureStaffCanVoid()
-    {
-        if (IsGatewayMethod(Method) && Status == PaymentStatus.Pending)
-        {
-            throw DomainException.Conflict(GatewayPendingVoidMessage);
-        }
-    }
-
-    public static bool IsGatewayMethod(PaymentMethod method) => method is not (PaymentMethod.Cash or PaymentMethod.BankTransfer);
 
     private static void EnsureDetailsValid(PaymentDetails details, DateTimeOffset now)
     {

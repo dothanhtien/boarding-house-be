@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using BoardingHouse.Application.Common;
@@ -6,6 +7,7 @@ using BoardingHouse.Application.Common.CurrentOrganization;
 using BoardingHouse.Application.Common.CurrentUser;
 using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.DTOs.Payments;
+using BoardingHouse.Application.Events;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
@@ -41,12 +43,22 @@ public class PaymentServiceTests
         MapsterTestSupport.EnsureUserMappingRegistered();
         _currentUserAccessor.SetupGet(a => a.RequiredUser).Returns(_actor);
 
+        // What UnitOfWork does when it saves: the events of the tracked payments reach InvoicePaymentHandler
         _unitOfWork
             .Setup(u => u.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task<Guid>>>(), It.IsAny<CancellationToken>()))
-            .Returns((Func<CancellationToken, Task<Guid>> operation, CancellationToken ct) => operation(ct));
+            .Returns(async (Func<CancellationToken, Task<Guid>> operation, CancellationToken ct) =>
+            {
+                var result = await operation(ct);
+                await DispatchDomainEventsAsync(ct);
+                return result;
+            });
         _unitOfWork
             .Setup(u => u.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
-            .Returns((Func<CancellationToken, Task> operation, CancellationToken ct) => operation(ct));
+            .Returns(async (Func<CancellationToken, Task> operation, CancellationToken ct) =>
+            {
+                await operation(ct);
+                await DispatchDomainEventsAsync(ct);
+            });
 
         _paymentRepository
             .Setup(r => r.AddAsync(It.IsAny<Payment>(), It.IsAny<CancellationToken>()))
@@ -91,6 +103,19 @@ public class PaymentServiceTests
         _organizationScopeAccessor
             .Setup(a => a.GetScopeAsync(PermissionResources.Payment, action, It.IsAny<CancellationToken>()))
             .ReturnsAsync(scope);
+
+    private Task DispatchDomainEventsAsync(CancellationToken cancellationToken)
+    {
+        var lateFeeResolver = new InvoiceLateFeeResolver(_propertyRepository.Object, Mock.Of<IOrganizationSettingsRepository>());
+        var handler = new InvoicePaymentHandler(_invoiceRepository.Object, lateFeeResolver);
+        var services = new ServiceCollection()
+            .AddSingleton<IDomainEventHandler<PaymentConfirmed>>(handler)
+            .AddSingleton<IDomainEventHandler<PaymentVoided>>(handler)
+            .BuildServiceProvider();
+
+        return new DomainEventDispatcher(services).DispatchAsync(
+            _payments.Values.SelectMany(p => p.PullDomainEvents()).ToList(), cancellationToken);
+    }
 
     // Rent 3,000,000, due in 30 days: PENDING whatever today is
     private Invoice SetupInvoice()
@@ -434,7 +459,8 @@ public class PaymentServiceTests
 
         var result = await _paymentService.ConfirmAsync(payment.Id);
 
-        Assert.Equal(["invoice", "payment"], _locks);
+        // The third is InvoicePaymentHandler taking the invoice again, already locked by this transaction
+        Assert.Equal(["invoice", "payment", "invoice"], _locks);
         Assert.Equal(PaymentStatus.Confirmed, result.Status);
         Assert.Equal(_actor.Id, payment.ConfirmedBy);
         Assert.Equal(3_000_000, invoice.PaidAmount);
@@ -489,7 +515,7 @@ public class PaymentServiceTests
     }
 
     [Fact]
-    public async Task ConfirmAsync_ExceedingTheRemainingAmount_ThrowsAndLeavesThePaymentPending()
+    public async Task ConfirmAsync_ExceedingTheRemainingAmount_ThrowsBeforeTheSave()
     {
         var invoice = SetupInvoice();
         var first = AddPayment(invoice, amount: 2_000_000);
@@ -502,7 +528,6 @@ public class PaymentServiceTests
         var ex = await Assert.ThrowsAsync<DomainException>(() => _paymentService.ConfirmAsync(second.Id));
 
         Assert.Equal(DomainErrorKind.Validation, ex.Kind);
-        Assert.Equal(PaymentStatus.Pending, second.Status);
         Assert.Equal(2_000_000, invoice.PaidAmount);
         Assert.Equal(InvoiceStatus.Partial, invoice.Status);
     }
@@ -525,7 +550,7 @@ public class PaymentServiceTests
         Assert.Equal(_actor.Id, result.VoidedBy);
         Assert.Equal(0, invoice.PaidAmount);
         Assert.Equal(InvoiceStatus.Pending, invoice.Status);
-        Assert.Equal(["invoice", "payment", "invoice", "payment"], _locks);
+        Assert.Equal(["invoice", "payment", "invoice", "invoice", "payment", "invoice"], _locks);
     }
 
     [Fact]

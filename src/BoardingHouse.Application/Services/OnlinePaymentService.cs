@@ -345,10 +345,7 @@ public class OnlinePaymentService(
         // A suspicious debit (VNPay 07) is not settled later either: voided like a decline, flagged for staff
         if (!data.IsSuccess)
         {
-            if (payment.Status == PaymentStatus.Pending)
-            {
-                invoice.VoidPayment(payment, Payment.GatewayFailedReason, voidedBy: null, now);
-            }
+            payment.VoidIfPending(Payment.GatewayFailedReason, voidedBy: null, now);
 
             await RecordCallbackAsync(
                 payment.Id, gateway, PaymentTransactionStatus.Failed, data,
@@ -364,33 +361,18 @@ public class OnlinePaymentService(
             return GatewayCallbackOutcome.Received;
         }
 
-        if (payment.Status == PaymentStatus.Confirmed && payment.TransactionReference == data.GatewayTransactionId)
+        var outcome = payment.ClassifyGatewaySuccess(data.GatewayTransactionId);
+        if (outcome == GatewaySuccessOutcome.AlreadyApplied)
         {
             return GatewayCallbackOutcome.AlreadyProcessed;
         }
 
-        var notApplied = payment.Status switch
+        var notApplied = outcome switch
         {
-            PaymentStatus.Confirmed => AlreadyConfirmedError,
-            PaymentStatus.Voided => PaidAfterVoidError,
-            _ => null
+            GatewaySuccessOutcome.ConfirmedByAnotherTransaction => AlreadyConfirmedError,
+            GatewaySuccessOutcome.PaidAfterVoid => PaidAfterVoidError,
+            _ => await ConfirmOrRejectAsync(invoice, payment, data.GatewayTransactionId, now, ct)
         };
-
-        if (notApplied is null)
-        {
-            try
-            {
-                var lateFee = await lateFeeResolver.ResolveAsync(invoice, ct);
-                invoice.RefreshStatus(Today, lateFee, changedBy: null, now);
-                invoice.ConfirmPayment(payment, confirmedBy: null, now, data.GatewayTransactionId);
-                invoice.RefreshStatus(Today, lateFee, changedBy: null, now);
-            }
-            catch (DomainException ex)
-            {
-                invoice.VoidPayment(payment, Payment.GatewayNotAppliedReason, voidedBy: null, now);
-                notApplied = ex.Message;
-            }
-        }
 
         await RecordCallbackAsync(
             payment.Id, gateway, PaymentTransactionStatus.Success, data, notApplied, notApplied is not null, now, source, ct);
@@ -409,6 +391,31 @@ public class OnlinePaymentService(
         }
 
         return GatewayCallbackOutcome.Received;
+    }
+
+    // The invoice takes the payment when the transaction saves (InvoicePaymentHandler). It is asked first, so money it
+    // cannot take is recorded for review instead of failing the callback
+    private async Task<string?> ConfirmOrRejectAsync(
+        Invoice invoice, Payment payment, string? gatewayTransactionId, DateTimeOffset now, CancellationToken ct)
+    {
+        invoice.RefreshStatus(Today, await lateFeeResolver.ResolveAsync(invoice, ct), changedBy: null, now);
+
+        if (!invoice.CanTakePayment(payment.Amount, out var reason))
+        {
+            payment.VoidIfPending(Payment.GatewayNotAppliedReason, voidedBy: null, now);
+            return reason;
+        }
+
+        try
+        {
+            payment.ConfirmByGateway(gatewayTransactionId, now);
+            return null;
+        }
+        catch (DomainException ex)
+        {
+            payment.VoidIfPending(Payment.GatewayNotAppliedReason, voidedBy: null, now);
+            return ex.Message;
+        }
     }
 
     private async Task<bool> IsSignedByAccountAsync(
@@ -478,15 +485,10 @@ public class OnlinePaymentService(
                 return;
             }
 
-            var invoice = await invoiceRepository.GetAggregateForUpdateAsync(created.InvoiceId, ct)
-                ?? throw new InvalidOperationException($"Invoice '{created.InvoiceId}' of payment '{created.PaymentId}' not found");
             var payment = await paymentRepository.GetForUpdateAsync(created.PaymentId, ct)
                 ?? throw new InvalidOperationException($"Payment '{created.PaymentId}' not found");
 
-            if (payment.Status == PaymentStatus.Pending)
-            {
-                invoice.VoidPayment(payment, Payment.GatewayRequestFailedReason, voidedBy: null, now);
-            }
+            payment.VoidIfPending(Payment.GatewayRequestFailedReason, voidedBy: null, now);
         }, cancellationToken);
     }
 

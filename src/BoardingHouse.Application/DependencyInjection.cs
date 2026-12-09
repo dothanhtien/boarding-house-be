@@ -5,6 +5,7 @@ using BoardingHouse.Application.Events;
 using BoardingHouse.Application.Jobs;
 using BoardingHouse.Application.Services;
 using BoardingHouse.Application.Services.Storage;
+using BoardingHouse.Domain.Entities;
 
 namespace BoardingHouse.Application;
 
@@ -50,6 +51,8 @@ public static class DependencyInjection
         services.AddScoped<IOnlinePaymentService, OnlinePaymentService>();
 
         services.AddScoped<IDomainEventDispatcher, DomainEventDispatcher>();
+        services.AddScoped<IDomainEventHandler<PaymentConfirmed>, InvoicePaymentHandler>();
+        services.AddScoped<IDomainEventHandler<PaymentVoided>, InvoicePaymentHandler>();
 
         services.AddScoped<IVietQrService, VietQrService>();
         services.AddScoped<ITenantPortalService, TenantPortalService>();

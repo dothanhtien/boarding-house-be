@@ -195,7 +195,7 @@ public class InvoiceService(
 
             foreach (var payment in await paymentRepository.ListPendingForUpdateByInvoiceIdAsync(id, ct))
             {
-                invoice.VoidPayment(payment, Payment.InvoiceCancelledReason, actorId, now);
+                payment.VoidIfPending(Payment.InvoiceCancelledReason, actorId, now);
             }
         }, cancellationToken);
 

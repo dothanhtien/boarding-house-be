@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Entities.Enums;
@@ -229,33 +230,33 @@ public class Invoice : BaseEntity, IAggregateRoot
         return Payment.ForInvoice(Id, details, recordedBy, now);
     }
 
-    public void ConfirmPayment(Payment payment, Guid? confirmedBy, DateTimeOffset now, string? transactionReference = null)
+    public bool CanTakePayment(decimal amount, [NotNullWhen(false)] out string? reason)
     {
-        EnsureOwns(payment);
-        payment.EnsureCanBeConfirmed();
-        EnsureCanTakePayment(payment.Amount);
-
-        payment.Confirm(confirmedBy, now, transactionReference);
-        PaidAmount += payment.Amount;
+        reason = PaymentRejection(amount)?.Message;
+        return reason is null;
     }
 
-    public void VoidPayment(Payment payment, string reason, Guid? voidedBy, DateTimeOffset now)
+    // A confirmed payment of this invoice: the late fee due today is added first, so it counts in the remaining amount
+    public void ApplyPayment(decimal amount, DateOnly today, LateFeePolicy lateFee, Guid? changedBy, DateTimeOffset now)
     {
-        EnsureOwns(payment);
+        RefreshStatus(today, lateFee, changedBy, now);
+        EnsureCanTakePayment(amount);
 
-        var wasConfirmed = payment.Status == PaymentStatus.Confirmed;
-        if (wasConfirmed && PaidAmount < payment.Amount)
+        PaidAmount += amount;
+        RefreshStatus(today, lateFee, changedBy, now);
+    }
+
+    // A confirmed payment of this invoice was voided
+    public void ReversePayment(decimal amount, DateOnly today, LateFeePolicy lateFee, Guid? changedBy, DateTimeOffset now)
+    {
+        if (PaidAmount < amount)
         {
             throw new InvalidOperationException(
-                $"Invoice '{Id}' has paid {PaidAmount}, less than its confirmed payment '{payment.Id}' ({payment.Amount})");
+                $"Invoice '{Id}' has paid {PaidAmount}, less than the confirmed payment voided ({amount})");
         }
 
-        payment.Void(reason, voidedBy, now);
-
-        if (wasConfirmed)
-        {
-            PaidAmount -= payment.Amount;
-        }
+        PaidAmount -= amount;
+        RefreshStatus(today, lateFee, changedBy, now);
     }
 
     public decimal GetAmountToRequest()
@@ -302,24 +303,26 @@ public class Invoice : BaseEntity, IAggregateRoot
         }
     }
 
-    private void EnsureOwns(Payment payment)
+    private void EnsureCanTakePayment(decimal amount)
     {
-        if (payment.InvoiceId != Id)
+        if (PaymentRejection(amount) is { } rejection)
         {
-            throw new InvalidOperationException($"Payment '{payment.Id}' does not belong to invoice '{Id}'");
+            throw rejection;
         }
     }
 
-    private void EnsureCanTakePayment(decimal amount)
+    private DomainException? PaymentRejection(decimal amount)
     {
-        EnsureNotCancelled();
-
-        if (amount > RemainingAmount)
+        if (Status == InvoiceStatus.Cancelled)
         {
-            throw new DomainException(string.Create(
-                CultureInfo.InvariantCulture,
-                $"Amount must not exceed the remaining amount of the invoice ({RemainingAmount:0.##})"));
+            return DomainException.Conflict(CancelledMessage);
         }
+
+        return amount > RemainingAmount
+            ? new DomainException(string.Create(
+                CultureInfo.InvariantCulture,
+                $"Amount must not exceed the remaining amount of the invoice ({RemainingAmount:0.##})"))
+            : null;
     }
 
     private void EnsureNotCancelled()

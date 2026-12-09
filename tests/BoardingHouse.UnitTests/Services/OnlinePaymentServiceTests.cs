@@ -1,8 +1,11 @@
+using System.Reflection;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using BoardingHouse.Api.Common.CurrentUser;
 using BoardingHouse.Application.DTOs.PaymentGateways;
 using BoardingHouse.Application.DTOs.TenantPortal;
+using BoardingHouse.Application.Events;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Queries;
@@ -68,15 +71,21 @@ public class OnlinePaymentServiceTests
             .Setup(r => r.AddAsync(It.IsAny<PaymentTransaction>(), It.IsAny<CancellationToken>()))
             .Callback((PaymentTransaction transaction, CancellationToken _) => _transactions.Add(transaction));
 
-        // Run the delegates inline, as the real unit of work does inside its transaction
+        // Run the delegates inline, as the real unit of work does inside its transaction, then hand the payment's events
+        // to InvoicePaymentHandler as the save does
         _unitOfWork
             .Setup(u => u.ExecuteInTransactionAsync(
                 It.IsAny<Func<CancellationToken, Task<It.IsAnyType>>>(), It.IsAny<CancellationToken>()))
-            .Returns(new InvocationFunc(invocation =>
-                ((Delegate)invocation.Arguments[0]).DynamicInvoke(invocation.Arguments[1])!));
+            .Returns(new InvocationFunc(invocation => RunAndDispatchMethod
+                .MakeGenericMethod(invocation.Method.GetGenericArguments()[0])
+                .Invoke(this, [invocation.Arguments[0], invocation.Arguments[1]])!));
         _unitOfWork
             .Setup(u => u.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
-            .Returns((Func<CancellationToken, Task> operation, CancellationToken ct) => operation(ct));
+            .Returns(async (Func<CancellationToken, Task> operation, CancellationToken ct) =>
+            {
+                await operation(ct);
+                await DispatchDomainEventsAsync(ct);
+            });
 
         _gateway.SetupGet(g => g.Gateway).Returns(PaymentGateway.VnPay);
 
@@ -92,6 +101,29 @@ public class OnlinePaymentServiceTests
             _unitOfWork.Object,
             _currentUserAccessor,
             NullLogger<OnlinePaymentService>.Instance);
+    }
+
+    private static readonly MethodInfo RunAndDispatchMethod = typeof(OnlinePaymentServiceTests)
+        .GetMethod(nameof(RunAndDispatchAsync), BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+    private async Task<T> RunAndDispatchAsync<T>(Func<CancellationToken, Task<T>> operation, CancellationToken ct)
+    {
+        var result = await operation(ct);
+        await DispatchDomainEventsAsync(ct);
+        return result;
+    }
+
+    private Task DispatchDomainEventsAsync(CancellationToken cancellationToken)
+    {
+        var handler = new InvoicePaymentHandler(
+            _invoiceRepository.Object,
+            new InvoiceLateFeeResolver(_propertyRepository.Object, _organizationSettingsRepository.Object));
+        var services = new ServiceCollection()
+            .AddSingleton<IDomainEventHandler<PaymentConfirmed>>(handler)
+            .AddSingleton<IDomainEventHandler<PaymentVoided>>(handler)
+            .BuildServiceProvider();
+
+        return new DomainEventDispatcher(services).DispatchAsync(_payment?.PullDomainEvents() ?? [], cancellationToken);
     }
 
     // Rent 3,000,000, no VAT, due in 10 days
@@ -575,6 +607,36 @@ public class OnlinePaymentServiceTests
 
         Assert.Equal(nameof(GatewayCallbackOutcome.Received), response.Body);
         Assert.Equal(PaymentStatus.Confirmed, payment.Status);
+    }
+
+    [Fact]
+    public async Task HandleCallback_Paid_ConfirmsThePaymentAndTheInvoiceTakesItOnSave()
+    {
+        var payment = SetupChangedCredentials(linkVersion: 3, signedWith: Version3);
+
+        await _service.HandleCallbackAsync(PaymentGateway.VnPay, IpnCallback);
+
+        Assert.Equal((PaymentStatus.Confirmed, "14123456"), (payment.Status, payment.TransactionReference));
+        Assert.Null(payment.ConfirmedBy);
+        Assert.Equal((3_000_000m, InvoiceStatus.Paid), (_invoice.PaidAmount, _invoice.Status));
+        var transaction = Assert.Single(_transactions);
+        Assert.Equal((PaymentTransactionStatus.Success, false), (transaction.Status, transaction.NeedsReview));
+    }
+
+    [Fact]
+    public async Task HandleCallback_PaidMoreThanTheInvoiceStillOwes_VoidsThePaymentAndFlagsTheMoney()
+    {
+        var payment = SetupChangedCredentials(linkVersion: 3, signedWith: Version3);
+        TestEntities.Set(_invoice, new { Status = InvoiceStatus.Partial, PaidAmount = 1_000_000m });
+
+        var response = await _service.HandleCallbackAsync(PaymentGateway.VnPay, IpnCallback);
+
+        Assert.Equal(nameof(GatewayCallbackOutcome.Received), response.Body);
+        Assert.Equal((PaymentStatus.Voided, Payment.GatewayNotAppliedReason), (payment.Status, payment.VoidReason));
+        Assert.Equal(1_000_000m, _invoice.PaidAmount);
+        var transaction = Assert.Single(_transactions);
+        Assert.Equal((PaymentTransactionStatus.Success, true), (transaction.Status, transaction.NeedsReview));
+        Assert.Equal("Amount must not exceed the remaining amount of the invoice (2000000)", transaction.Error);
     }
 
     [Fact]
