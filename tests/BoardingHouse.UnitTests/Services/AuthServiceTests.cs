@@ -1,8 +1,8 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Organizations;
 using BoardingHouse.UnitTests.Common;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.DTOs.Auth;

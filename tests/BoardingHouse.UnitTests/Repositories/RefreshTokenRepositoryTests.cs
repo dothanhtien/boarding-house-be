@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Infrastructure.Repositories;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Identity;
 
 namespace BoardingHouse.UnitTests.Repositories;
 

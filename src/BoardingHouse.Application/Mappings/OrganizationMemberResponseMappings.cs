@@ -1,5 +1,6 @@
 using BoardingHouse.Application.DTOs.Organizations;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Organizations;
 
 namespace BoardingHouse.Application.Mappings;
 

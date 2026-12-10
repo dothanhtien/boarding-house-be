@@ -1,5 +1,5 @@
 ﻿using Microsoft.EntityFrameworkCore.Migrations;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Identity;
 using BoardingHouse.Infrastructure.Persistence.Converters;
 using BoardingHouse.Infrastructure.Persistence.Seed;
 

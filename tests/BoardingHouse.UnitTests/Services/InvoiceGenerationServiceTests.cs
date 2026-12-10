@@ -8,7 +8,8 @@ using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Leasing;
 using BoardingHouse.Domain.Invoicing;
 using BoardingHouse.UnitTests.Common;
 

@@ -1,6 +1,8 @@
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Domain.Properties;
+using BoardingHouse.Domain.Utilities;
 using BoardingHouse.Domain.Invoicing;
 using BoardingHouse.UnitTests.Common;
 

@@ -3,7 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Caching.Distributed;
 using BoardingHouse.Application.Services.Caching;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Identity;
 
 namespace BoardingHouse.Infrastructure.Services.Caching;
 

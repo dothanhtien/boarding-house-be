@@ -6,8 +6,7 @@ using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services.Security;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Payments;
 
 namespace BoardingHouse.Application.Services;
 

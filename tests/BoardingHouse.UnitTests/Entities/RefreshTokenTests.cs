@@ -1,5 +1,4 @@
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Identity;
 
 namespace BoardingHouse.UnitTests.Entities;
 

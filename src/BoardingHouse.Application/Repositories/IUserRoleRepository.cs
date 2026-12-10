@@ -1,4 +1,3 @@
-using BoardingHouse.Domain.Entities;
 
 namespace BoardingHouse.Application.Repositories;
 

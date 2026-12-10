@@ -10,7 +10,7 @@ using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services.Security;
 using BoardingHouse.Application.Services.Throttling;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Identity;
 
 namespace BoardingHouse.Application.Services;
 

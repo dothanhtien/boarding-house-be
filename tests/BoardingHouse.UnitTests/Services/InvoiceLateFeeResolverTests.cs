@@ -2,8 +2,9 @@ using Moq;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Invoicing;
+using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Domain.Properties;
 using BoardingHouse.UnitTests.Common;
 
 namespace BoardingHouse.UnitTests.Services;

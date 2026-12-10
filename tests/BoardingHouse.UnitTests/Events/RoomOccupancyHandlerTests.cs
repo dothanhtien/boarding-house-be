@@ -2,8 +2,8 @@ using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Events;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Properties;
 using BoardingHouse.UnitTests.Common;
 using Moq;
 

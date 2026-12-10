@@ -2,8 +2,11 @@ using Microsoft.EntityFrameworkCore;
 using BoardingHouse.IntegrationTests.Fixtures;
 using BoardingHouse.Infrastructure.Repositories;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Domain.Properties;
+using BoardingHouse.Domain.Utilities;
 
 namespace BoardingHouse.IntegrationTests.Repositories;
 

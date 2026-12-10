@@ -1,4 +1,4 @@
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Identity;
 
 namespace BoardingHouse.Application.Services.Caching;
 

@@ -1,7 +1,7 @@
 using System.Reflection;
 using BoardingHouse.Application.Events;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Identity;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.UnitTests.Common;
 using Microsoft.EntityFrameworkCore;

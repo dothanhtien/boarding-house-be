@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
-using BoardingHouse.Domain.Entities;
 using BoardingHouse.Application.Persistence;
+using BoardingHouse.Domain.Utilities;
 using BoardingHouse.Infrastructure.Persistence.Converters;
 
 namespace BoardingHouse.Infrastructure.Persistence.Configurations;

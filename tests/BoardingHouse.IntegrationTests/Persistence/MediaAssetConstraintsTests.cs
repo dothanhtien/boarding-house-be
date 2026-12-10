@@ -4,8 +4,7 @@ using Npgsql;
 using BoardingHouse.Api.Exceptions;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Media;
 using BoardingHouse.IntegrationTests.Fixtures;
 
 namespace BoardingHouse.IntegrationTests.Persistence;

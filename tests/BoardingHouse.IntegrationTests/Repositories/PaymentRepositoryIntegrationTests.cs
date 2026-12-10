@@ -2,8 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Payments;
 using BoardingHouse.Infrastructure.Repositories;
 using BoardingHouse.IntegrationTests.Fixtures;
 

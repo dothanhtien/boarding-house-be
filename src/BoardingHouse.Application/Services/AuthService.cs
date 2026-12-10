@@ -9,8 +9,7 @@ using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services.Security;
 using BoardingHouse.Application.Services.Storage;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Identity;
 
 namespace BoardingHouse.Application.Services;
 

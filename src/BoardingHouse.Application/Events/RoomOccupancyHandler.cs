@@ -1,5 +1,6 @@
 using BoardingHouse.Application.Repositories;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Properties;
 
 namespace BoardingHouse.Application.Events;
 

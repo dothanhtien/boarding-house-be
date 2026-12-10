@@ -1,4 +1,4 @@
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Organizations;
 
 namespace BoardingHouse.Application.DTOs.Organizations;
 

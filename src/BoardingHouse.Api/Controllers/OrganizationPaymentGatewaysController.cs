@@ -5,7 +5,7 @@ using BoardingHouse.Api.Common;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.DTOs.PaymentGateways;
 using BoardingHouse.Application.Services;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Payments;
 
 namespace BoardingHouse.Api.Controllers;
 

@@ -8,7 +8,8 @@ using BoardingHouse.Application.DTOs.Properties;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Domain.Properties;
 
 namespace BoardingHouse.Application.Services;
 

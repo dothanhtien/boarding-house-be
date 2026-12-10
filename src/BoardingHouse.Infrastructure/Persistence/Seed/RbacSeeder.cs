@@ -3,8 +3,7 @@ using Serilog;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Services.Caching;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Identity;
 
 namespace BoardingHouse.Infrastructure.Persistence.Seed;
 

@@ -1,6 +1,6 @@
 using FluentValidation.TestHelper;
 using BoardingHouse.Application.Common;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Application.DTOs.Organizations;
 using BoardingHouse.Domain.VietQr;
 

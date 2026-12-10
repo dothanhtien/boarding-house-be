@@ -2,8 +2,7 @@ using BoardingHouse.UnitTests.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using BoardingHouse.Infrastructure.Persistence;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Properties;
 
 namespace BoardingHouse.UnitTests.Persistence;
 

@@ -1,7 +1,7 @@
 using FluentValidation.TestHelper;
 using Microsoft.AspNetCore.Http;
 using BoardingHouse.Api.DTOs.RoomAssetConditionHistories;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Properties;
 using BoardingHouse.Application.Services.Storage;
 
 namespace BoardingHouse.UnitTests.DTOs;

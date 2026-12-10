@@ -2,8 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using BoardingHouse.Application.Services.PaymentGateways;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Payments;
 
 namespace BoardingHouse.Infrastructure.Services.PaymentGateways.VnPay;
 

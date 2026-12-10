@@ -1,4 +1,4 @@
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Payments;
 using BoardingHouse.Infrastructure.Persistence.Converters;
 
 namespace BoardingHouse.UnitTests.Entities;

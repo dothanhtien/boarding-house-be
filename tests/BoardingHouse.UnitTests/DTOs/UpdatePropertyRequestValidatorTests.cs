@@ -1,5 +1,5 @@
 using FluentValidation.TestHelper;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Application.DTOs.Properties;
 
 namespace BoardingHouse.UnitTests.DTOs;

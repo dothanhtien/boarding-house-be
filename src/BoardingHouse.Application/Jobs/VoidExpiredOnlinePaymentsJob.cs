@@ -1,7 +1,7 @@
 using BoardingHouse.Application.Common.CurrentUser;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Payments;
 
 namespace BoardingHouse.Application.Jobs;
 

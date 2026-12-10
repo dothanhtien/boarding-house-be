@@ -10,8 +10,8 @@ using BoardingHouse.Application.Mappings;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services.Storage;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Media;
+using BoardingHouse.Domain.Properties;
 
 namespace BoardingHouse.Application.Services;
 

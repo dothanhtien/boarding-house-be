@@ -1,6 +1,6 @@
 using System.Linq.Expressions;
-using BoardingHouse.Domain.Entities;
 using BoardingHouse.Application.Common.Listing;
+using BoardingHouse.Domain.Properties;
 
 namespace BoardingHouse.Application.Repositories;
 

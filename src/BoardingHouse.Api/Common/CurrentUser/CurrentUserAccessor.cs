@@ -1,4 +1,4 @@
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Identity;
 using BoardingHouse.Application.Common.CurrentUser;
 
 namespace BoardingHouse.Api.Common.CurrentUser;

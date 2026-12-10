@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Services.Security;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Identity;
 
 namespace BoardingHouse.Infrastructure.Persistence.Seed;
 

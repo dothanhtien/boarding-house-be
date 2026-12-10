@@ -1,5 +1,5 @@
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Utilities;
 
 namespace BoardingHouse.UnitTests.Entities;
 

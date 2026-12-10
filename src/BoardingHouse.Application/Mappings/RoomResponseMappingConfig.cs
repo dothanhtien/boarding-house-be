@@ -1,7 +1,7 @@
 using System.Linq.Expressions;
 using Mapster;
 using BoardingHouse.Application.DTOs.Rooms;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Properties;
 
 namespace BoardingHouse.Application.Mappings;
 

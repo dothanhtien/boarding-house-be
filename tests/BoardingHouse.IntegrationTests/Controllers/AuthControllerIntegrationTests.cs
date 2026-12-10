@@ -8,13 +8,13 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 using BoardingHouse.Api.Common;
-using BoardingHouse.Infrastructure.Persistence;
-using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
-using BoardingHouse.IntegrationTests.Fixtures;
 using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Users;
+using BoardingHouse.Domain.Common;
+using BoardingHouse.Domain.Media;
+using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Infrastructure.Persistence;
+using BoardingHouse.IntegrationTests.Fixtures;
 
 namespace BoardingHouse.IntegrationTests.Controllers;
 

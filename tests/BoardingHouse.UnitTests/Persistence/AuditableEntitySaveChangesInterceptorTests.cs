@@ -6,8 +6,8 @@ using Moq;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Infrastructure.Persistence.Interceptors;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Properties;
 using BoardingHouse.Api.Common.CurrentUser;
 
 namespace BoardingHouse.UnitTests.Persistence;

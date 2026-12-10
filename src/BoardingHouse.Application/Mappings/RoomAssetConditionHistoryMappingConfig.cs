@@ -1,6 +1,6 @@
 using Mapster;
 using BoardingHouse.Application.DTOs.RoomAssetConditionHistories;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Properties;
 
 namespace BoardingHouse.Application.Mappings;
 

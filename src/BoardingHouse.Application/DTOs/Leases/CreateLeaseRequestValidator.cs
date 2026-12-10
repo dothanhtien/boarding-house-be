@@ -1,6 +1,6 @@
 using FluentValidation;
 using BoardingHouse.Application.Common;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Leasing;
 
 namespace BoardingHouse.Application.DTOs.Leases;
 

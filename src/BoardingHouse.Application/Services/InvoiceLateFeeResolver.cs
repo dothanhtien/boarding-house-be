@@ -1,6 +1,6 @@
 using BoardingHouse.Application.Repositories;
-using BoardingHouse.Domain.Entities;
 using BoardingHouse.Domain.Invoicing;
+using BoardingHouse.Domain.Organizations;
 
 namespace BoardingHouse.Application.Services;
 

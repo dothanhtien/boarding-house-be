@@ -4,8 +4,7 @@ using BoardingHouse.Api.Common.CurrentUser;
 using BoardingHouse.Application.Jobs;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Payments;
 using BoardingHouse.UnitTests.Common;
 
 namespace BoardingHouse.UnitTests.Jobs;

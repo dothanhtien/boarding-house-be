@@ -1,7 +1,8 @@
 using Mapster;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.DTOs.Users;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Organizations;
 
 namespace BoardingHouse.Application.Mappings;
 

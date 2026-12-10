@@ -7,7 +7,7 @@ using BoardingHouse.Application.DTOs.Payments;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Payments;
 using Mapster;
 
 namespace BoardingHouse.Application.Services;

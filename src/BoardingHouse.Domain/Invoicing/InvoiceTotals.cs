@@ -1,5 +1,4 @@
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities.Enums;
 
 namespace BoardingHouse.Domain.Invoicing;
 

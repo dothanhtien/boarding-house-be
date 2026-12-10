@@ -1,6 +1,8 @@
 using System.Runtime.CompilerServices;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Properties;
 
 namespace BoardingHouse.UnitTests.Common;
 

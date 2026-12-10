@@ -2,7 +2,14 @@ using System.Linq.Expressions;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Invoicing;
+using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Media;
+using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Domain.Payments;
+using BoardingHouse.Domain.Properties;
+using BoardingHouse.Domain.Utilities;
 using BoardingHouse.Infrastructure.Persistence.Interceptors;
 
 namespace BoardingHouse.Infrastructure.Persistence;

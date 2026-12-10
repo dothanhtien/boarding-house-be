@@ -3,7 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using BoardingHouse.Application.Services.PaymentGateways;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Payments;
 using BoardingHouse.Infrastructure.Services.PaymentGateways.MoMo;
 
 namespace BoardingHouse.UnitTests.Services.PaymentGateways;

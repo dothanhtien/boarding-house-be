@@ -3,12 +3,12 @@ using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services.Storage;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Common;
+using BoardingHouse.Application.Common.CurrentUser;
 using BoardingHouse.Application.DTOs.RoomAssetConditionHistories;
 using BoardingHouse.Application.Exceptions;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
 using BoardingHouse.Application.Mappings;
-using BoardingHouse.Application.Common.CurrentUser;
+using BoardingHouse.Domain.Media;
+using BoardingHouse.Domain.Properties;
 
 namespace BoardingHouse.Application.Services;
 

@@ -1,7 +1,7 @@
 using BoardingHouse.UnitTests.Common;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Utilities;
 
 namespace BoardingHouse.UnitTests.Entities;
 

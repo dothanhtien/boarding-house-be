@@ -1,5 +1,5 @@
 using FluentValidation;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Identity;
 
 namespace BoardingHouse.Application.DTOs.TenantProfiles;
 
