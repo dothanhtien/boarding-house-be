@@ -51,7 +51,7 @@ public static class InvoiceCalculator
         }
 
         // Null when the lease does not occupy the room in this month (before it starts, or the month after it ends)
-        var stay = month < startMonth || month > endMonth ? null : StayPeriod.Of(month, lease.StartDate, lastDayOfStay);
+        var stay = month < startMonth || month > endMonth ? null : BillablePeriod.Of(month, lease.StartDate, lastDayOfStay);
 
         var billableServices = input.LeaseServices.Where(s => s.IsBillable).ToList();
 
@@ -201,7 +201,7 @@ public static class InvoiceCalculator
     private static void AddRecurringLines(
         InvoiceCalculationInput input,
         IEnumerable<LeaseUtilityService> billableServices,
-        StayPeriod stay,
+        BillablePeriod stay,
         List<InvoiceLine> lines)
     {
         var month = Month(input.BillingMonth);
