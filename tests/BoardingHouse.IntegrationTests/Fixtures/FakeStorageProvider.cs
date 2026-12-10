@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Media;
 using BoardingHouse.Application.Services.Storage;
 
 namespace BoardingHouse.IntegrationTests.Fixtures;

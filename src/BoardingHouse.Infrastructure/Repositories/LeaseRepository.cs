@@ -3,8 +3,8 @@ using Microsoft.EntityFrameworkCore;
 using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Invoicing;
+using BoardingHouse.Domain.Leasing;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Infrastructure.Persistence.Listing;
 
@@ -101,7 +101,6 @@ public class LeaseRepository(AppDbContext context) : Repository<Lease>(context),
     {
         var lease = await Context.Leases
             .FromSql($"SELECT * FROM leases WHERE id = {id} FOR UPDATE")
-            .Include(l => l.Room)
             .FirstOrDefaultAsync(cancellationToken);
 
         if (lease is null)
@@ -112,7 +111,6 @@ public class LeaseRepository(AppDbContext context) : Repository<Lease>(context),
         await Context.Entry(lease).Collection(l => l.Tenants).Query()
             .IgnoreQueryFilters()
             .Where(t => t.DeletedAt == null)
-            .Include(t => t.User)
             .LoadAsync(cancellationToken);
 
         await Context.Entry(lease).Collection(l => l.UtilityServices).Query()

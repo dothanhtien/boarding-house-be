@@ -11,7 +11,8 @@ using BoardingHouse.Application.DTOs.Organizations;
 using BoardingHouse.Application.DTOs.PaymentGateways;
 using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Services.Security;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Domain.Payments;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.IntegrationTests.Fixtures;
 

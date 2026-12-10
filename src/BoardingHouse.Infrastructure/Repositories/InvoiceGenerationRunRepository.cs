@@ -1,7 +1,7 @@
 using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Invoicing;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Infrastructure.Persistence.Listing;
 

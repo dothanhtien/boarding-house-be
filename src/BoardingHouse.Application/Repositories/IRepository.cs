@@ -2,7 +2,7 @@ using BoardingHouse.Domain.Common;
 
 namespace BoardingHouse.Application.Repositories;
 
-public interface IRepository<T> where T : BaseEntity
+public interface IRepository<T> where T : BaseEntity, IAggregateRoot
 {
     Task<T?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken = default);

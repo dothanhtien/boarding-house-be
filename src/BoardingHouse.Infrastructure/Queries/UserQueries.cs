@@ -7,8 +7,9 @@ using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Services.Storage;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Media;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Infrastructure.Persistence.Listing;
 

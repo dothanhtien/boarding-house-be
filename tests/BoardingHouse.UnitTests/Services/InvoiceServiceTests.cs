@@ -11,8 +11,10 @@ using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Domain.Payments;
+using BoardingHouse.Domain.Properties;
 using BoardingHouse.Domain.Invoicing;
 using BoardingHouse.UnitTests.Common;
 
@@ -760,8 +762,7 @@ public class InvoiceServiceTests
             .ReturnsAsync(TestEntities.New<Property>(new
             {
                 Name = "Sunrise House",
-                LateFeeType = (LateFeeType?)type,
-                LateFeeValue = (decimal?)value,
+                LateFee = new LateFeePolicy(type, value, null),
                 CreatedBy = SentinelActors.System
             }));
 

@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Moq;
 using BoardingHouse.Api.Authorization;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Identity;
 using BoardingHouse.Application.Services;
 using BoardingHouse.Application.Common.CurrentUser;
 

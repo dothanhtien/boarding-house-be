@@ -1,6 +1,7 @@
+using BoardingHouse.UnitTests.Common;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Organizations;
 
 namespace BoardingHouse.UnitTests.Entities;
 
@@ -11,7 +12,7 @@ public class OrganizationTests
     private static readonly Role StaffRole = NewRole("organization_staff");
 
     private static Role NewRole(string slug, RoleScope scope = RoleScope.Organization) =>
-        new() { Name = slug, Slug = slug, Scope = scope, CreatedBy = SentinelActors.System };
+        TestEntities.New<Role>(new { Name = slug, Slug = slug, Scope = scope, CreatedBy = SentinelActors.System });
 
     private static OrganizationDetails Details(string name = "Org") =>
         new(name, TaxCode: null, Phone: null, Email: null, Province: null, District: null, Ward: null, Address: null, IsActive: true);
@@ -36,6 +37,20 @@ public class OrganizationTests
         var organization = NewOrganization(Guid.NewGuid());
 
         Assert.Throws<DomainException>(() => organization.Update(Details(" ")));
+    }
+
+    [Fact]
+    public void Update_StoresNormalizedPhoneAndEmail()
+    {
+        var organization = NewOrganization(Guid.NewGuid());
+
+        organization.Update(Details() with
+        {
+            Phone = PhoneNumber.Create("+84 912.345.678"),
+            Email = EmailAddress.Create(" Info@Org.VN ")
+        });
+
+        Assert.Equal(("0912345678", "info@org.vn"), (organization.Phone, organization.Email));
     }
 
     [Fact]

@@ -1,11 +1,40 @@
+using System.Runtime.CompilerServices;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Properties;
 
 namespace BoardingHouse.UnitTests.Common;
 
 // Lease's constructor is private: tests build leases through the aggregate like LeaseService does
 internal static class TestLeases
 {
+    // Lease keeps only RoomId and the tenants' UserId: the room and users a test lease was built with, for the domain
+    // methods that take them as LeaseService passes them
+    private sealed record Context(Room Room, Dictionary<Guid, User> Users);
+
+    private static readonly ConditionalWeakTable<Lease, Context> Contexts = new();
+
+    public static void Track(Lease lease, Room room, IEnumerable<User> users) =>
+        Contexts.AddOrUpdate(lease, new Context(room, users.ToDictionary(u => u.Id)));
+
+    public static void TrackUsers(Lease lease, IEnumerable<User> users)
+    {
+        foreach (var user in users)
+        {
+            Contexts.GetValue(lease, _ => throw new ArgumentException("Lease not built by the tests")).Users[user.Id] = user;
+        }
+    }
+
+    public static Room RoomOf(Lease lease) =>
+        Contexts.TryGetValue(lease, out var context) ? context.Room : throw new ArgumentException("Lease not built by the tests");
+
+    public static IReadOnlyDictionary<Guid, User> TenantUsersOf(Lease lease) =>
+        Contexts.TryGetValue(lease, out var context) ? context.Users : throw new ArgumentException("Lease not built by the tests");
+
+    public static void Activate(Lease lease, DateTimeOffset now, DateOnly today, Guid changedBy) =>
+        lease.Activate(RoomOf(lease), TenantUsersOf(lease), now, today, changedBy);
+
     // JoinedDate null = the lease StartDate (set by Activate)
     public sealed record TenantSpec(DateOnly? JoinedDate = null, DateOnly? LeftDate = null);
 
@@ -44,7 +73,7 @@ internal static class TestLeases
         var (lease, people) = NewDraft(
             startDate, endDate, monthlyRent, depositAmount, billingDay, previousLeaseId, room, utilityServices, tenants);
 
-        lease.Activate(At(startDate), startDate, SentinelActors.System);
+        Activate(lease, At(startDate), startDate, SentinelActors.System);
 
         var moveOuts = people.Where(p => p.Spec.LeftDate is not null).ToList();
         if (moveOuts.Count > 0)
@@ -60,7 +89,7 @@ internal static class TestLeases
                 .ToList();
 
             // Both steps of a tenant update, as LeaseService runs them (minus the save in between)
-            lease.Update(lease.CurrentTerms, changes, new Dictionary<Guid, User>(), today, SentinelActors.System);
+            lease.Update(lease.CurrentTerms, changes, new Dictionary<Guid, User>(), RoomOf(lease), today, SentinelActors.System);
             if (lease.HasPendingTenantChanges)
             {
                 lease.ApplyPendingTenantChanges();
@@ -103,10 +132,11 @@ internal static class TestLeases
         }
 
         var people = tenants.Select(t => (Spec: t, User: NewUser())).ToArray();
+        room ??= TestRooms.New();
 
         var lease = Lease.CreateDraft(
             Guid.NewGuid(),
-            room ?? TestRooms.New(),
+            room,
             previousLeaseId,
             "HD-TEST",
             startDate,
@@ -126,6 +156,9 @@ internal static class TestLeases
             utilityServices ?? [],
             At(startDate),
             SentinelActors.System);
+        Track(lease, room, people.Select(p => p.User));
+        // As the read queries Include it, for the tests that map a lease
+        TestEntities.Set(lease, new { Room = room });
 
         return (lease, people);
     }

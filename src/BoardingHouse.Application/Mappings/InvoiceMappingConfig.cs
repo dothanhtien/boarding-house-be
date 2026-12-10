@@ -1,6 +1,5 @@
 using Mapster;
 using BoardingHouse.Application.DTOs.Invoices;
-using BoardingHouse.Domain.Entities;
 using BoardingHouse.Domain.Invoicing;
 
 namespace BoardingHouse.Application.Mappings;

@@ -7,7 +7,7 @@ using BoardingHouse.Application.DTOs.Payments;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Payments;
 using Mapster;
 
 namespace BoardingHouse.Application.Services;
@@ -147,8 +147,7 @@ public class PaymentService(
 
             if (request.Confirm)
             {
-                invoice.ConfirmPayment(payment, actorId, now);
-                invoice.RefreshStatus(Today, lateFee, actorId, now);
+                payment.ConfirmByStaff(actorId, now);
             }
 
             return payment.Id;
@@ -165,11 +164,8 @@ public class PaymentService(
         {
             var actorId = currentUserAccessor.RequiredUser.Id;
             var now = DateTimeOffset.UtcNow;
-            var (invoice, payment, lateFee) = await LockAsync(id, PermissionActions.Confirm, actorId, now, ct);
-            payment.EnsureStaffCanConfirm();
-
-            invoice.ConfirmPayment(payment, actorId, now);
-            invoice.RefreshStatus(Today, lateFee, actorId, now);
+            var payment = await LockAsync(id, PermissionActions.Confirm, ct);
+            payment.ConfirmByStaff(actorId, now);
         }, cancellationToken);
 
         logger.LogInformation("Payment confirmed ({PaymentId})", id);
@@ -183,11 +179,8 @@ public class PaymentService(
         {
             var actorId = currentUserAccessor.RequiredUser.Id;
             var now = DateTimeOffset.UtcNow;
-            var (invoice, payment, lateFee) = await LockAsync(id, PermissionActions.Void, actorId, now, ct);
-            payment.EnsureStaffCanVoid();
-
-            invoice.VoidPayment(payment, request.Reason, actorId, now);
-            invoice.RefreshStatus(Today, lateFee, actorId, now);
+            var payment = await LockAsync(id, PermissionActions.Void, ct);
+            payment.VoidByStaff(request.Reason, actorId, now);
         }, cancellationToken);
 
         logger.LogInformation("Payment voided ({PaymentId})", id);
@@ -195,8 +188,8 @@ public class PaymentService(
         return await GetDetailAsync(id, cancellationToken);
     }
 
-    private async Task<(Invoice Invoice, Payment Payment, LateFeePolicy LateFee)> LockAsync(
-        Guid id, string action, Guid actorId, DateTimeOffset now, CancellationToken cancellationToken)
+    // Locks the invoice before the payment, the order every payment flow takes
+    private async Task<Payment> LockAsync(Guid id, string action, CancellationToken cancellationToken)
     {
         var invoiceId = await paymentRepository.GetInvoiceIdAsync(id, cancellationToken)
             ?? throw new AppNotFoundException(NotFoundMessages.Payment(id));
@@ -211,13 +204,8 @@ public class PaymentService(
             NotFoundMessages.Payment(id),
             cancellationToken);
 
-        var payment = await paymentRepository.GetForUpdateAsync(id, cancellationToken)
+        return await paymentRepository.GetForUpdateAsync(id, cancellationToken)
             ?? throw new AppNotFoundException(NotFoundMessages.Payment(id));
-
-        var lateFee = await lateFeeResolver.ResolveAsync(invoice, cancellationToken);
-        invoice.RefreshStatus(Today, lateFee, actorId, now);
-
-        return (invoice, payment, lateFee);
     }
 
     private async Task<Guid?> ResolvePayerUserIdAsync(

@@ -2,8 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Payments;
 using BoardingHouse.Infrastructure.Repositories;
 using BoardingHouse.IntegrationTests.Fixtures;
 
@@ -170,10 +169,10 @@ public class PaymentRepositoryIntegrationTests(PostgresContainerFixture fixture)
         var firstPending = await InsertAsync(NewPayment(invoiceId, staffId));
         var secondPending = await InsertAsync(NewPayment(invoiceId, staffId));
         var confirmed = NewPayment(invoiceId, staffId);
-        confirmed.Confirm(staffId, DateTimeOffset.UtcNow);
+        confirmed.ConfirmByStaff(staffId, DateTimeOffset.UtcNow);
         await InsertAsync(confirmed);
         var voided = NewPayment(invoiceId, staffId);
-        voided.Void("Typed the wrong amount", staffId, DateTimeOffset.UtcNow);
+        voided.VoidByStaff("Typed the wrong amount", staffId, DateTimeOffset.UtcNow);
         await InsertAsync(voided);
         await InsertAsync(NewPayment(otherInvoiceId, otherStaffId));
 
@@ -228,7 +227,7 @@ public class PaymentRepositoryIntegrationTests(PostgresContainerFixture fixture)
             NewPayment(invoiceId, staffId, paymentDate: sameDay),
             new { Id = Guid.Parse("00000000-0000-0000-0000-000000000001") }));
         var voided = NewPayment(invoiceId, staffId, paymentDate: DateTimeOffset.UtcNow.AddDays(-3));
-        voided.Void("Typed the wrong amount", staffId, DateTimeOffset.UtcNow);
+        voided.VoidByStaff("Typed the wrong amount", staffId, DateTimeOffset.UtcNow);
         await InsertAsync(voided);
         await InsertAsync(NewPayment(otherInvoiceId, otherStaffId));
 

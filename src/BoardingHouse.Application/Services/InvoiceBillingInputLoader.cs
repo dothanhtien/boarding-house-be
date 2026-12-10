@@ -1,7 +1,7 @@
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
 using BoardingHouse.Domain.Invoicing;
+using BoardingHouse.Domain.Leasing;
 
 namespace BoardingHouse.Application.Services;
 
@@ -11,7 +11,8 @@ public class InvoiceBillingInputLoader(
     IUtilityReadingRepository utilityReadingRepository,
     IInvoiceRepository invoiceRepository)
 {
-    // lease from ILeaseRepository.GetByIdForBillingAsync (Room, Room.Property and Tenants loaded)
+    // lease from ILeaseRepository.GetByIdForBillingAsync (Room, Room.Property and Tenants loaded).
+    // Both lists load Service: the calculator gets those entries as Services, never through the navigation.
     public async Task<InvoiceCalculationInput> LoadAsync(
         Lease lease,
         BillingMonth month,
@@ -21,6 +22,8 @@ public class InvoiceBillingInputLoader(
         CancellationToken cancellationToken)
     {
         var monthReadings = await utilityReadingRepository.ListByRoomAndMonthWithImageAsync(lease.RoomId, month, cancellationToken);
+        var leaseServices = await leaseRepository.ListUtilityServicesAsync(lease.Id, cancellationToken);
+        var uninvoicedReadings = await utilityReadingRepository.ListUninvoicedByBilledLeaseIdAsync(lease.Id, month, cancellationToken);
 
         return new InvoiceCalculationInput
         {
@@ -29,8 +32,12 @@ public class InvoiceBillingInputLoader(
             Settings = await organizationSettingsRepository.GetByOrganizationIdAsync(lease.OrganizationId, cancellationToken),
             BillingMonth = month,
             Today = today,
-            LeaseServices = await leaseRepository.ListUtilityServicesAsync(lease.Id, cancellationToken),
-            UninvoicedReadings = await utilityReadingRepository.ListUninvoicedByBilledLeaseIdAsync(lease.Id, month, cancellationToken),
+            LeaseServices = leaseServices,
+            Services = leaseServices.Select(s => s.Service!)
+                .Concat(uninvoicedReadings.Select(r => r.Service!))
+                .DistinctBy(s => s.Id)
+                .ToDictionary(s => s.Id),
+            UninvoicedReadings = uninvoicedReadings,
             MonthReadings = monthReadings.Select(r => r.Entity).ToList(),
             HasDepositItem = await invoiceRepository.ExistsLiveDepositItemAsync(lease.Id, cancellationToken),
             HasInvoiceForMonth = await invoiceRepository.ExistsLiveForLeaseMonthAsync(lease.Id, month, cancellationToken),

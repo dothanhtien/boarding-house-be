@@ -1,7 +1,9 @@
 using System.Globalization;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Domain.Properties;
+using BoardingHouse.Domain.Utilities;
 
 namespace BoardingHouse.Domain.Invoicing;
 
@@ -51,9 +53,9 @@ public static class InvoiceCalculator
         }
 
         // Null when the lease does not occupy the room in this month (before it starts, or the month after it ends)
-        var stay = month < startMonth || month > endMonth ? null : StayPeriod.Of(month, lease.StartDate, lastDayOfStay);
+        var stay = month < startMonth || month > endMonth ? null : BillablePeriod.Of(month, lease.StartDate, lastDayOfStay);
 
-        var billableServices = input.LeaseServices.Where(s => s.IsBillable).ToList();
+        var billableServices = input.LeaseServices.Where(s => s.IsBillable(input.Services[s.ServiceId])).ToList();
 
         if (stay is not null)
         {
@@ -135,10 +137,10 @@ public static class InvoiceCalculator
         var activeLeaseServices = input.LeaseServices.Where(s => s.IsActive).ToDictionary(s => s.ServiceId);
 
         foreach (var reading in input.UninvoicedReadings
-            .OrderBy(r => r.Service!.Name)
+            .OrderBy(r => input.Services[r.ServiceId].Name)
             .ThenBy(r => r.ReadingMonth.FirstDay))
         {
-            var service = reading.Service!;
+            var service = input.Services[reading.ServiceId];
 
             if (!activeLeaseServices.TryGetValue(reading.ServiceId, out var leaseService))
             {
@@ -157,7 +159,7 @@ public static class InvoiceCalculator
             }
 
             var consumption = reading.CurrentValue - previous;
-            var unitPrice = leaseService.EffectiveUnitPrice;
+            var unitPrice = leaseService.EffectiveUnitPrice(service);
             var period = reading.ReadingMonth == input.BillingMonth ? "" : $" (period {Month(reading.ReadingMonth)})";
 
             lines.Add(new(
@@ -179,10 +181,10 @@ public static class InvoiceCalculator
         var month = input.BillingMonth;
 
         foreach (var leaseService in billableServices
-                     .Where(s => s.Service!.BillingMethod == UtilityBillingMethod.Metered)
-                     .OrderBy(s => s.Service!.Name))
+            .Where(s => input.Services[s.ServiceId].BillingMethod == UtilityBillingMethod.Metered)
+            .OrderBy(s => input.Services[s.ServiceId].Name))
         {
-            var service = leaseService.Service!;
+            var service = input.Services[leaseService.ServiceId];
             var reading = input.MonthReadings.FirstOrDefault(r => r.ServiceId == service.Id);
 
             if (reading is null)
@@ -201,18 +203,18 @@ public static class InvoiceCalculator
     private static void AddRecurringLines(
         InvoiceCalculationInput input,
         IEnumerable<LeaseUtilityService> billableServices,
-        StayPeriod stay,
+        BillablePeriod stay,
         List<InvoiceLine> lines)
     {
         var month = Month(input.BillingMonth);
         var tenantCount = input.Lease.CountTenantsIn(input.BillingMonth);
 
         foreach (var leaseService in billableServices
-                     .Where(s => s.Service!.BillingMethod != UtilityBillingMethod.Metered)
-                     .OrderBy(s => s.Service!.Name))
+            .Where(s => input.Services[s.ServiceId].BillingMethod != UtilityBillingMethod.Metered)
+            .OrderBy(s => input.Services[s.ServiceId].Name))
         {
-            var service = leaseService.Service!;
-            var quantity = leaseService.BillableQuantity(tenantCount);
+            var service = input.Services[leaseService.ServiceId];
+            var quantity = leaseService.BillableQuantity(service, tenantCount);
 
             if (quantity == 0)
             {
@@ -226,8 +228,8 @@ public static class InvoiceCalculator
             lines.Add(new(
                 $"{service.Name} {month}{detail}{stay.Suffix}",
                 quantity,
-                leaseService.EffectiveUnitPrice,
-                stay.Prorate(leaseService.ChargeFor(tenantCount)),
+                leaseService.EffectiveUnitPrice(service),
+                stay.Prorate(leaseService.ChargeFor(service, tenantCount)),
                 InvoiceItemSourceType.Utility,
                 service.Id));
         }

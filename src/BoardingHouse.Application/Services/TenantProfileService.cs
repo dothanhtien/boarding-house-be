@@ -5,7 +5,8 @@ using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services.Throttling;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Common;
+using BoardingHouse.Domain.Identity;
 
 namespace BoardingHouse.Application.Services;
 
@@ -90,7 +91,9 @@ public class TenantProfileService(
             request.Gender.OrKeep(current.Gender),
             request.PermanentAddress.OrKeep(current.PermanentAddress),
             request.EmergencyContactName.OrKeep(current.EmergencyContactName),
-            request.EmergencyContactPhone.OrKeep(current.EmergencyContactPhone));
+            request.EmergencyContactPhone.IsSet
+                ? PhoneNumber.CreateOptional(request.EmergencyContactPhone.Value)
+                : current.EmergencyContactPhone);
 
         return request.IdentityNumber.IsSet && string.IsNullOrWhiteSpace(request.IdentityNumber.Value)
             ? details with { IdentityIssuedDate = null, IdentityIssuedPlace = null, IdentityExpiryDate = null }

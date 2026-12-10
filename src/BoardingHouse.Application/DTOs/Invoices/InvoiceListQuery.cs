@@ -1,5 +1,5 @@
 using BoardingHouse.Application.Common.Listing;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Invoicing;
 
 namespace BoardingHouse.Application.DTOs.Invoices;
 

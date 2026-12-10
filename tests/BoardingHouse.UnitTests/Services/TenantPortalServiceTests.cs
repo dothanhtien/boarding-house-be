@@ -4,7 +4,7 @@ using BoardingHouse.Application.DTOs.TenantPortal;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Services;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Identity;
 using BoardingHouse.UnitTests.Common;
 
 namespace BoardingHouse.UnitTests.Services;

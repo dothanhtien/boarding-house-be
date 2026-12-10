@@ -14,8 +14,14 @@ using BoardingHouse.Application.DTOs.TenantPortal;
 using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.DTOs.VietQr;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Invoicing;
+using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Media;
+using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Domain.Payments;
+using BoardingHouse.Domain.Properties;
+using BoardingHouse.Domain.Utilities;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.IntegrationTests.Fixtures;
 

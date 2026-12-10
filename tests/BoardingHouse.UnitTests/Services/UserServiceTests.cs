@@ -5,8 +5,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using BoardingHouse.Api.Common;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Media;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Exceptions;
@@ -224,7 +224,7 @@ public class UserServiceTests
     {
         var caller = NewUser("admin@test.com");
         var role = NewRole(RoleScope.Platform);
-        role.IsActive = false;
+        TestEntities.Set(role, new { IsActive = false });
         _currentUserAccessor.SetupGet(a => a.RequiredUser).Returns(caller);
         _permissionService
             .Setup(p => p.HasPermissionAsync(caller.Id, PermissionResources.Role, PermissionActions.Assign, It.IsAny<CancellationToken>()))
@@ -245,13 +245,13 @@ public class UserServiceTests
         PasswordConfirmation = "password"
     };
 
-    private static Role NewRole(RoleScope scope) => new()
+    private static Role NewRole(RoleScope scope) => TestEntities.New<Role>(new
     {
         Name = "Platform Staff",
         Slug = scope == RoleScope.Platform ? RoleSlugs.PlatformStaff : RoleSlugs.OrganizationStaff,
         Scope = scope,
         CreatedBy = SentinelActors.System
-    };
+    });
 
     [Fact]
     public async Task CreateAsync_PhoneWithoutEmail_PersistsUserWithoutEmail()
@@ -449,7 +449,7 @@ public class UserServiceTests
     public async Task UpdateAsync_PhoneNotProvided_KeepsExistingPhone()
     {
         var user = NewUser();
-        user.ChangePhone("0900000000");
+        user.ChangePhone(PhoneNumber.Create("0900000000"));
         _userRepository.Setup(r => r.GetByIdWithRolesAndOrganizationsAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
 
         var request = new UpdateUserRequest { FullName = "New Name" };
@@ -490,7 +490,7 @@ public class UserServiceTests
     public async Task UpdateAsync_SamePhoneAsCurrent_DoesNotCheckDuplicate()
     {
         var user = NewUser();
-        user.ChangePhone("0900000000");
+        user.ChangePhone(PhoneNumber.Create("0900000000"));
         _userRepository.Setup(r => r.GetByIdWithRolesAndOrganizationsAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
 
         var request = new UpdateUserRequest { Phone = "0900000000", FullName = "New Name" };

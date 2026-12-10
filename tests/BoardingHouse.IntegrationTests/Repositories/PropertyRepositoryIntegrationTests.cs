@@ -3,8 +3,11 @@ using BoardingHouse.IntegrationTests.Fixtures;
 using BoardingHouse.Application.Services;
 using BoardingHouse.Infrastructure.Repositories;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Invoicing;
+using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Domain.Properties;
 
 namespace BoardingHouse.IntegrationTests.Repositories;
 
@@ -66,12 +69,12 @@ public class PropertyRepositoryIntegrationTests(PostgresContainerFixture fixture
         var actor = lease.CreatedBy;
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
 
-        lease.Activate(DateTimeOffset.UtcNow, today, actor);
+        lease.Activate(lease.Room!, lease.Tenants.ToDictionary(t => t.UserId, t => t.User!), DateTimeOffset.UtcNow, today, actor);
         lease.Terminate(DateTimeOffset.UtcNow, today, actor, leftDate: today, "Moving out");
         TestEntities.Set(lease.Room!, new { DeletedAt = (DateTimeOffset?)DateTimeOffset.UtcNow, DeletedBy = (Guid?)actor });
 
         var settings = OrganizationSettings.DefaultsFor(lease.OrganizationId);
-        TestEntities.Set(settings, new { LateFeeType = (LateFeeType?)LateFeeType.Fixed, LateFeeValue = (decimal?)50_000 });
+        TestEntities.Set(settings, new { LateFee = new LateFeePolicy(LateFeeType.Fixed, 50_000, null) });
         context.OrganizationSettings.Add(settings);
         await context.SaveChangesAsync();
 
@@ -93,9 +96,7 @@ public class PropertyRepositoryIntegrationTests(PostgresContainerFixture fixture
         {
             OrganizationId = organization.Id,
             Name = "Property",
-            LateFeeType = (LateFeeType?)LateFeeType.Percent,
-            LateFeeValue = (decimal?)5,
-            LateFeeGraceDays = (int?)3,
+            LateFee = new LateFeePolicy(LateFeeType.Percent, 5, graceDays: 3),
             CreatedBy = actor
         });
         var other = TestEntities.New<Property>(new { OrganizationId = organization.Id, Name = "Other", CreatedBy = actor });

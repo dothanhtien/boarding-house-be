@@ -9,7 +9,9 @@ using BoardingHouse.Application.Mappings;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services.Caching;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Common;
+using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Organizations;
 
 namespace BoardingHouse.Application.Services;
 
@@ -66,8 +68,8 @@ public class OrganizationService(
             new OrganizationDetails(
                 request.Name,
                 request.TaxCode,
-                request.Phone,
-                request.Email,
+                PhoneNumber.CreateOptional(request.Phone),
+                EmailAddress.CreateOptional(request.Email),
                 request.Province,
                 request.District,
                 request.Ward,
@@ -104,8 +106,8 @@ public class OrganizationService(
             organization.Update(new OrganizationDetails(
                 request.Name.OrKeep(current.Name)!,
                 request.TaxCode.OrKeep(current.TaxCode),
-                request.Phone.OrKeep(current.Phone),
-                request.Email.OrKeep(current.Email),
+                request.Phone.IsSet ? PhoneNumber.CreateOptional(request.Phone.Value) : current.Phone,
+                request.Email.IsSet ? EmailAddress.CreateOptional(request.Email.Value) : current.Email,
                 request.Province.OrKeep(current.Province),
                 request.District.OrKeep(current.District),
                 request.Ward.OrKeep(current.Ward),

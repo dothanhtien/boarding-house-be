@@ -7,7 +7,7 @@ using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Properties;
 using BoardingHouse.UnitTests.Common;
 
 namespace BoardingHouse.UnitTests.Services;

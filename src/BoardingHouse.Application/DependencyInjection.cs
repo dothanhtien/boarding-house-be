@@ -1,9 +1,12 @@
 using FluentValidation;
 using Mapster;
 using Microsoft.Extensions.DependencyInjection;
+using BoardingHouse.Application.Events;
 using BoardingHouse.Application.Jobs;
 using BoardingHouse.Application.Services;
 using BoardingHouse.Application.Services.Storage;
+using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Payments;
 
 namespace BoardingHouse.Application;
 
@@ -47,6 +50,12 @@ public static class DependencyInjection
         services.AddScoped<IInvoiceGenerationService, InvoiceGenerationService>();
         services.AddScoped<IPaymentService, PaymentService>();
         services.AddScoped<IOnlinePaymentService, OnlinePaymentService>();
+
+        services.AddScoped<IDomainEventDispatcher, DomainEventDispatcher>();
+        services.AddScoped<IDomainEventHandler<PaymentConfirmed>, InvoicePaymentHandler>();
+        services.AddScoped<IDomainEventHandler<PaymentVoided>, InvoicePaymentHandler>();
+        services.AddScoped<IDomainEventHandler<LeaseActivated>, RoomOccupancyHandler>();
+        services.AddScoped<IDomainEventHandler<LeaseEnded>, RoomOccupancyHandler>();
 
         services.AddScoped<IVietQrService, VietQrService>();
         services.AddScoped<ITenantPortalService, TenantPortalService>();

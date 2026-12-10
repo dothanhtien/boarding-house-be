@@ -9,8 +9,9 @@ using Microsoft.Extensions.DependencyInjection;
 using BoardingHouse.Api.Common;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Media;
+using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Leases;
 using BoardingHouse.Application.DTOs.Properties;
@@ -241,7 +242,7 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Create_WithInactivePlatformRole_Returns400()
     {
-        var role = new Role { Name = "Retired", Slug = "retired", Scope = RoleScope.Platform, IsActive = false, CreatedBy = SentinelActors.System };
+        var role = TestEntities.New<Role>(new { Name = "Retired", Slug = "retired", Scope = RoleScope.Platform, IsActive = false, CreatedBy = SentinelActors.System });
         using (var scope = factory.Services.CreateScope())
         {
             var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();

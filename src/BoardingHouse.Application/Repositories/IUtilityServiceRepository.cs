@@ -1,6 +1,5 @@
 using BoardingHouse.Application.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Utilities;
 
 namespace BoardingHouse.Application.Repositories;
 

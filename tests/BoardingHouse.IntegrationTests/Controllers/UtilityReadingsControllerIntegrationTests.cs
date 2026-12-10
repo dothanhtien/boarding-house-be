@@ -10,8 +10,11 @@ using BoardingHouse.Api.Common;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Infrastructure.Persistence.Seed;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Invoicing;
+using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Media;
+using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Domain.Utilities;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.DTOs.Auth;
@@ -691,7 +694,7 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
             var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var leftUser = await context.Users.SingleAsync(u => u.Id == leftTenantId);
             var leftTenant = new LeaseTenant(
-                lease.Id, leftUser, isRepresentative: false, joinedDate: null, SentinelActors.System);
+                lease.Id, leftUser.Id, isRepresentative: false, joinedDate: null, SentinelActors.System);
             leftTenant.SetLeftDate(Today);
             context.LeaseTenants.Add(leftTenant);
             await context.SaveChangesAsync();

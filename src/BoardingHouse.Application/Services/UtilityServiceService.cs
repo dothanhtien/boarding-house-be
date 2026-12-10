@@ -5,8 +5,7 @@ using BoardingHouse.Application.DTOs.UtilityServices;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Utilities;
 
 namespace BoardingHouse.Application.Services;
 

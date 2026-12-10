@@ -1,5 +1,5 @@
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Leasing;
 
 namespace BoardingHouse.Infrastructure.Persistence.Converters;
 

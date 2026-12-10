@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using BoardingHouse.Api.Common;
 using BoardingHouse.Infrastructure.Persistence;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Identity;
 using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.TenantProfiles;
 using BoardingHouse.Application.DTOs.Users;
@@ -396,5 +396,16 @@ public class TenantProfileControllerIntegrationTests(PostgresApiFactory factory)
         Assert.Equal("12 Nguyen Trai", updated.PermanentAddress);
         Assert.Null(updated.EmergencyContactName);
         Assert.Null(updated.EmergencyContactPhone);
+    }
+
+    [Fact]
+    public async Task Update_EmergencyContactPhone_StoredNormalized()
+    {
+        var (client, _) = await CreateAuthenticatedClientAsync("tenant@test.com", "0900000001");
+
+        var response = await PatchAsync(client, new UpdateTenantProfileRequest { EmergencyContactPhone = " +84911111111 " });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("0911111111", (await ReadProfileAsync(response)).EmergencyContactPhone);
     }
 }

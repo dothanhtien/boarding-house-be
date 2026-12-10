@@ -1,5 +1,8 @@
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Domain.Properties;
+using BoardingHouse.Domain.Utilities;
 
 namespace BoardingHouse.Domain.Invoicing;
 
@@ -13,10 +16,13 @@ public sealed record InvoiceCalculationInput
     public required BillingMonth BillingMonth { get; init; }
     public required DateOnly Today { get; init; }
 
-    // Every lease_utility_services row of the lease (active or not), Service loaded (soft-deleted services included)
+    // Every lease_utility_services row of the lease (active or not)
     public required IReadOnlyList<LeaseUtilityService> LeaseServices { get; init; }
 
-    // Readings billed to the lease, ReadingMonth <= BillingMonth, not on a live invoice, Service loaded
+    // The price-list entries of LeaseServices and UninvoicedReadings by id, soft-deleted ones included
+    public required IReadOnlyDictionary<Guid, UtilityService> Services { get; init; }
+
+    // Readings billed to the lease, ReadingMonth <= BillingMonth, not on a live invoice
     public required IReadOnlyList<UtilityReading> UninvoicedReadings { get; init; }
 
     // Every live reading of the lease's room for BillingMonth (any billed lease)

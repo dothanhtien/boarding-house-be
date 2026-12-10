@@ -10,8 +10,9 @@ using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
 using BoardingHouse.Domain.Invoicing;
+using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Payments;
 
 namespace BoardingHouse.Application.Services;
 
@@ -195,7 +196,7 @@ public class InvoiceService(
 
             foreach (var payment in await paymentRepository.ListPendingForUpdateByInvoiceIdAsync(id, ct))
             {
-                invoice.VoidPayment(payment, Payment.InvoiceCancelledReason, actorId, now);
+                payment.VoidIfPending(Payment.InvoiceCancelledReason, actorId, now);
             }
         }, cancellationToken);
 

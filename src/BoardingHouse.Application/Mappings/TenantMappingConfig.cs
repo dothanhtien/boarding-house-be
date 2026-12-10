@@ -1,6 +1,6 @@
 using Mapster;
 using BoardingHouse.Application.DTOs.Tenants;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Leasing;
 
 namespace BoardingHouse.Application.Mappings;
 

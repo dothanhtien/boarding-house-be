@@ -6,7 +6,7 @@ using BoardingHouse.Application.DTOs.PaymentGateways;
 using BoardingHouse.Application.DTOs.TenantPortal;
 using BoardingHouse.Application.DTOs.VietQr;
 using BoardingHouse.Application.Services;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Payments;
 
 namespace BoardingHouse.Api.Controllers;
 

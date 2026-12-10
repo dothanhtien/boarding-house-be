@@ -1,8 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using BoardingHouse.Infrastructure.Persistence.Seed;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Identity;
 using BoardingHouse.IntegrationTests.Fixtures;
 
 namespace BoardingHouse.IntegrationTests.Persistence;
@@ -130,7 +129,7 @@ public class RbacSeederTests(PostgresContainerFixture fixture) : IClassFixture<P
 
         var staff = await context.Roles.FirstAsync(r => r.Slug == "platform_staff");
         var userCreate = await context.Permissions.SingleAsync(p => p.Resource == "user" && p.Action == "create");
-        context.RolePermissions.Add(new RolePermission { CreatedAt = DateTimeOffset.UtcNow, RoleId = staff.Id, PermissionId = userCreate.Id, CreatedBy = SentinelActors.System });
+        context.RolePermissions.Add(new RolePermission(staff.Id, userCreate.Id, SentinelActors.System, DateTimeOffset.UtcNow));
         await context.SaveChangesAsync();
 
         await RbacSeeder.SeedAsync(context);
@@ -149,15 +148,35 @@ public class RbacSeederTests(PostgresContainerFixture fixture) : IClassFixture<P
         await RbacSeeder.SeedAsync(context);
         var staff = await context.Roles.FirstAsync(r => r.Slug == "platform_staff");
 
-        var stray = new Permission { Resource = "stray", Action = "test", CreatedBy = SentinelActors.System };
+        var stray = TestEntities.New<Permission>(new { Resource = "stray", Action = "test", CreatedBy = SentinelActors.System });
         context.Permissions.Add(stray);
         await context.SaveChangesAsync();
-        context.RolePermissions.Add(new RolePermission { CreatedAt = DateTimeOffset.UtcNow, RoleId = staff.Id, PermissionId = stray.Id, CreatedBy = SentinelActors.System });
+        context.RolePermissions.Add(new RolePermission(staff.Id, stray.Id, SentinelActors.System, DateTimeOffset.UtcNow));
         await context.SaveChangesAsync();
 
         await RbacSeeder.SeedAsync(context);
 
         Assert.False(await context.Permissions.AnyAsync(p => p.Id == stray.Id));
         Assert.False(await context.RolePermissions.AnyAsync(rp => rp.PermissionId == stray.Id));
+    }
+
+    [Fact]
+    public async Task SeedAsync_SeededGrantRemovedOutsideSeeder_GrantsItAgain()
+    {
+        await using (var seedContext = fixture.CreateContext())
+        {
+            await RbacSeeder.SeedAsync(seedContext);
+        }
+
+        await using var context = fixture.CreateContext();
+        var staff = await context.Roles.SingleAsync(r => r.Slug == "platform_staff");
+        var removed = await context.RolePermissions.Where(rp => rp.RoleId == staff.Id).Select(rp => rp.PermissionId).FirstAsync();
+        await context.RolePermissions.Where(rp => rp.RoleId == staff.Id && rp.PermissionId == removed).ExecuteDeleteAsync();
+        var grantCount = await context.RolePermissions.CountAsync(rp => rp.RoleId == staff.Id);
+
+        await RbacSeeder.SeedAsync(context);
+
+        Assert.True(await context.RolePermissions.AnyAsync(rp => rp.RoleId == staff.Id && rp.PermissionId == removed));
+        Assert.Equal(grantCount + 1, await context.RolePermissions.CountAsync(rp => rp.RoleId == staff.Id));
     }
 }

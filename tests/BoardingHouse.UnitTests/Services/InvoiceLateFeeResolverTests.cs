@@ -2,8 +2,9 @@ using Moq;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Invoicing;
+using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Domain.Properties;
 using BoardingHouse.UnitTests.Common;
 
 namespace BoardingHouse.UnitTests.Services;
@@ -29,7 +30,7 @@ public class InvoiceLateFeeResolverTests
     private static OrganizationSettings SettingsWith(LateFeePolicy lateFee) =>
         TestEntities.Set(
             OrganizationSettings.DefaultsFor(Guid.NewGuid()),
-            new { LateFeeType = lateFee.Type, LateFeeValue = lateFee.Value, LateFeeGraceDays = lateFee.GraceDays });
+            new { LateFee = lateFee });
 
     private void Setup(Property? property, OrganizationSettings? settings)
     {

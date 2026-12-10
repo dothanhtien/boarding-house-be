@@ -1,6 +1,6 @@
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Domain.Properties;
 
 namespace BoardingHouse.UnitTests.Entities;
 
@@ -73,7 +73,7 @@ public class LateFeePolicyTests
             now);
 
         Assert.Equal((10, LateFeeType.Fixed, 20_000m, 8m, actor, now),
-            (settings.DefaultBillingDay, settings.LateFeeType, settings.LateFeeValue, settings.VatRate, settings.UpdatedBy, settings.UpdatedAt));
+            (settings.DefaultBillingDay, settings.LateFee.Type, settings.LateFee.Value, settings.VatRate, settings.UpdatedBy, settings.UpdatedAt));
         Assert.True(settings.AutoGenerateInvoices);
     }
 

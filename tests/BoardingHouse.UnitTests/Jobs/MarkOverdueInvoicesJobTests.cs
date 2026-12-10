@@ -6,8 +6,8 @@ using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Domain.Properties;
 using BoardingHouse.Domain.Invoicing;
 using BoardingHouse.UnitTests.Common;
 
@@ -76,15 +76,14 @@ public class MarkOverdueInvoicesJobTests
             .ReturnsAsync(TestEntities.New<Property>(new
             {
                 Name = "Sunrise House",
-                LateFeeType = (LateFeeType?)type,
-                LateFeeValue = (decimal?)value,
+                LateFee = new LateFeePolicy(type, value, null),
                 CreatedBy = SentinelActors.System
             }));
 
     private void SetupOrganizationLateFee(Invoice invoice, LateFeeType type, decimal value)
     {
         var settings = OrganizationSettings.DefaultsFor(invoice.OrganizationId);
-        TestEntities.Set(settings, new { LateFeeType = (LateFeeType?)type, LateFeeValue = (decimal?)value });
+        TestEntities.Set(settings, new { LateFee = new LateFeePolicy(type, value, null) });
         _organizationSettingsRepository
             .Setup(r => r.GetByOrganizationIdAsync(invoice.OrganizationId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(settings);

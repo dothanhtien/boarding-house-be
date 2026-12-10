@@ -6,8 +6,8 @@ using Moq;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Infrastructure.Persistence.Interceptors;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Properties;
 using BoardingHouse.Api.Common.CurrentUser;
 
 namespace BoardingHouse.UnitTests.Persistence;
@@ -203,7 +203,7 @@ public class AuditableEntitySaveChangesInterceptorTests
 
         var explicitActorId = Guid.NewGuid();
         user.Rename("Updated Name");
-        user.UpdatedBy = explicitActorId;
+        TestEntities.Set(user, new { UpdatedBy = (Guid?)explicitActorId });
         context.Users.Update(user);
         await context.SaveChangesAsync();
 
@@ -298,7 +298,7 @@ public class AuditableEntitySaveChangesInterceptorTests
         await context.SaveChangesAsync();
 
         var explicitActorId = Guid.NewGuid();
-        user.DeletedBy = explicitActorId;
+        TestEntities.Set(user, new { DeletedBy = (Guid?)explicitActorId });
         context.Users.Remove(user);
         await context.SaveChangesAsync();
 

@@ -1,6 +1,5 @@
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Payments;
 
 namespace BoardingHouse.UnitTests.Entities;
 
@@ -196,22 +195,25 @@ public class OrganizationPaymentGatewayTests
     }
 
     [Fact]
-    public void EnsureActive_Active_DoesNotThrow()
+    public void GetCheckoutAccount_Active_ReturnsTheCurrentCredentials()
     {
         var account = NewAccount();
 
-        var ex = Record.Exception(account.EnsureActive);
+        var checkout = account.GetCheckoutAccount();
 
-        Assert.Null(ex);
+        Assert.Equal(
+            new GatewayCheckoutAccount(
+                account.MerchantCode, account.SecretEncrypted, account.AccessKey, account.CredentialsVersion),
+            checkout);
     }
 
     [Fact]
-    public void EnsureActive_Inactive_ThrowsConflict()
+    public void GetCheckoutAccount_Inactive_ThrowsConflict()
     {
         var account = NewAccount();
         account.Update("TESTCODE", secretEncrypted: null, isActive: false, ActorId, Now);
 
-        var ex = Assert.Throws<DomainException>(account.EnsureActive);
+        var ex = Assert.Throws<DomainException>(() => account.GetCheckoutAccount());
 
         Assert.Equal(DomainErrorKind.Conflict, ex.Kind);
         Assert.Equal(OrganizationPaymentGateway.NotAvailableMessage, ex.Message);

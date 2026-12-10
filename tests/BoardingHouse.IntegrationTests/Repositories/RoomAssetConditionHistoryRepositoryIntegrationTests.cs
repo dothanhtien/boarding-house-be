@@ -4,8 +4,9 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Infrastructure.Repositories;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Media;
+using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Domain.Properties;
 
 namespace BoardingHouse.IntegrationTests.Repositories;
 
@@ -173,11 +174,9 @@ public class RoomAssetConditionHistoryRepositoryIntegrationTests(PostgresContain
         });
         context.MediaAssets.Add(mediaAsset);
         context.RoomAssetConditionHistoryMedia.Add(
-            new RoomAssetConditionHistoryMedia(history.Id, mediaAsset, sortOrder: 0, SentinelActors.System)
-            {
-                DeletedAt = deleted ? T0 : null,
-                DeletedBy = deleted ? SentinelActors.System : null
-            });
+            TestEntities.Set(
+                new RoomAssetConditionHistoryMedia(history.Id, mediaAsset, sortOrder: 0, SentinelActors.System),
+                new { DeletedAt = deleted ? T0 : (DateTimeOffset?)null, DeletedBy = deleted ? SentinelActors.System : (Guid?)null }));
     }
 
     private sealed class CommandCounter : DbCommandInterceptor

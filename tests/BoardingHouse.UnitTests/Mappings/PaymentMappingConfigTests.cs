@@ -1,8 +1,11 @@
 using Mapster;
 using BoardingHouse.Application.DTOs.Payments;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Invoicing;
+using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Domain.Payments;
+using BoardingHouse.Domain.Properties;
 using BoardingHouse.UnitTests.Common;
 
 namespace BoardingHouse.UnitTests.Mappings;

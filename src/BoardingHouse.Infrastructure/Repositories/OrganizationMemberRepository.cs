@@ -1,8 +1,8 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
-using BoardingHouse.Domain.Entities;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Common.Listing;
+using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Infrastructure.Persistence.Listing;
 

@@ -1,5 +1,4 @@
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Invoicing;
 using Microsoft.EntityFrameworkCore;
 
 namespace BoardingHouse.Infrastructure.Persistence;

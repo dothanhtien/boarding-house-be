@@ -4,10 +4,7 @@ using BoardingHouse.Api.Common.CurrentUser;
 using BoardingHouse.Application.Jobs;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
-using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
-using BoardingHouse.Domain.Invoicing;
+using BoardingHouse.Domain.Payments;
 using BoardingHouse.UnitTests.Common;
 
 namespace BoardingHouse.UnitTests.Jobs;
@@ -15,7 +12,6 @@ namespace BoardingHouse.UnitTests.Jobs;
 public class VoidExpiredOnlinePaymentsJobTests
 {
     private readonly Mock<IPaymentRepository> _paymentRepository = new();
-    private readonly Mock<IInvoiceRepository> _invoiceRepository = new();
     private readonly Mock<IUnitOfWork> _unitOfWork = new();
     private readonly CurrentUserAccessor _currentUserAccessor = new();
     private readonly VoidExpiredOnlinePaymentsJob _job;
@@ -28,47 +24,23 @@ public class VoidExpiredOnlinePaymentsJobTests
 
         _job = new VoidExpiredOnlinePaymentsJob(
             _paymentRepository.Object,
-            _invoiceRepository.Object,
             _unitOfWork.Object,
             _currentUserAccessor,
             NullLogger<VoidExpiredOnlinePaymentsJob>.Instance);
     }
 
-    // A 3,000,000 invoice with a pending VNPay payment of the whole amount
     private Payment SetupPendingPayment()
     {
-        var dueDate = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(10);
-        IReadOnlyList<InvoiceLine> lines = [new("Rent", 1, 3_000_000, 3_000_000, InvoiceItemSourceType.Rent, Guid.NewGuid())];
-        var invoice = Invoice.Create(
-            new InvoiceCalculation
-            {
-                BillingMonth = BillingMonth.Of(dueDate),
-                DueDate = dueDate,
-                VatRate = 0,
-                DiscountAmount = 0,
-                Lines = lines,
-                Totals = InvoiceTotals.Compute(lines.Select(l => (l.SourceType, l.Amount)), 0, 0, 0),
-                Errors = [],
-                Warnings = []
-            },
-            Guid.NewGuid(), Guid.NewGuid(), "INV-TEST-0001",
-            discountReason: null, notes: null, DateTimeOffset.UtcNow, SentinelActors.System);
-
         var now = DateTimeOffset.UtcNow;
-        var payment = invoice.RecordPayment(
+        var payment = Payment.ForInvoice(
+            Guid.NewGuid(),
             new PaymentDetails(3_000_000, PaymentMethod.VnPay, now, Guid.NewGuid(), null, null, null),
             Guid.NewGuid(),
             now);
 
         _paymentRepository
-            .Setup(r => r.GetInvoiceIdAsync(payment.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(invoice.Id);
-        _paymentRepository
             .Setup(r => r.GetForUpdateAsync(payment.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(payment);
-        _invoiceRepository
-            .Setup(r => r.GetAggregateForUpdateAsync(invoice.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(invoice);
 
         return payment;
     }
@@ -127,8 +99,6 @@ public class VoidExpiredOnlinePaymentsJobTests
 
         await _job.RunAsync();
 
-        _invoiceRepository.Verify(
-            r => r.GetAggregateForUpdateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
         _unitOfWork.Verify(u => u.DiscardChanges(), Times.Once);
     }
 
@@ -137,7 +107,7 @@ public class VoidExpiredOnlinePaymentsJobTests
     {
         var broken = Guid.NewGuid();
         _paymentRepository
-            .Setup(r => r.GetInvoiceIdAsync(broken, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetForUpdateAsync(broken, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("boom"));
         var payment = SetupPendingPayment();
         SetupStalePaymentIds(broken, payment.Id);

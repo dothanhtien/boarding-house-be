@@ -1,4 +1,4 @@
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Leasing;
 using BoardingHouse.Application.Common.Listing;
 
 namespace BoardingHouse.Application.DTOs.Leases;

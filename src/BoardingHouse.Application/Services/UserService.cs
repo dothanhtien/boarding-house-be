@@ -12,8 +12,8 @@ using BoardingHouse.Application.Services.Caching;
 using BoardingHouse.Application.Services.Security;
 using BoardingHouse.Application.Services.Storage;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Media;
 
 namespace BoardingHouse.Application.Services;
 
@@ -44,15 +44,15 @@ public class UserService(
 
     public async Task<UserResponse> CreateAsync(CreateUserRequest request, CancellationToken cancellationToken = default)
     {
-        var email = EmailAddress.Normalize(request.Email);
-        var phone = PhoneNumber.Normalize(request.Phone);
-        var maskedEmail = EmailAddress.Mask(email ?? "");
-        var maskedPhone = PhoneNumber.Mask(phone ?? "");
+        var email = EmailAddress.CreateOptional(request.Email);
+        var phone = PhoneNumber.CreateOptional(request.Phone);
+        var maskedEmail = EmailAddress.Mask(email?.Value ?? "");
+        var maskedPhone = PhoneNumber.Mask(phone?.Value ?? "");
         var platformRole = request.PlatformRoleId is { } roleId
             ? await GetAssignablePlatformRoleAsync(roleId, cancellationToken)
             : null;
 
-        if (await userRepository.ExistsByEmailOrPhoneAsync(email, phone, cancellationToken))
+        if (await userRepository.ExistsByEmailOrPhoneAsync(email?.Value, phone?.Value, cancellationToken))
         {
             logger.LogWarning("Create user failed: email or phone already in use ({Email}, {Phone})", maskedEmail, maskedPhone);
             throw new AppConflictException("Email or phone already in use");
@@ -119,11 +119,11 @@ public class UserService(
 
         if (request.Email.IsSet)
         {
-            var email = EmailAddress.Normalize(request.Email.Value)!;
-            var maskedEmail = EmailAddress.Mask(email);
+            var email = EmailAddress.Create(request.Email.Value!);
+            var maskedEmail = email.Masked;
 
-            if (email != user.Email &&
-                await userRepository.ExistsByEmailExcludingUserAsync(email, user.Id, cancellationToken))
+            if (email.Value != user.Email &&
+                await userRepository.ExistsByEmailExcludingUserAsync(email.Value, user.Id, cancellationToken))
             {
                 logger.LogWarning("Update user failed: email already in use ({Email})", maskedEmail);
                 throw new AppConflictException("Email already in use");
@@ -134,11 +134,11 @@ public class UserService(
 
         if (request.Phone.IsSet)
         {
-            var phone = PhoneNumber.Normalize(request.Phone.Value);
+            var phone = PhoneNumber.CreateOptional(request.Phone.Value);
 
-            if (phone != user.Phone &&
-                phone is not null &&
-                await userRepository.ExistsByPhoneExcludingUserAsync(phone, user.Id, cancellationToken))
+            if (phone is not null &&
+                phone.Value != user.Phone &&
+                await userRepository.ExistsByPhoneExcludingUserAsync(phone.Value, user.Id, cancellationToken))
             {
                 logger.LogWarning("Update user failed: phone already in use ({UserId})", id);
                 throw new AppConflictException("Phone already in use");

@@ -1,7 +1,6 @@
 using System.Linq.Expressions;
 using BoardingHouse.Application.Common.Listing;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Payments;
 
 namespace BoardingHouse.Application.Repositories;
 

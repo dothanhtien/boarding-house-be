@@ -1,27 +1,27 @@
 using BoardingHouse.UnitTests.Common;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Utilities;
 
 namespace BoardingHouse.UnitTests.Entities;
 
 public class LeaseUtilityServiceTests
 {
-    private static LeaseUtilityService NewLeaseUtilityService(decimal defaultUnitPrice, decimal? unitPriceOverride) =>
-        new LeaseUtilityService(
-            Guid.NewGuid(),
-            TestEntities.New<UtilityService>(new
-            {
-                Name = "Internet",
-                Type = UtilityType.Internet,
-                BillingMethod = UtilityBillingMethod.Fixed,
-                Unit = "month",
-                DefaultUnitPrice = defaultUnitPrice,
-                CreatedBy = SentinelActors.System
-            }),
-            unitPriceOverride,
-            quantity: 1,
-            SentinelActors.System);
+    private readonly UtilityService _service = TestEntities.New<UtilityService>(new
+    {
+        Name = "Internet",
+        Type = UtilityType.Internet,
+        BillingMethod = UtilityBillingMethod.Fixed,
+        Unit = "month",
+        DefaultUnitPrice = 100_000m,
+        CreatedBy = SentinelActors.System
+    });
+
+    private LeaseUtilityService NewLeaseUtilityService(decimal defaultUnitPrice, decimal? unitPriceOverride)
+    {
+        TestEntities.Set(_service, new { DefaultUnitPrice = defaultUnitPrice });
+        return new LeaseUtilityService(Guid.NewGuid(), _service, unitPriceOverride, quantity: 1, SentinelActors.System);
+    }
 
     // decimal is not allowed in attributes, so InlineData passes double and the test casts
     [Theory]
@@ -33,7 +33,7 @@ public class LeaseUtilityServiceTests
     {
         var leaseUtilityService = NewLeaseUtilityService((decimal)defaultPrice, (decimal?)overridePrice);
 
-        Assert.Equal((decimal)expected, leaseUtilityService.EffectiveUnitPrice);
+        Assert.Equal((decimal)expected, leaseUtilityService.EffectiveUnitPrice(_service));
     }
 
     [Fact]
@@ -41,7 +41,7 @@ public class LeaseUtilityServiceTests
     {
         var leaseUtilityService = NewLeaseUtilityService(100_000, unitPriceOverride: null);
 
-        leaseUtilityService.SetQuantity(3);
+        leaseUtilityService.SetQuantity(3, _service);
 
         Assert.Equal(3, leaseUtilityService.Quantity);
     }
@@ -52,21 +52,49 @@ public class LeaseUtilityServiceTests
     public void SetQuantity_NonFixedService_OnlyAllowsOne(UtilityBillingMethod billingMethod)
     {
         var leaseUtilityService = NewLeaseUtilityService(100_000, unitPriceOverride: null);
-        TestEntities.Set(leaseUtilityService.Service!, new { BillingMethod = billingMethod });
+        TestEntities.Set(_service, new { BillingMethod = billingMethod });
 
-        leaseUtilityService.SetQuantity(1);
+        leaseUtilityService.SetQuantity(1, _service);
 
-        Assert.Throws<DomainException>(() => leaseUtilityService.SetQuantity(2));
+        Assert.Throws<DomainException>(() => leaseUtilityService.SetQuantity(2, _service));
         Assert.Equal(1, leaseUtilityService.Quantity);
     }
 
     [Fact]
-    public void EffectiveUnitPrice_ServiceNotLoaded_Throws()
+    public void EffectiveUnitPrice_AnotherService_Throws()
     {
         var leaseUtilityService = NewLeaseUtilityService(100_000, unitPriceOverride: null);
-        TestEntities.Set(leaseUtilityService, new { Service = (UtilityService?)null });
+        var other = TestEntities.New<UtilityService>(new { Name = "Water", CreatedBy = SentinelActors.System });
 
-        Assert.Throws<InvalidOperationException>(() => leaseUtilityService.EffectiveUnitPrice);
+        Assert.Throws<InvalidOperationException>(() => leaseUtilityService.EffectiveUnitPrice(other));
+    }
+
+    [Fact]
+    public void IsBillable_AnotherService_Throws()
+    {
+        var leaseUtilityService = NewLeaseUtilityService(100_000, unitPriceOverride: null);
+        var other = TestEntities.New<UtilityService>(new { Name = "Water", CreatedBy = SentinelActors.System });
+
+        Assert.Throws<InvalidOperationException>(() => leaseUtilityService.IsBillable(other));
+    }
+
+    [Fact]
+    public void ChargeFor_AnotherService_Throws()
+    {
+        var leaseUtilityService = NewLeaseUtilityService(100_000, unitPriceOverride: 50_000);
+        var other = TestEntities.New<UtilityService>(new { Name = "Water", CreatedBy = SentinelActors.System });
+
+        Assert.Throws<InvalidOperationException>(() => leaseUtilityService.ChargeFor(other, tenantCount: 2));
+    }
+
+    [Fact]
+    public void SetQuantity_AnotherService_ThrowsAndKeepsTheQuantity()
+    {
+        var leaseUtilityService = NewLeaseUtilityService(100_000, unitPriceOverride: null);
+        var other = TestEntities.New<UtilityService>(new { Name = "Water", CreatedBy = SentinelActors.System });
+
+        Assert.Throws<InvalidOperationException>(() => leaseUtilityService.SetQuantity(2, other));
+        Assert.Equal(1, leaseUtilityService.Quantity);
     }
 
     [Theory]
@@ -75,20 +103,20 @@ public class LeaseUtilityServiceTests
     public void ChargeFor_UsesTenantCountOnlyForPerTenant(UtilityBillingMethod billingMethod, int quantity, int expectedQuantity)
     {
         var leaseUtilityService = NewLeaseUtilityService(100_000, unitPriceOverride: 50_000);
-        TestEntities.Set(leaseUtilityService.Service!, new { BillingMethod = billingMethod });
+        TestEntities.Set(_service, new { BillingMethod = billingMethod });
         TestEntities.Set(leaseUtilityService, new { Quantity = quantity });
 
-        Assert.Equal(expectedQuantity, leaseUtilityService.BillableQuantity(tenantCount: 3));
-        Assert.Equal(50_000m * expectedQuantity, leaseUtilityService.ChargeFor(tenantCount: 3));
+        Assert.Equal(expectedQuantity, leaseUtilityService.BillableQuantity(_service, tenantCount: 3));
+        Assert.Equal(50_000m * expectedQuantity, leaseUtilityService.ChargeFor(_service, tenantCount: 3));
     }
 
     [Fact]
     public void ChargeFor_MeteredService_Throws()
     {
         var leaseUtilityService = NewLeaseUtilityService(3_500, unitPriceOverride: null);
-        TestEntities.Set(leaseUtilityService.Service!, new { BillingMethod = UtilityBillingMethod.Metered });
+        TestEntities.Set(_service, new { BillingMethod = UtilityBillingMethod.Metered });
 
-        Assert.Throws<InvalidOperationException>(() => leaseUtilityService.ChargeFor(tenantCount: 2));
+        Assert.Throws<InvalidOperationException>(() => leaseUtilityService.ChargeFor(_service, tenantCount: 2));
     }
 
     [Theory]
@@ -101,18 +129,18 @@ public class LeaseUtilityServiceTests
     {
         var leaseUtilityService = NewLeaseUtilityService(100_000, unitPriceOverride: null);
         leaseUtilityService.SetIsActive(leaseServiceActive);
-        TestEntities.Set(leaseUtilityService.Service!, new
+        TestEntities.Set(_service, new
         {
             IsActive = serviceActive,
             DeletedAt = serviceDeleted ? DateTimeOffset.UtcNow : (DateTimeOffset?)null
         });
 
-        Assert.Equal(expected, leaseUtilityService.IsBillable);
+        Assert.Equal(expected, leaseUtilityService.IsBillable(_service));
     }
 
     [Fact]
     public void SetQuantity_Zero_Throws()
     {
-        Assert.Throws<DomainException>(() => NewLeaseUtilityService(100_000, unitPriceOverride: null).SetQuantity(0));
+        Assert.Throws<DomainException>(() => NewLeaseUtilityService(100_000, unitPriceOverride: null).SetQuantity(0, _service));
     }
 }

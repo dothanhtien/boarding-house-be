@@ -5,8 +5,10 @@ using BoardingHouse.Application.DTOs.TenantPortal;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Services.Storage;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Invoicing;
+using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Media;
+using BoardingHouse.Domain.Utilities;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Infrastructure.Persistence.Listing;
 
@@ -92,7 +94,7 @@ public class TenantPortalQueries(AppDbContext context, IStorageProvider storageP
         {
             Tenants = tenants,
             UtilityServices = services
-                .Where(s => s.IsBillable)
+                .Where(s => s.IsBillable(s.Service!))
                 .Select(s => new MyLeaseUtilityServiceResponse
                 {
                     ServiceId = s.ServiceId,
@@ -100,7 +102,7 @@ public class TenantPortalQueries(AppDbContext context, IStorageProvider storageP
                     Type = s.Service.Type,
                     BillingMethod = s.Service.BillingMethod,
                     Unit = s.Service.Unit,
-                    UnitPrice = s.EffectiveUnitPrice,
+                    UnitPrice = s.EffectiveUnitPrice(s.Service),
                     Quantity = s.Quantity
                 })
                 .ToList()

@@ -1,8 +1,7 @@
 using BoardingHouse.Application.Common.CurrentUser;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Payments;
 
 namespace BoardingHouse.Application.Jobs;
 
@@ -10,7 +9,6 @@ namespace BoardingHouse.Application.Jobs;
 // flagged for review by OnlinePaymentService
 public class VoidExpiredOnlinePaymentsJob(
     IPaymentRepository paymentRepository,
-    IInvoiceRepository invoiceRepository,
     IUnitOfWork unitOfWork,
     ICurrentUserAccessor currentUserAccessor,
     ILogger<VoidExpiredOnlinePaymentsJob> logger)
@@ -55,18 +53,13 @@ public class VoidExpiredOnlinePaymentsJob(
     private Task<bool> TryVoidAsync(Guid paymentId, CancellationToken cancellationToken) =>
         unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
-            var invoiceId = await paymentRepository.GetInvoiceIdAsync(paymentId, ct);
-            var invoice = invoiceId is { } id ? await invoiceRepository.GetAggregateForUpdateAsync(id, ct) : null;
-            var payment = invoice is null ? null : await paymentRepository.GetForUpdateAsync(paymentId, ct);
-
-            if (invoice is null || payment is null || payment.Status != PaymentStatus.Pending)
+            var payment = await paymentRepository.GetForUpdateAsync(paymentId, ct);
+            if (payment is null || !payment.VoidIfPending(Payment.GatewayExpiredReason, voidedBy: null, DateTimeOffset.UtcNow))
             {
                 return false;
             }
 
-            invoice.VoidPayment(payment, Payment.GatewayExpiredReason, voidedBy: null, DateTimeOffset.UtcNow);
             logger.LogInformation("Expired online payment voided ({PaymentId})", paymentId);
-
             return true;
         }, cancellationToken);
 }

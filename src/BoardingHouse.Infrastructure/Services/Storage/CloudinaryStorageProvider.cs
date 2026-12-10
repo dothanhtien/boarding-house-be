@@ -1,9 +1,9 @@
 using CloudinaryDotNet;
 using CloudinaryDotNet.Actions;
 using Microsoft.Extensions.Options;
-using BoardingHouse.Domain.Entities.Enums;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Services.Storage;
+using BoardingHouse.Domain.Media;
 
 namespace BoardingHouse.Infrastructure.Services.Storage;
 

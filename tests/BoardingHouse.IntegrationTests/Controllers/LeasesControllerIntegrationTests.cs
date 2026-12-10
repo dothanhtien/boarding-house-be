@@ -11,8 +11,9 @@ using BoardingHouse.Api.Common;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Infrastructure.Persistence.Seed;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Domain.Properties;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Leases;
@@ -492,7 +493,10 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
         Assert.Equal([keptId, addedId], updated.Tenants.Select(t => t.UserId));
         Assert.Equal(StartDate.AddDays(2), updated.Tenants[0].JoinedDate);
         Assert.True(updated.Tenants[0].IsRepresentative);
+        // The aggregate no longer loads users: the response still names the tenants it kept
+        Assert.Equal("Kept", updated.Tenants[0].FullName);
         Assert.Equal("Added", updated.Tenants[1].FullName);
+        Assert.Equal("101", updated.RoomNumber);
 
         await WithContextAsync(async context =>
         {
@@ -963,6 +967,8 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
         Assert.Equal(LeaseStatus.Active, lease.Status);
         Assert.NotNull(lease.SignedAt);
         Assert.All(lease.Tenants, t => Assert.Equal(lease.StartDate, t.JoinedDate));
+        Assert.All(lease.Tenants, t => Assert.False(string.IsNullOrEmpty(t.FullName)));
+        Assert.Equal("101", lease.RoomNumber);
         Assert.Equal(RoomStatus.Occupied, await GetRoomStatusAsync(_roomId));
 
         var histories = await GetStatusHistoriesAsync(draft.Id);
@@ -1079,6 +1085,8 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
         Assert.NotNull(lease.TerminatedAt);
         Assert.Equal("Contract broken", lease.TerminationReason);
         Assert.All(lease.Tenants, t => Assert.Equal(Today, t.LeftDate));
+        Assert.All(lease.Tenants, t => Assert.False(string.IsNullOrEmpty(t.FullName)));
+        Assert.Equal("101", lease.RoomNumber);
         Assert.Equal(RoomStatus.Available, await GetRoomStatusAsync(_roomId));
 
         var last = (await GetStatusHistoriesAsync(active.Id)).Last();
