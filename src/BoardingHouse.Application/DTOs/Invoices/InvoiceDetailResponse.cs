@@ -1,6 +1,13 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace BoardingHouse.Application.DTOs.Invoices;
 
 public record InvoiceDetailResponse : InvoiceResponse
 {
-    public required List<InvoiceItemResponse> Items { get; init; }
+    public InvoiceDetailResponse() { }
+
+    [SetsRequiredMembers]
+    public InvoiceDetailResponse(InvoiceResponse invoice) : base(invoice) { }
+
+    public List<InvoiceItemResponse> Items { get; init; } = [];
 }

@@ -909,8 +909,8 @@ public class OnlinePaymentServiceTests
             .Setup(r => r.GetInvoiceIdAsync(payment.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(_invoice.Id);
         _paymentRepository
-            .Setup(r => r.GetByIdWithDetailsAsync(payment.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(payment);
+            .Setup(r => r.GetStatusAsync(payment.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => payment.Status);
         _tenantPortalQueries
             .Setup(q => q.IsInvoiceVisibleAsync(_currentUserAccessor.User!.Id, _invoice.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(visible);
