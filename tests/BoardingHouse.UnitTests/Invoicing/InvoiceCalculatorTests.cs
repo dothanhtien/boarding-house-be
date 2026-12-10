@@ -83,6 +83,10 @@ public class InvoiceCalculatorTests
             BillingMonth = billingMonth,
             Today = today ?? June.FirstDay,
             LeaseServices = lease.UtilityServices.ToList(),
+            Services = lease.UtilityServices.Select(s => s.Service!)
+                .Concat(_readings.Select(r => r.Service!))
+                .DistinctBy(s => s.Id)
+                .ToDictionary(s => s.Id),
             UninvoicedReadings = _readings,
             MonthReadings = _monthReadings.Where(r => r.ReadingMonth == billingMonth).ToList(),
             HasDepositItem = hasDepositItem,

@@ -92,7 +92,7 @@ public class TenantPortalQueries(AppDbContext context, IStorageProvider storageP
         {
             Tenants = tenants,
             UtilityServices = services
-                .Where(s => s.IsBillable)
+                .Where(s => s.IsBillable(s.Service!))
                 .Select(s => new MyLeaseUtilityServiceResponse
                 {
                     ServiceId = s.ServiceId,
@@ -100,7 +100,7 @@ public class TenantPortalQueries(AppDbContext context, IStorageProvider storageP
                     Type = s.Service.Type,
                     BillingMethod = s.Service.BillingMethod,
                     Unit = s.Service.Unit,
-                    UnitPrice = s.EffectiveUnitPrice,
+                    UnitPrice = s.EffectiveUnitPrice(s.Service),
                     Quantity = s.Quantity
                 })
                 .ToList()

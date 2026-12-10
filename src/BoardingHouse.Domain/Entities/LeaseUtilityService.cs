@@ -20,9 +20,9 @@ public class LeaseUtilityService : IAuditable
     public DateTimeOffset? UpdatedAt { get; private set; }
     public Guid? UpdatedBy { get; private set; }
 
-    public decimal EffectiveUnitPrice => UnitPriceOverride ?? RequiredService.DefaultUnitPrice;
+    public decimal EffectiveUnitPrice(UtilityService service) => UnitPriceOverride ?? Of(service).DefaultUnitPrice;
 
-    public bool IsBillable => IsActive && RequiredService is { IsActive: true, IsDeleted: false };
+    public bool IsBillable(UtilityService service) => IsActive && Of(service) is { IsActive: true, IsDeleted: false };
 
     private LeaseUtilityService() { }
 
@@ -34,18 +34,18 @@ public class LeaseUtilityService : IAuditable
         Service = service;
         CreatedBy = createdBy;
         SetUnitPriceOverride(unitPriceOverride);
-        SetQuantity(quantity);
+        SetQuantity(quantity, service);
     }
 
-    public int BillableQuantity(int tenantCount) => RequiredService.BillingMethod switch
+    public int BillableQuantity(UtilityService service, int tenantCount) => Of(service).BillingMethod switch
     {
         UtilityBillingMethod.PerTenant => tenantCount,
         UtilityBillingMethod.Fixed => Quantity,
         _ => throw new InvalidOperationException(
-            $"Utility service '{RequiredService.Name}' is metered: its charge comes from the meter reading")
+            $"Utility service '{service.Name}' is metered: its charge comes from the meter reading")
     };
 
-    public decimal ChargeFor(int tenantCount) => EffectiveUnitPrice * BillableQuantity(tenantCount);
+    public decimal ChargeFor(UtilityService service, int tenantCount) => EffectiveUnitPrice(service) * BillableQuantity(service, tenantCount);
 
     public void SetUnitPriceOverride(decimal? unitPriceOverride)
     {
@@ -57,17 +57,17 @@ public class LeaseUtilityService : IAuditable
         UnitPriceOverride = unitPriceOverride;
     }
 
-    public void SetQuantity(int quantity)
+    public void SetQuantity(int quantity, UtilityService service)
     {
         if (quantity <= 0)
         {
             throw new DomainException("Quantity must be greater than 0");
         }
 
-        if (quantity != 1 && !RequiredService.SupportsQuantity)
+        if (quantity != 1 && !Of(service).SupportsQuantity)
         {
             throw new DomainException(
-                $"Utility service '{RequiredService.Name}' is billed {RequiredService.BillingMethod} and cannot have a quantity");
+                $"Utility service '{service.Name}' is billed {service.BillingMethod} and cannot have a quantity");
         }
 
         Quantity = quantity;
@@ -75,6 +75,8 @@ public class LeaseUtilityService : IAuditable
 
     public void SetIsActive(bool isActive) => IsActive = isActive;
 
-    private UtilityService RequiredService =>
-        Service ?? throw new InvalidOperationException("LeaseUtilityService.Service must be loaded");
+    private UtilityService Of(UtilityService service) =>
+        service.Id == ServiceId
+            ? service
+            : throw new InvalidOperationException($"Utility service '{service.Id}' is not the one of this row ({ServiceId})");
 }

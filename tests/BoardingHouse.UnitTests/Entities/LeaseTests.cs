@@ -673,7 +673,7 @@ public class LeaseTests
         Assert.Equal(lease.Id, attached.LeaseId);
         Assert.Equal(airConditioner.Id, attached.ServiceId);
         Assert.Equal(120_000, attached.UnitPriceOverride);
-        Assert.Equal(120_000, attached.EffectiveUnitPrice);
+        Assert.Equal(120_000, attached.EffectiveUnitPrice(airConditioner));
         Assert.Equal(2, attached.Quantity);
         Assert.True(attached.IsActive);
         Assert.Equal(SentinelActors.System, attached.CreatedBy);
@@ -740,7 +740,7 @@ public class LeaseTests
             service, new LeaseUtilityServiceChange { UnitPriceOverride = 80_000, Quantity = 3 }, TestLeases.RoomOf(lease), ActorId);
 
         Assert.Same(attached, Assert.Single(lease.UtilityServices));
-        Assert.Equal((80_000m, 3, true), (attached.EffectiveUnitPrice, attached.Quantity, attached.IsActive));
+        Assert.Equal((80_000m, 3, true), (attached.EffectiveUnitPrice(service), attached.Quantity, attached.IsActive));
     }
 
     [Fact]
@@ -753,7 +753,7 @@ public class LeaseTests
         lease.UpsertUtilityService(service, new LeaseUtilityServiceChange { IsActive = false }, TestLeases.RoomOf(lease), ActorId);
 
         Assert.Single(lease.UtilityServices);
-        Assert.Equal((90_000m, 2, false), (attached.EffectiveUnitPrice, attached.Quantity, attached.IsActive));
+        Assert.Equal((90_000m, 2, false), (attached.EffectiveUnitPrice(service), attached.Quantity, attached.IsActive));
     }
 
     [Fact]
@@ -765,7 +765,7 @@ public class LeaseTests
 
         lease.UpsertUtilityService(service, new LeaseUtilityServiceChange { UnitPriceOverride = null }, TestLeases.RoomOf(lease), ActorId);
 
-        Assert.Equal(((decimal?)null, 100_000m), (attached.UnitPriceOverride, attached.EffectiveUnitPrice));
+        Assert.Equal(((decimal?)null, 100_000m), (attached.UnitPriceOverride, attached.EffectiveUnitPrice(service)));
     }
 
     [Fact]
@@ -779,7 +779,7 @@ public class LeaseTests
             lease.UpsertUtilityService(service, new LeaseUtilityServiceChange { UnitPriceOverride = -1 }, TestLeases.RoomOf(lease), ActorId));
 
         Assert.Equal(("UnitPriceOverride must not be negative", DomainErrorKind.Validation), (ex.Message, ex.Kind));
-        Assert.Equal(90_000m, attached.EffectiveUnitPrice);
+        Assert.Equal(90_000m, attached.EffectiveUnitPrice(service));
     }
 
     [Fact]

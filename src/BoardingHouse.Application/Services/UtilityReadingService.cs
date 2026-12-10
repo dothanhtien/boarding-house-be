@@ -344,7 +344,7 @@ public class UtilityReadingService(
                 var leaseService = billedLeaseId is null
                     ? null
                     : leaseServices.GetValueOrDefault((billedLeaseId.Value, service.Id));
-                if (reading is null && leaseService is not null && !leaseService.IsBillable)
+                if (reading is null && leaseService is not null && !leaseService.IsBillable(leaseService.Service!))
                 {
                     leaseService = null;
                 }
@@ -362,7 +362,7 @@ public class UtilityReadingService(
                             ImageUrl = reading.Media is null ? null : storageProvider.GetUrl(reading.Media.StorageKey, reading.Media.MimeType)
                         },
                     BilledLeaseId = billedLeaseId,
-                    EffectiveUnitPrice = leaseService?.EffectiveUnitPrice
+                    EffectiveUnitPrice = leaseService?.EffectiveUnitPrice(leaseService.Service!)
                 };
             })
             .ToList();
@@ -379,7 +379,7 @@ public class UtilityReadingService(
                 ? []
                 : leaseServices.Values
                     .Where(s => s.LeaseId == lease.Id
-                        && s.IsBillable
+                        && s.IsBillable(s.Service!)
                         && s.Service!.BillingMethod != UtilityBillingMethod.Metered
                         && !meterIds.Contains(s.ServiceId))
                     .OrderBy(s => s.Service!.Name)
@@ -389,9 +389,9 @@ public class UtilityReadingService(
                         ServiceName = s.Service!.Name,
                         BillingMethod = s.Service.BillingMethod,
                         Unit = s.Service.Unit,
-                        UnitPrice = s.EffectiveUnitPrice,
-                        Quantity = s.BillableQuantity(tenantCount),
-                        Amount = s.ChargeFor(tenantCount)
+                        UnitPrice = s.EffectiveUnitPrice(s.Service),
+                        Quantity = s.BillableQuantity(s.Service, tenantCount),
+                        Amount = s.ChargeFor(s.Service, tenantCount)
                     })
                     .ToList()
         };

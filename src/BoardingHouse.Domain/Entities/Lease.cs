@@ -488,7 +488,7 @@ public class Lease : BaseEntity, IAggregateRoot
 
         if (change.Quantity is { } quantity)
         {
-            leaseService.SetQuantity(quantity);
+            leaseService.SetQuantity(quantity, service);
         }
 
         if (change.IsActive is { } isActive)
