@@ -7,6 +7,7 @@ public class Lease : BaseEntity, IAggregateRoot
 {
     public const int MaxTenants = 20;
     public const string ExpiredReason = "End date reached";
+    public const string AlreadyRenewedMessage = "The previous lease has already been renewed by another lease";
 
     public Guid OrganizationId { get; private set; }
     public Organization? Organization { get; private set; }
@@ -354,7 +355,7 @@ public class Lease : BaseEntity, IAggregateRoot
     public LeaseTerms CurrentTerms =>
         new(PreviousLeaseId, LeaseCode, StartDate, EndDate, BillingDay, MonthlyRent, DepositAmount);
 
-    public void EnsureCanBeRenewedFor(Guid roomId)
+    public void EnsureCanBeRenewedFor(Guid roomId, bool renewedByAnotherLease)
     {
         if (RoomId != roomId)
         {
@@ -365,13 +366,23 @@ public class Lease : BaseEntity, IAggregateRoot
         {
             throw new DomainException("Previous lease must not be a draft");
         }
+
+        if (renewedByAnotherLease)
+        {
+            throw DomainException.Conflict(AlreadyRenewedMessage);
+        }
     }
 
-    public void EnsureCanBeDeleted()
+    public void EnsureCanBeDeleted(bool renewedByAnotherLease)
     {
         if (!IsEditable)
         {
             throw DomainException.Conflict("Only draft leases can be deleted");
+        }
+
+        if (renewedByAnotherLease)
+        {
+            throw DomainException.Conflict("Cannot delete a lease that is the previous lease of another lease");
         }
     }
 

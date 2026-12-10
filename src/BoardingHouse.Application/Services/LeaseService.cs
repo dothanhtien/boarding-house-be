@@ -154,7 +154,7 @@ public class LeaseService(
         catch (UniqueConstraintViolationException ex) when (ex.ConstraintName == UniqueIndexNames.LeasePreviousLeaseId)
         {
             logger.LogWarning("Create lease failed: previous lease already renewed ({PreviousLeaseId})", request.PreviousLeaseId);
-            throw new AppConflictException("The previous lease has already been renewed by another lease");
+            throw new AppConflictException(Lease.AlreadyRenewedMessage);
         }
     }
 
@@ -231,7 +231,7 @@ public class LeaseService(
         catch (UniqueConstraintViolationException ex) when (ex.ConstraintName == UniqueIndexNames.LeasePreviousLeaseId)
         {
             logger.LogWarning("Update lease failed: previous lease already renewed ({LeaseId})", id);
-            throw new AppConflictException("The previous lease has already been renewed by another lease");
+            throw new AppConflictException(Lease.AlreadyRenewedMessage);
         }
     }
 
@@ -249,13 +249,7 @@ public class LeaseService(
                 NotFoundMessages.Lease(id),
                 ct);
 
-            lease.EnsureCanBeDeleted();
-
-            if (await leaseRepository.ExistsByPreviousLeaseIdAsync(id, cancellationToken: ct))
-            {
-                throw new AppConflictException("Cannot delete a lease that is the previous lease of another lease");
-            }
-
+            lease.EnsureCanBeDeleted(await leaseRepository.ExistsByPreviousLeaseIdAsync(id, cancellationToken: ct));
             leaseRepository.SoftDelete(lease);
         }, cancellationToken);
 
@@ -422,12 +416,8 @@ public class LeaseService(
             throw new AppNotFoundException(NotFoundMessages.Lease(previousLeaseId));
         }
 
-        previous.EnsureCanBeRenewedFor(roomId);
-
-        if (await leaseRepository.ExistsByPreviousLeaseIdAsync(previousLeaseId, leaseId, cancellationToken))
-        {
-            throw new AppConflictException("The previous lease has already been renewed by another lease");
-        }
+        previous.EnsureCanBeRenewedFor(
+            roomId, await leaseRepository.ExistsByPreviousLeaseIdAsync(previousLeaseId, leaseId, cancellationToken));
     }
 
     private async Task<LeaseResponse> GetDetailAsync(Guid id, CancellationToken cancellationToken)

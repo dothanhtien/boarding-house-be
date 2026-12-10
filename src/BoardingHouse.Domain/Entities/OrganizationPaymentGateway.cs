@@ -118,11 +118,8 @@ public class OrganizationPaymentGateway : AuditableEntity, IAggregateRoot
         IsActive = isActive;
     }
 
-    public void EnsureActive()
-    {
-        if (!IsActive)
-        {
-            throw DomainException.Conflict(NotAvailableMessage);
-        }
-    }
+    public GatewayCheckoutAccount GetCheckoutAccount() =>
+        IsActive
+            ? new GatewayCheckoutAccount(MerchantCode, SecretEncrypted, AccessKey, CredentialsVersion)
+            : throw DomainException.Conflict(NotAvailableMessage);
 }

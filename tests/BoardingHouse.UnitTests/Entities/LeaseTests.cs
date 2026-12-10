@@ -608,7 +608,7 @@ public class LeaseTests
     {
         var previous = NewLease(LeaseStatus.Expired);
 
-        Assert.Throws<DomainException>(() => previous.EnsureCanBeRenewedFor(Guid.NewGuid()));
+        Assert.Throws<DomainException>(() => previous.EnsureCanBeRenewedFor(Guid.NewGuid(), renewedByAnotherLease: false));
     }
 
     [Fact]
@@ -616,15 +616,50 @@ public class LeaseTests
     {
         var previous = NewLease(LeaseStatus.Draft);
 
-        Assert.Throws<DomainException>(() => previous.EnsureCanBeRenewedFor(previous.RoomId));
+        Assert.Throws<DomainException>(() => previous.EnsureCanBeRenewedFor(previous.RoomId, renewedByAnotherLease: false));
+    }
+
+    [Fact]
+    public void EnsureCanBeRenewedFor_AlreadyRenewed_ThrowsConflict()
+    {
+        var previous = NewLease(LeaseStatus.Expired);
+
+        var ex = Assert.Throws<DomainException>(
+            () => previous.EnsureCanBeRenewedFor(previous.RoomId, renewedByAnotherLease: true));
+
+        Assert.Equal((DomainErrorKind.Conflict, Lease.AlreadyRenewedMessage), (ex.Kind, ex.Message));
+    }
+
+    [Fact]
+    public void EnsureCanBeRenewedFor_SameRoomNotRenewed_DoesNotThrow()
+    {
+        var previous = NewLease(LeaseStatus.Expired);
+
+        Assert.Null(Record.Exception(() => previous.EnsureCanBeRenewedFor(previous.RoomId, renewedByAnotherLease: false)));
     }
 
     [Fact]
     public void EnsureCanBeDeleted_NonDraft_ThrowsConflict()
     {
-        var ex = Assert.Throws<DomainException>(() => NewLease(LeaseStatus.Active).EnsureCanBeDeleted());
+        var ex = Assert.Throws<DomainException>(
+            () => NewLease(LeaseStatus.Active).EnsureCanBeDeleted(renewedByAnotherLease: false));
 
         Assert.Equal(DomainErrorKind.Conflict, ex.Kind);
+    }
+
+    [Fact]
+    public void EnsureCanBeDeleted_RenewedDraft_ThrowsConflict()
+    {
+        var ex = Assert.Throws<DomainException>(
+            () => NewLease(LeaseStatus.Draft).EnsureCanBeDeleted(renewedByAnotherLease: true));
+
+        Assert.Equal(DomainErrorKind.Conflict, ex.Kind);
+    }
+
+    [Fact]
+    public void EnsureCanBeDeleted_DraftNotRenewed_DoesNotThrow()
+    {
+        Assert.Null(Record.Exception(() => NewLease(LeaseStatus.Draft).EnsureCanBeDeleted(renewedByAnotherLease: false)));
     }
 
     [Fact]

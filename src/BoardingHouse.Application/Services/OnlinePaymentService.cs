@@ -97,7 +97,7 @@ public class OnlinePaymentService(
 
             var account = await organizationPaymentGatewayRepository.GetAsync(invoice.OrganizationId, gateway, ct)
                 ?? throw new AppConflictException(OrganizationPaymentGateway.NotAvailableMessage);
-            account.EnsureActive();
+            var checkoutAccount = account.GetCheckoutAccount();
 
             var amount = invoice.GetAmountToRequest();
             var payment = invoice.RecordPayment(
@@ -120,8 +120,10 @@ public class OnlinePaymentService(
                 invoice.InvoiceNumber,
                 now,
                 new GatewayCredentials(
-                    account.MerchantCode, secretProtector.Unprotect(account.SecretEncrypted), account.AccessKey),
-                account.CredentialsVersion);
+                    checkoutAccount.MerchantCode,
+                    secretProtector.Unprotect(checkoutAccount.SecretEncrypted),
+                    checkoutAccount.AccessKey),
+                checkoutAccount.CredentialsVersion);
         }, cancellationToken);
 
         if (start is ReusedCheckout reused)
