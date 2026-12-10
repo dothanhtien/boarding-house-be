@@ -212,6 +212,21 @@ public class OrganizationsControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
+    public async Task Update_PhoneAndEmail_StoredNormalized()
+    {
+        var createResponse = await _client.PostAsJsonAsync("/api/organizations", ValidCreateRequest());
+        var created = (await createResponse.Content.ReadFromJsonAsync<ApiResponse<OrganizationResponse>>())?.Data;
+
+        var response = await _client.PatchAsJsonAsync(
+            $"/api/organizations/{created!.Id}",
+            new UpdateOrganizationRequest { Phone = "+84912345678", Email = "Info@Org.VN" });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = (await response.Content.ReadFromJsonAsync<ApiResponse<OrganizationResponse>>())?.Data;
+        Assert.Equal(("0912345678", "info@org.vn"), (updated!.Phone, updated.Email));
+    }
+
+    [Fact]
     public async Task Update_OwnerIdOfNonMemberUser_AddsThemAsOrganizationAdminMember()
     {
         var createResponse = await _client.PostAsJsonAsync("/api/organizations", ValidCreateRequest());

@@ -1,3 +1,4 @@
+using BoardingHouse.Domain.Common;
 
 namespace BoardingHouse.Domain.Identity;
 
@@ -11,7 +12,7 @@ public sealed record TenantProfileDetails(
     Gender? Gender,
     string? PermanentAddress,
     string? EmergencyContactName,
-    string? EmergencyContactPhone)
+    PhoneNumber? EmergencyContactPhone)
 {
     public static readonly TenantProfileDetails Empty = new(null, null, null, null, null, null, null, null, null, null);
 }

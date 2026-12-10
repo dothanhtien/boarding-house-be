@@ -21,7 +21,8 @@ public static class AdminSeeder
         var role = await context.Roles.FirstOrDefaultAsync(r => r.Slug == PlatformAdminRoleSlug, cancellationToken)
             ?? throw new InvalidOperationException($"Role '{PlatformAdminRoleSlug}' not found; run --seed-rbac first.");
 
-        var normalizedEmail = EmailAddress.Normalize(email)!;
+        var adminEmail = EmailAddress.Create(email);
+        var normalizedEmail = adminEmail.Value;
 
         var existingUser = await context.Users.FirstOrDefaultAsync(u => u.Email == normalizedEmail, cancellationToken);
 
@@ -35,7 +36,8 @@ public static class AdminSeeder
                 : $"User '{normalizedEmail}' already exists but is missing role '{PlatformAdminRoleSlug}'.");
         }
 
-        var user = User.Register(normalizedEmail, phone: null, passwordHasher.Hash(password), fullName, SentinelActors.System);
+        var user = User.Register(
+            adminEmail, phone: null, passwordHasher.Hash(password), fullName, SentinelActors.System);
 
         context.Users.Add(user);
 

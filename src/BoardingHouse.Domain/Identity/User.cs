@@ -20,18 +20,23 @@ public class User : BaseEntity, IAggregateRoot
     private User() { }
 
     public static User Register(
-        string? email,
-        string? phone,
+        EmailAddress? email,
+        PhoneNumber? phone,
         string passwordHash,
         string fullName,
         Guid createdBy,
         Role? platformRole = null)
     {
-        var normalizedEmail = EmailAddress.Normalize(email);
-        var normalizedPhone = PhoneNumber.Normalize(phone);
-        EnsureHasContact(normalizedEmail, normalizedPhone);
+        EnsureHasContact(email?.Value, phone?.Value);
 
-        var user = new User { Email = normalizedEmail, Phone = normalizedPhone, PasswordHash = passwordHash, CreatedBy = createdBy };
+        var user = new User
+        {
+            Email = email?.Value,
+            Phone = phone?.Value,
+            PasswordHash = passwordHash,
+            CreatedBy = createdBy
+        };
+
         user.Rename(fullName);
 
         if (platformRole is not null)
@@ -42,18 +47,16 @@ public class User : BaseEntity, IAggregateRoot
         return user;
     }
 
-    public void ChangeEmail(string? email)
+    public void ChangeEmail(EmailAddress? email)
     {
-        var normalized = EmailAddress.Normalize(email);
-        EnsureHasContact(normalized, Phone);
-        Email = normalized;
+        EnsureHasContact(email?.Value, Phone);
+        Email = email?.Value;
     }
 
-    public void ChangePhone(string? phone)
+    public void ChangePhone(PhoneNumber? phone)
     {
-        var normalized = PhoneNumber.Normalize(phone);
-        EnsureHasContact(Email, normalized);
-        Phone = normalized;
+        EnsureHasContact(Email, phone?.Value);
+        Phone = phone?.Value;
     }
 
     public void Rename(string fullName)

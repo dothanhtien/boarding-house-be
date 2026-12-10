@@ -449,7 +449,7 @@ public class UserServiceTests
     public async Task UpdateAsync_PhoneNotProvided_KeepsExistingPhone()
     {
         var user = NewUser();
-        user.ChangePhone("0900000000");
+        user.ChangePhone(PhoneNumber.Create("0900000000"));
         _userRepository.Setup(r => r.GetByIdWithRolesAndOrganizationsAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
 
         var request = new UpdateUserRequest { FullName = "New Name" };
@@ -490,7 +490,7 @@ public class UserServiceTests
     public async Task UpdateAsync_SamePhoneAsCurrent_DoesNotCheckDuplicate()
     {
         var user = NewUser();
-        user.ChangePhone("0900000000");
+        user.ChangePhone(PhoneNumber.Create("0900000000"));
         _userRepository.Setup(r => r.GetByIdWithRolesAndOrganizationsAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
 
         var request = new UpdateUserRequest { Phone = "0900000000", FullName = "New Name" };

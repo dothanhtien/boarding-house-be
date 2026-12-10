@@ -30,7 +30,7 @@ public class TenantProfile : BaseEntity, IAggregateRoot
         Gender,
         PermanentAddress,
         EmergencyContactName,
-        EmergencyContactPhone);
+        PhoneNumber.CreateOptional(EmergencyContactPhone));
 
     private TenantProfile() { }
 
@@ -72,7 +72,7 @@ public class TenantProfile : BaseEntity, IAggregateRoot
         Gender = normalized.Gender;
         PermanentAddress = normalized.PermanentAddress;
         EmergencyContactName = normalized.EmergencyContactName;
-        EmergencyContactPhone = normalized.EmergencyContactPhone;
+        EmergencyContactPhone = normalized.EmergencyContactPhone?.Value;
     }
 
     private static TenantProfileDetails Normalize(TenantProfileDetails details) => details with
@@ -80,8 +80,7 @@ public class TenantProfile : BaseEntity, IAggregateRoot
         IdentityNumber = NullIfBlank(details.IdentityNumber)?.ToUpperInvariant(),
         IdentityIssuedPlace = NullIfBlank(details.IdentityIssuedPlace),
         PermanentAddress = NullIfBlank(details.PermanentAddress),
-        EmergencyContactName = NullIfBlank(details.EmergencyContactName),
-        EmergencyContactPhone = NullIfBlank(details.EmergencyContactPhone)
+        EmergencyContactName = NullIfBlank(details.EmergencyContactName)
     };
 
     private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

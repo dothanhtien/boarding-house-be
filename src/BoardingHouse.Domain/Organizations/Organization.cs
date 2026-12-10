@@ -19,7 +19,16 @@ public class Organization : BaseEntity, IAggregateRoot
 
     public IReadOnlyCollection<OrganizationMember> Members => _members;
 
-    public OrganizationDetails Details => new(Name, TaxCode, Phone, Email, Province, District, Ward, Address, IsActive);
+    public OrganizationDetails Details => new(
+        Name,
+        TaxCode,
+        PhoneNumber.CreateOptional(Phone),
+        EmailAddress.CreateOptional(Email),
+        Province,
+        District,
+        Ward,
+        Address,
+        IsActive);
 
     private Organization() { }
 
@@ -40,8 +49,8 @@ public class Organization : BaseEntity, IAggregateRoot
 
         Name = details.Name;
         TaxCode = details.TaxCode;
-        Phone = details.Phone;
-        Email = details.Email;
+        Phone = details.Phone?.Value;
+        Email = details.Email?.Value;
         Province = details.Province;
         District = details.District;
         Ward = details.Ward;

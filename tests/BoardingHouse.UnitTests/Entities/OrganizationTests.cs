@@ -40,6 +40,20 @@ public class OrganizationTests
     }
 
     [Fact]
+    public void Update_StoresNormalizedPhoneAndEmail()
+    {
+        var organization = NewOrganization(Guid.NewGuid());
+
+        organization.Update(Details() with
+        {
+            Phone = PhoneNumber.Create("+84 912.345.678"),
+            Email = EmailAddress.Create(" Info@Org.VN ")
+        });
+
+        Assert.Equal(("0912345678", "info@org.vn"), (organization.Phone, organization.Email));
+    }
+
+    [Fact]
     public void AddMember_ExistingUser_ThrowsConflict()
     {
         var ownerId = Guid.NewGuid();

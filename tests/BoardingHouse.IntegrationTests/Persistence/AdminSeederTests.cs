@@ -70,7 +70,7 @@ public class AdminSeederTests(PostgresContainerFixture fixture) : IClassFixture<
     {
         await using var context = fixture.CreateContext();
         await RbacSeeder.SeedAsync(context);
-        context.Users.Add(Domain.Identity.User.Register(Email, phone: null, "hashed-password", FullName, SentinelActors.System));
+        context.Users.Add(Domain.Identity.User.Register(EmailAddress.Create(Email), phone: null, "hashed-password", FullName, SentinelActors.System));
         await context.SaveChangesAsync();
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(

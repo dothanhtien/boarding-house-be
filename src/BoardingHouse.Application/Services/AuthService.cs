@@ -25,12 +25,12 @@ public class AuthService(
 {
     public async Task<UserResponse> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken = default)
     {
-        var email = EmailAddress.Normalize(request.Email);
-        var phone = PhoneNumber.Normalize(request.Phone);
-        var maskedEmail = EmailAddress.Mask(email ?? "");
-        var maskedPhone = PhoneNumber.Mask(phone ?? "");
+        var email = EmailAddress.CreateOptional(request.Email);
+        var phone = PhoneNumber.CreateOptional(request.Phone);
+        var maskedEmail = EmailAddress.Mask(email?.Value ?? "");
+        var maskedPhone = PhoneNumber.Mask(phone?.Value ?? "");
 
-        if (await userRepository.ExistsByEmailOrPhoneAsync(email, phone, cancellationToken))
+        if (await userRepository.ExistsByEmailOrPhoneAsync(email?.Value, phone?.Value, cancellationToken))
         {
             logger.LogWarning("Registration failed: email or phone already in use ({Email}, {Phone})", maskedEmail, maskedPhone);
             throw new AppConflictException("Email or phone already in use");
