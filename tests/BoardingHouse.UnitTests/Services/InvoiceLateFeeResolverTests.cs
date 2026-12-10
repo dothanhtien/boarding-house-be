@@ -29,7 +29,7 @@ public class InvoiceLateFeeResolverTests
     private static OrganizationSettings SettingsWith(LateFeePolicy lateFee) =>
         TestEntities.Set(
             OrganizationSettings.DefaultsFor(Guid.NewGuid()),
-            new { LateFeeType = lateFee.Type, LateFeeValue = lateFee.Value, LateFeeGraceDays = lateFee.GraceDays });
+            new { LateFee = lateFee });
 
     private void Setup(Property? property, OrganizationSettings? settings)
     {

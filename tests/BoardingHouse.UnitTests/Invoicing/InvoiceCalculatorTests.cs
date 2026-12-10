@@ -722,8 +722,8 @@ public class InvoiceCalculatorTests
     [InlineData(null, null, "2026-06-10")]
     public void ResolveDueDate_AddsTheGraceDays(int? propertyGraceDays, int? organizationGraceDays, string expected)
     {
-        TestEntities.Set(_property, new { LateFeeGraceDays = propertyGraceDays });
-        TestEntities.Set(_settings, new { LateFeeGraceDays = organizationGraceDays });
+        TestEntities.Set(_property, new { LateFee = new LateFeePolicy(null, null, propertyGraceDays) });
+        TestEntities.Set(_settings, new { LateFee = new LateFeePolicy(null, null, organizationGraceDays) });
         var lease = TestLeases.Active(May.FirstDay, billingDay: 10, room: _room);
 
         Assert.Equal(DateOnly.Parse(expected), Calculate(lease).DueDate);
@@ -732,7 +732,7 @@ public class InvoiceCalculatorTests
     [Fact]
     public void ResolveDueDate_TodayAfterTheBillingDay_StartsFromToday()
     {
-        TestEntities.Set(_property, new { LateFeeGraceDays = (int?)3 });
+        TestEntities.Set(_property, new { LateFee = new LateFeePolicy(null, null, 3) });
         var lease = TestLeases.Active(May.FirstDay, billingDay: 5, room: _room);
 
         Assert.Equal(new DateOnly(2026, 6, 23), Calculate(lease, today: new DateOnly(2026, 6, 20)).DueDate);
@@ -748,8 +748,8 @@ public class InvoiceCalculatorTests
         LateFeeType? organizationType, int? organizationValue,
         LateFeeType? expectedType, int? expectedValue)
     {
-        TestEntities.Set(_property, new { LateFeeType = propertyType, LateFeeValue = (decimal?)propertyValue });
-        TestEntities.Set(_settings, new { LateFeeType = organizationType, LateFeeValue = (decimal?)organizationValue });
+        TestEntities.Set(_property, new { LateFee = new LateFeePolicy(propertyType, propertyValue, null) });
+        TestEntities.Set(_settings, new { LateFee = new LateFeePolicy(organizationType, organizationValue, null) });
 
         var policy = InvoiceCalculator.ResolveLateFee(_property, _settings);
 
@@ -760,8 +760,8 @@ public class InvoiceCalculatorTests
     [Fact]
     public void ResolveLateFee_PropertyWithOnlyGraceDays_UsesTheOrganizationPair()
     {
-        TestEntities.Set(_property, new { LateFeeGraceDays = (int?)3 });
-        TestEntities.Set(_settings, new { LateFeeType = (LateFeeType?)LateFeeType.Fixed, LateFeeValue = (decimal?)50_000 });
+        TestEntities.Set(_property, new { LateFee = new LateFeePolicy(null, null, 3) });
+        TestEntities.Set(_settings, new { LateFee = new LateFeePolicy(LateFeeType.Fixed, 50_000, null) });
 
         var policy = InvoiceCalculator.ResolveLateFee(_property, _settings);
 
@@ -771,7 +771,7 @@ public class InvoiceCalculatorTests
     [Fact]
     public void ResolveLateFee_WithoutProperty_UsesTheOrganizationPair()
     {
-        TestEntities.Set(_settings, new { LateFeeType = (LateFeeType?)LateFeeType.Percent, LateFeeValue = (decimal?)5 });
+        TestEntities.Set(_settings, new { LateFee = new LateFeePolicy(LateFeeType.Percent, 5, null) });
 
         Assert.Equal(_settings.LateFee, InvoiceCalculator.ResolveLateFee(null, _settings));
     }

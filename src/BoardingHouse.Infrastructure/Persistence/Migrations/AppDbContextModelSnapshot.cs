@@ -17,7 +17,7 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.11")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -1043,19 +1043,6 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("default_billing_day");
 
-                    b.Property<int?>("LateFeeGraceDays")
-                        .HasColumnType("integer")
-                        .HasColumnName("late_fee_grace_days");
-
-                    b.Property<string>("LateFeeType")
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)")
-                        .HasColumnName("late_fee_type");
-
-                    b.Property<decimal?>("LateFeeValue")
-                        .HasColumnType("decimal(18,2)")
-                        .HasColumnName("late_fee_value");
-
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -1067,6 +1054,19 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.Property<decimal?>("VatRate")
                         .HasColumnType("decimal(5,2)")
                         .HasColumnName("vat_rate");
+
+                    b.Property<int?>("_lateFeeGraceDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("late_fee_grace_days");
+
+                    b.Property<string>("_lateFeeType")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("late_fee_type");
+
+                    b.Property<decimal?>("_lateFeeValue")
+                        .HasColumnType("decimal(18,2)")
+                        .HasColumnName("late_fee_value");
 
                     b.HasKey("OrganizationId")
                         .HasName("pk_organization_settings");
@@ -1395,19 +1395,6 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
 
-                    b.Property<int?>("LateFeeGraceDays")
-                        .HasColumnType("integer")
-                        .HasColumnName("late_fee_grace_days");
-
-                    b.Property<string>("LateFeeType")
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)")
-                        .HasColumnName("late_fee_type");
-
-                    b.Property<decimal?>("LateFeeValue")
-                        .HasColumnType("decimal(18,2)")
-                        .HasColumnName("late_fee_value");
-
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -1435,6 +1422,19 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("ward");
+
+                    b.Property<int?>("_lateFeeGraceDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("late_fee_grace_days");
+
+                    b.Property<string>("_lateFeeType")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("late_fee_type");
+
+                    b.Property<decimal?>("_lateFeeValue")
+                        .HasColumnType("decimal(18,2)")
+                        .HasColumnName("late_fee_value");
 
                     b.HasKey("Id")
                         .HasName("pk_properties");

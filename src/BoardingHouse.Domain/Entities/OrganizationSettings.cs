@@ -15,9 +15,15 @@ public class OrganizationSettings : IAggregateRoot
     public Organization? Organization { get; private set; }
 
     public int? DefaultBillingDay { get; private set; }
-    public LateFeeType? LateFeeType { get; private set; }
-    public decimal? LateFeeValue { get; private set; }
-    public int? LateFeeGraceDays { get; private set; }
+    private LateFeeType? _lateFeeType;
+    private decimal? _lateFeeValue;
+    private int? _lateFeeGraceDays;
+
+    public LateFeePolicy LateFee
+    {
+        get => new(_lateFeeType, _lateFeeValue, _lateFeeGraceDays);
+        private set => (_lateFeeType, _lateFeeValue, _lateFeeGraceDays) = (value.Type, value.Value, value.GraceDays);
+    }
 
     public decimal? VatRate { get; private set; }
     public string Currency { get; private set; } = VndCurrency;
@@ -31,8 +37,6 @@ public class OrganizationSettings : IAggregateRoot
 
     public DateTimeOffset? UpdatedAt { get; private set; }
     public Guid? UpdatedBy { get; private set; }
-
-    public LateFeePolicy LateFee => new(LateFeeType, LateFeeValue, LateFeeGraceDays);
 
     public OrganizationSettingsDetails Details =>
         new(DefaultBillingDay, LateFee, VatRate, BankAccountNumber, BankName, BankAccountName, AutoGenerateInvoices, BankBin);
@@ -64,9 +68,7 @@ public class OrganizationSettings : IAggregateRoot
         }
 
         DefaultBillingDay = details.DefaultBillingDay;
-        LateFeeType = details.LateFee.Type;
-        LateFeeValue = details.LateFee.Value;
-        LateFeeGraceDays = details.LateFee.GraceDays;
+        LateFee = details.LateFee;
         VatRate = details.VatRate;
         BankAccountNumber = details.BankAccountNumber;
         BankName = details.BankName;

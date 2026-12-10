@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using BoardingHouse.Domain.Entities;
-using BoardingHouse.Infrastructure.Persistence.Converters;
 
 namespace BoardingHouse.Infrastructure.Persistence.Configurations;
 
@@ -11,7 +10,7 @@ public class OrganizationSettingsConfiguration : IEntityTypeConfiguration<Organi
     {
         builder.HasKey(s => s.OrganizationId);
 
-        builder.Property(s => s.LateFeeValue).HasColumnType("decimal(18,2)");
+        LateFeePolicyMapping.Configure(builder);
         builder.Property(s => s.VatRate).HasColumnType("decimal(5,2)");
         builder.Property(s => s.Currency).HasMaxLength(3).HasDefaultValue("VND");
         builder.Property(s => s.AutoGenerateInvoices).HasDefaultValue(false);
@@ -19,10 +18,6 @@ public class OrganizationSettingsConfiguration : IEntityTypeConfiguration<Organi
         builder.Property(s => s.BankName).HasMaxLength(100);
         builder.Property(s => s.BankAccountName).HasMaxLength(100);
         builder.Property(s => s.BankBin).HasMaxLength(OrganizationSettings.BankBinLength);
-
-        builder.Property(s => s.LateFeeType)
-            .HasConversion(LateFeeTypeDbValueConverter.Instance)
-            .HasMaxLength(20);
 
         builder.ToTable(t =>
         {

@@ -15,11 +15,15 @@ public class Property : BaseEntity, IAggregateRoot
     public string? Address { get; private set; }
     public bool IsActive { get; private set; } = true;
     public int? DefaultBillingDay { get; private set; }
-    public LateFeeType? LateFeeType { get; private set; }
-    public decimal? LateFeeValue { get; private set; }
-    public int? LateFeeGraceDays { get; private set; }
+    private LateFeeType? _lateFeeType;
+    private decimal? _lateFeeValue;
+    private int? _lateFeeGraceDays;
 
-    public LateFeePolicy LateFee => new(LateFeeType, LateFeeValue, LateFeeGraceDays);
+    public LateFeePolicy LateFee
+    {
+        get => new(_lateFeeType, _lateFeeValue, _lateFeeGraceDays);
+        private set => (_lateFeeType, _lateFeeValue, _lateFeeGraceDays) = (value.Type, value.Value, value.GraceDays);
+    }
 
     public PropertyDetails Details =>
         new(Name, Description, Province, District, Ward, Address, IsActive, DefaultBillingDay, LateFee);
@@ -50,8 +54,6 @@ public class Property : BaseEntity, IAggregateRoot
         Address = details.Address;
         IsActive = details.IsActive;
         DefaultBillingDay = details.DefaultBillingDay;
-        LateFeeType = details.LateFee.Type;
-        LateFeeValue = details.LateFee.Value;
-        LateFeeGraceDays = details.LateFee.GraceDays;
+        LateFee = details.LateFee;
     }
 }

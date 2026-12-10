@@ -76,15 +76,14 @@ public class MarkOverdueInvoicesJobTests
             .ReturnsAsync(TestEntities.New<Property>(new
             {
                 Name = "Sunrise House",
-                LateFeeType = (LateFeeType?)type,
-                LateFeeValue = (decimal?)value,
+                LateFee = new LateFeePolicy(type, value, null),
                 CreatedBy = SentinelActors.System
             }));
 
     private void SetupOrganizationLateFee(Invoice invoice, LateFeeType type, decimal value)
     {
         var settings = OrganizationSettings.DefaultsFor(invoice.OrganizationId);
-        TestEntities.Set(settings, new { LateFeeType = (LateFeeType?)type, LateFeeValue = (decimal?)value });
+        TestEntities.Set(settings, new { LateFee = new LateFeePolicy(type, value, null) });
         _organizationSettingsRepository
             .Setup(r => r.GetByOrganizationIdAsync(invoice.OrganizationId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(settings);

@@ -760,8 +760,7 @@ public class InvoiceServiceTests
             .ReturnsAsync(TestEntities.New<Property>(new
             {
                 Name = "Sunrise House",
-                LateFeeType = (LateFeeType?)type,
-                LateFeeValue = (decimal?)value,
+                LateFee = new LateFeePolicy(type, value, null),
                 CreatedBy = SentinelActors.System
             }));
 
