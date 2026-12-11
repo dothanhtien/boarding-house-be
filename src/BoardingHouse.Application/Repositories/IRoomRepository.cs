@@ -8,17 +8,6 @@ namespace BoardingHouse.Application.Repositories;
 
 public interface IRoomRepository : IRepository<Room>
 {
-    Task<PagedResult<EntityWithMedia<Room>>> SearchAsync(
-        Guid? organizationId,
-        IReadOnlySet<Guid>? allowedOrganizationIds,
-        Guid? propertyId,
-        RoomCategory? roomCategory,
-        RoomStatus? roomStatus,
-        string? search,
-        PageRequest pageRequest,
-        Expression<Func<Room, object>> sortField,
-        SortOrder sortOrder,
-        CancellationToken cancellationToken = default);
     Task<PagedResult<RoomWithRecordedMeterCount>> SearchForUtilityReadingAsync(
         Guid propertyId,
         BillingMonth readingMonth,
@@ -28,7 +17,7 @@ public interface IRoomRepository : IRepository<Room>
         Expression<Func<RoomWithRecordedMeterCount, object>> sortField,
         SortOrder sortOrder,
         CancellationToken cancellationToken = default);
-    Task<Room?> GetByIdWithDetailsAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<Room?> GetAggregateAsync(Guid id, CancellationToken cancellationToken = default);
     Task<Room?> GetByIdWithPropertyAsync(Guid id, CancellationToken cancellationToken = default);
     Task<EntityWithOrganizationId<Room>?> GetByIdWithOrganizationIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<EntityWithOrganizationId<Room>?> GetByIdWithOrganizationIdForUpdateAsync(Guid id, CancellationToken cancellationToken = default);

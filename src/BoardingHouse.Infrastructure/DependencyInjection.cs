@@ -85,6 +85,8 @@ public static class DependencyInjection
         services.AddScoped<ILeaseQueries, LeaseQueries>();
         services.AddScoped<IInvoiceQueries, InvoiceQueries>();
         services.AddScoped<IPaymentQueries, PaymentQueries>();
+        services.AddScoped<IPropertyQueries, PropertyQueries>();
+        services.AddScoped<IRoomQueries, RoomQueries>();
 
         return services;
     }

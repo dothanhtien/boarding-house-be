@@ -1,5 +1,3 @@
-using Mapster;
-using System.Linq.Expressions;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.CurrentOrganization;
 using BoardingHouse.Application.Common.CurrentUser;
@@ -8,6 +6,7 @@ using BoardingHouse.Application.DTOs.Rooms;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Mappings;
 using BoardingHouse.Application.Persistence;
+using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services.Storage;
 using BoardingHouse.Domain.Media;
@@ -17,6 +16,7 @@ namespace BoardingHouse.Application.Services;
 
 public class RoomService(
     IRoomRepository roomRepository,
+    IRoomQueries roomQueries,
     IPropertyRepository propertyRepository,
     IRoomAssetRepository roomAssetRepository,
     IRoomAssetConditionHistoryRepository roomAssetConditionHistoryRepository,
@@ -29,14 +29,6 @@ public class RoomService(
     ICurrentUserAccessor currentUserAccessor,
     ILogger<RoomService> logger) : IRoomService
 {
-    private static readonly Dictionary<string, Expression<Func<Room, object>>> SortableFields = new(StringComparer.OrdinalIgnoreCase)
-    {
-        [""] = r => r.RoomNumber,
-        ["roomNumber"] = r => r.RoomNumber,
-        ["createdAt"] = r => r.CreatedAt,
-        ["roomStatus"] = r => r.RoomStatus
-    };
-
     public async Task<PagedResult<RoomResponse>> GetAllAsync(RoomListQuery query, CancellationToken cancellationToken = default)
     {
         var organizationId = query.OrganizationId ?? currentOrganizationAccessor.OrganizationId;
@@ -49,34 +41,18 @@ public class RoomService(
 
         var allowedOrganizationIds = organizationId is null && !scope.IsUnrestricted ? scope.OrganizationIds : null;
 
-        var sortField = SortableFields.GetValueOrDefault(query.SortBy ?? "", SortableFields[""]);
-        var paged = await roomRepository.SearchAsync(
-            organizationId, allowedOrganizationIds, query.PropertyId, query.RoomCategory, query.RoomStatus,
-            query.Search, query, sortField, query.SortOrder, cancellationToken);
-
-        return new PagedResult<RoomResponse>
-        {
-            Items = paged.Items
-                .Select(r => r.Entity.Adapt<RoomResponse>() with
-                {
-                    CoverUrl = r.Media is null ? null : storageProvider.GetUrl(r.Media.StorageKey, r.Media.MimeType)
-                })
-                .ToList(),
-            Page = paged.Page,
-            PageSize = paged.PageSize,
-            TotalItems = paged.TotalItems
-        };
+        return await roomQueries.SearchAsync(query, organizationId, allowedOrganizationIds, cancellationToken);
     }
 
     public async Task<RoomDetailsResponse> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        var room = await roomRepository.GetByIdWithDetailsAsync(id, cancellationToken)
+        var (_, organizationId) = await roomRepository.GetByIdWithOrganizationIdAsync(id, cancellationToken)
             ?? throw new AppNotFoundException(NotFoundMessages.Room(id));
 
         await organizationScopeAccessor.EnsureScopeAsync(
-            room.Property!.OrganizationId, PermissionResources.Room, PermissionActions.Read, NotFoundMessages.Room(id), cancellationToken);
+            organizationId, PermissionResources.Room, PermissionActions.Read, NotFoundMessages.Room(id), cancellationToken);
 
-        return await ToDetailsResponseAsync(room, cancellationToken);
+        return await GetDetailAsync(id, cancellationToken);
     }
 
     public async Task<RoomDetailsResponse> CreateAsync(CreateRoomRequest request, CancellationToken cancellationToken = default)
@@ -117,7 +93,7 @@ public class RoomService(
             }, cancellationToken);
 
             logger.LogInformation("Room created ({RoomId})", room.Id);
-            return room.Adapt<RoomDetailsResponse>() with { Assets = [], Media = [] };
+            return room.ToNewRoomResponse();
         }
         catch (UniqueConstraintViolationException ex) when (ex.ConstraintName == UniqueIndexNames.RoomPropertyIdRoomNumber)
         {
@@ -178,7 +154,7 @@ public class RoomService(
 
             logger.LogInformation("Room updated ({RoomId})", room.Id);
 
-            return await ToDetailsResponseAsync(room, cancellationToken);
+            return await GetDetailAsync(room.Id, cancellationToken);
         }
         catch (UniqueConstraintViolationException ex) when (ex.ConstraintName == UniqueIndexNames.RoomPropertyIdRoomNumber)
         {
@@ -228,7 +204,7 @@ public class RoomService(
     public async Task<List<RoomMediaResponse>> AddMediaAsync(
         Guid roomId, IReadOnlyList<IFileUpload> files, CancellationToken cancellationToken = default)
     {
-        var room = await roomRepository.GetByIdWithDetailsAsync(roomId, cancellationToken)
+        var room = await roomRepository.GetAggregateAsync(roomId, cancellationToken)
             ?? throw new AppNotFoundException(NotFoundMessages.Room(roomId));
 
         var organizationId = room.Property!.OrganizationId;
@@ -325,25 +301,6 @@ public class RoomService(
         return room;
     }
 
-    private async Task<RoomDetailsResponse> ToDetailsResponseAsync(Room room, CancellationToken cancellationToken)
-    {
-        var assets = await roomAssetRepository.ListByRoomIdAsync(room.Id, cancellationToken);
-        var currentPhotos = await roomAssetConditionHistoryRepository.ListCurrentPhotosByAssetIdsAsync(
-            assets.Select(a => a.Id).ToList(), cancellationToken);
-        var media = room.Media.ToMediaResponses(storageProvider);
-
-        return room.Adapt<RoomDetailsResponse>() with
-        {
-            Media = media,
-            CoverUrl = media.FirstOrDefault(m => m.IsCover)?.Url,
-            Assets = assets
-                .Select(a => currentPhotos.TryGetValue(a.Id, out var photos)
-                    ? a.Adapt<RoomDetailsAssetResponse>() with
-                    {
-                        CurrentPhotos = photos.History.ToCurrentPhotosResponse(photos.IsLatest, storageProvider)
-                    }
-                    : a.Adapt<RoomDetailsAssetResponse>())
-                .ToList()
-        };
-    }
+    private async Task<RoomDetailsResponse> GetDetailAsync(Guid id, CancellationToken cancellationToken) =>
+        await roomQueries.GetAsync(id, cancellationToken) ?? throw new AppNotFoundException(NotFoundMessages.Room(id));
 }

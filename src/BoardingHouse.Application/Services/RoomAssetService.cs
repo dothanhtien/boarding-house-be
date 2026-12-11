@@ -1,4 +1,3 @@
-using Mapster;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.CurrentUser;
 using BoardingHouse.Application.DTOs.Rooms;
@@ -59,13 +58,8 @@ public class RoomAssetService(
         logger.LogInformation("Room asset created ({RoomAssetId}), {Count} photos", assetId, files.Count);
 
         var (asset, history) = created;
-        var response = asset.Adapt<RoomDetailsAssetResponse>();
-        return history.Media.Count == 0
-            ? response
-            : response with
-            {
-                CurrentPhotos = history.ToCurrentPhotosResponse(isLatest: true, storageProvider)
-            };
+        return asset.ToDetailsResponse(
+            history.Media.Count == 0 ? null : history.ToCurrentPhotosResponse(isLatest: true, storageProvider));
     }
 
     private async Task<(RoomAsset Asset, RoomAssetConditionHistory History)> AddAssetAsync(
@@ -121,7 +115,7 @@ public class RoomAssetService(
 
         logger.LogInformation("Room asset updated ({RoomAssetId})", asset.Id);
 
-        return asset.Adapt<RoomAssetResponse>();
+        return asset.ToResponse();
     }
 
     public async Task DeleteAsync(Guid roomId, Guid assetId, CancellationToken cancellationToken = default)
@@ -175,8 +169,8 @@ public class RoomAssetService(
 
         return new SplitRoomAssetResponse
         {
-            Original = original.Adapt<RoomAssetResponse>(),
-            Split = split.Adapt<RoomAssetResponse>()
+            Original = original.ToResponse(),
+            Split = split.ToResponse()
         };
     }
 }

@@ -10,15 +10,6 @@ public class RoomAssetConditionHistoryRepository(AppDbContext context) : IRoomAs
     public async Task AddAsync(RoomAssetConditionHistory history, CancellationToken cancellationToken = default) =>
         await context.RoomAssetConditionHistories.AddAsync(history, cancellationToken);
 
-    public async Task<List<RoomAssetConditionHistory>> ListByAssetIdAsync(Guid assetId, CancellationToken cancellationToken = default) =>
-        await context.RoomAssetConditionHistories
-            .AsNoTracking()
-            .OrderByDescending(h => h.ChangedAt)
-            .ThenByDescending(h => h.Id)
-            .Include(h => h.Media).ThenInclude(m => m.MediaAsset)
-            .Where(h => h.AssetId == assetId)
-            .ToListAsync(cancellationToken);
-
     public async Task<RoomAssetConditionHistoryEntry?> GetByIdInAssetWithMediaAsync(
         Guid assetId, Guid historyId, bool asNoTracking = false, CancellationToken cancellationToken = default)
     {
@@ -30,23 +21,6 @@ public class RoomAssetConditionHistoryRepository(AppDbContext context) : IRoomAs
                 .Include(h => h.Media).ThenInclude(m => m.MediaAsset)
                 .Where(h => h.Id == historyId && h.AssetId == assetId))
             .FirstOrDefaultAsync(cancellationToken);
-    }
-
-    public async Task<IReadOnlyDictionary<Guid, RoomAssetConditionHistoryEntry>> ListCurrentPhotosByAssetIdsAsync(
-        IReadOnlyCollection<Guid> assetIds, CancellationToken cancellationToken = default)
-    {
-        if (assetIds.Count == 0)
-        {
-            return new Dictionary<Guid, RoomAssetConditionHistoryEntry>();
-        }
-
-        var current = await WithIsLatest(Latest(context.RoomAssetConditionHistories
-                    .Where(h => assetIds.Contains(h.AssetId) && h.Media.Any()))
-                .AsNoTracking()
-                .Include(h => h.Media).ThenInclude(m => m.MediaAsset))
-            .ToListAsync(cancellationToken);
-
-        return current.ToDictionary(x => x.History.AssetId);
     }
 
     public async Task<List<RoomAssetConditionHistory>> ListWithPhotosByAssetIdsAsync(
@@ -62,11 +36,6 @@ public class RoomAssetConditionHistoryRepository(AppDbContext context) : IRoomAs
             .Where(h => assetIds.Contains(h.AssetId) && h.Media.Any())
             .ToListAsync(cancellationToken);
     }
-
-    private static IQueryable<RoomAssetConditionHistory> Latest(IQueryable<RoomAssetConditionHistory> source) =>
-        source.Where(h => !source.Any(n =>
-            n.AssetId == h.AssetId
-            && (n.ChangedAt > h.ChangedAt || (n.ChangedAt == h.ChangedAt && n.Id.CompareTo(h.Id) > 0))));
 
     private IQueryable<RoomAssetConditionHistoryEntry> WithIsLatest(IQueryable<RoomAssetConditionHistory> source)
     {

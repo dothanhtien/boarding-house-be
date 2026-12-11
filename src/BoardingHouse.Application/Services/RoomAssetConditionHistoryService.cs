@@ -1,4 +1,3 @@
-using Mapster;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services.Storage;
 using BoardingHouse.Application.Persistence;
@@ -7,6 +6,7 @@ using BoardingHouse.Application.Common.CurrentUser;
 using BoardingHouse.Application.DTOs.RoomAssetConditionHistories;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Mappings;
+using BoardingHouse.Application.Queries;
 using BoardingHouse.Domain.Media;
 using BoardingHouse.Domain.Properties;
 
@@ -15,6 +15,7 @@ namespace BoardingHouse.Application.Services;
 public class RoomAssetConditionHistoryService(
     IRoomAssetRepository roomAssetRepository,
     IRoomAssetConditionHistoryRepository roomAssetConditionHistoryRepository,
+    IRoomQueries roomQueries,
     IMediaCollectionService mediaCollectionService,
     IStorageProvider storageProvider,
     IUnitOfWork unitOfWork,
@@ -34,8 +35,7 @@ public class RoomAssetConditionHistoryService(
             NotFoundMessages.RoomAsset(assetId),
             cancellationToken);
 
-        var histories = await roomAssetConditionHistoryRepository.ListByAssetIdAsync(assetId, cancellationToken);
-        return histories.Select(ToResponse).ToList();
+        return await roomQueries.ListConditionHistoriesAsync(assetId, cancellationToken);
     }
 
     public async Task<RoomAssetConditionHistoryResponse> CreateAsync(
@@ -80,7 +80,7 @@ public class RoomAssetConditionHistoryService(
                 assetId, history.Id, files.Count);
         }
 
-        return ToResponse(history);
+        return history.ToResponse(storageProvider);
     }
 
     public async Task<RoomAssetConditionHistoryResponse> UpdateAsync(
@@ -134,7 +134,7 @@ public class RoomAssetConditionHistoryService(
             "Room asset condition history updated ({RoomAssetConditionHistoryId}), {Removed} photos removed, {Added} added",
             historyId, result.Removed.Count, files.Count);
 
-        return ToResponse(result.History);
+        return result.History.ToResponse(storageProvider);
     }
 
     private async Task<RoomAssetConditionHistory> AppendEntryAsync(
@@ -203,12 +203,6 @@ public class RoomAssetConditionHistoryService(
                 "Only the latest condition entry of an asset can be updated; record a new condition entry instead");
         }
     }
-
-    private RoomAssetConditionHistoryResponse ToResponse(RoomAssetConditionHistory history) =>
-        history.Adapt<RoomAssetConditionHistoryResponse>() with
-        {
-            Media = history.Media.ToMediaResponses(storageProvider)
-        };
 
     internal static string PhotoFolder(Guid organizationId, Guid roomId, Guid assetId) =>
         $"organizations/{organizationId}/rooms/{roomId}/assets/{assetId}";
