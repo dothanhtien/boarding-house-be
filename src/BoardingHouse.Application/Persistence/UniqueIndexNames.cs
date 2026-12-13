@@ -18,6 +18,7 @@ public static class UniqueIndexNames
     public const string OrganizationPaymentGatewayOrganizationIdGateway = "ix_organization_payment_gateways_organization_id_gateway";
     public const string PaymentTransactionGatewayGatewayTransactionId = "ix_payment_transactions_gateway_gateway_transaction_id";
     public const string RoomPropertyIdRoomNumber = "ix_rooms_property_id_room_number";
+    public const string TaskOrganizationIdSourceKey = "ix_tasks_organization_id_source_key";
     public const string TenantProfileIdentityNumber = "ix_tenant_profiles_identity_number";
     public const string TenantProfileUserId = "ix_tenant_profiles_user_id";
     public const string UserEmail = "ix_users_email";
