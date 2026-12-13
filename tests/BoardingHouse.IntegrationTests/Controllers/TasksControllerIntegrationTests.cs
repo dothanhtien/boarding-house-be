@@ -351,4 +351,39 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
         Assert.Equal(TaskItemStatus.Resolved, task.Status);
         Assert.Equal(SentinelActors.System, task.UpdatedBy);
     }
+
+    [Fact]
+    public async Task Sync_OverdueInvoiceAndExpiringLease()
+    {
+        await SyncAsync();
+
+        var tasks = await TasksOfAsync(_organizationId);
+
+        var invoice = Assert.Single(tasks, t => t.Kind == TaskKinds.OverdueInvoice);
+        Assert.Equal((_invoiceAId, new DateOnly(2026, 11, 15), TaskPriority.High),
+            (invoice.EntityId!.Value, invoice.DueDate!.Value, invoice.Priority));
+        Assert.Equal("3000000", invoice.Metadata["outstandingAmount"]);
+
+        // HD-G ends sooner but already has its renewal (HD-G2)
+        var lease = Assert.Single(tasks, t => t.Kind == TaskKinds.ExpiringLease);
+        Assert.Equal((_leaseFId, new DateOnly(2026, 12, 31)), (lease.EntityId!.Value, lease.DueDate!.Value));
+    }
+
+    [Fact]
+    public async Task Sync_InvoiceNoLongerOverdue_Resolves()
+    {
+        await SyncAsync();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var invoice = await context.Invoices.SingleAsync(i => i.Id == _invoiceAId);
+            TestEntities.Set(invoice, new { Status = InvoiceStatus.Paid, PaidAmount = 3_000_000m });
+            await context.SaveChangesAsync();
+        }
+
+        await SyncAsync();
+
+        var task = Assert.Single(await TasksOfAsync(_organizationId), t => t.Kind == TaskKinds.OverdueInvoice);
+        Assert.Equal(TaskItemStatus.Resolved, task.Status);
+    }
 }
