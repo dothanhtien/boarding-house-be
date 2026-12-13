@@ -1,14 +1,10 @@
-using Mapster;
 using BoardingHouse.Application.DTOs.Roles;
-using BoardingHouse.Application.Repositories;
+using BoardingHouse.Application.Queries;
 
 namespace BoardingHouse.Application.Services;
 
-public class RoleService(IRoleRepository roleRepository) : IRoleService
+public class RoleService(IRoleQueries roleQueries) : IRoleService
 {
-    public async Task<List<RoleResponse>> GetAllAsync(CancellationToken cancellationToken = default)
-    {
-        var roles = await roleRepository.ListAllAsync(cancellationToken);
-        return roles.Adapt<List<RoleResponse>>();
-    }
+    public Task<List<RoleResponse>> GetAllAsync(CancellationToken cancellationToken = default) =>
+        roleQueries.ListAsync(cancellationToken);
 }

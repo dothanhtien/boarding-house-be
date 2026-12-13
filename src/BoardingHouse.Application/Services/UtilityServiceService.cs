@@ -1,9 +1,10 @@
-using Mapster;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.CurrentUser;
 using BoardingHouse.Application.DTOs.UtilityServices;
 using BoardingHouse.Application.Exceptions;
+using BoardingHouse.Application.Mappings;
 using BoardingHouse.Application.Persistence;
+using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Domain.Utilities;
 
@@ -11,6 +12,7 @@ namespace BoardingHouse.Application.Services;
 
 public class UtilityServiceService(
     IUtilityServiceRepository utilityServiceRepository,
+    IUtilityQueries utilityQueries,
     IPropertyRepository propertyRepository,
     ILeaseRepository leaseRepository,
     IUtilityReadingRepository utilityReadingRepository,
@@ -21,33 +23,28 @@ public class UtilityServiceService(
 {
     public async Task<List<UtilityServiceResponse>> GetAllAsync(UtilityServiceListQuery query, CancellationToken cancellationToken = default)
     {
-        var property = await propertyRepository.GetByIdAsync(query.PropertyId, cancellationToken)
+        var organizationId = await propertyRepository.GetOrganizationIdAsync(query.PropertyId, cancellationToken)
             ?? throw new AppNotFoundException(NotFoundMessages.Property(query.PropertyId));
 
         await organizationScopeAccessor.EnsureScopeAsync(
-            property.OrganizationId,
+            organizationId,
             PermissionResources.UtilityService, PermissionActions.Read,
             NotFoundMessages.Property(query.PropertyId),
             cancellationToken);
 
-        var services = await utilityServiceRepository.ListByPropertyIdAsync(
-            query.PropertyId,
-            query.Type,
-            query.IsActive,
-            cancellationToken: cancellationToken);
-
-        return services.Adapt<List<UtilityServiceResponse>>();
+        return await utilityQueries.ListServicesAsync(query, cancellationToken);
     }
 
     public async Task<UtilityServiceResponse> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        var (service, organizationId) = await utilityServiceRepository.GetByIdWithOrganizationIdAsync(id, cancellationToken)
+        var organizationId = await utilityServiceRepository.GetOrganizationIdAsync(id, cancellationToken)
             ?? throw new AppNotFoundException(NotFoundMessages.UtilityService(id));
 
         await organizationScopeAccessor.EnsureScopeAsync(
             organizationId, PermissionResources.UtilityService, PermissionActions.Read, NotFoundMessages.UtilityService(id), cancellationToken);
 
-        return service.Adapt<UtilityServiceResponse>();
+        return await utilityQueries.GetServiceAsync(id, cancellationToken)
+            ?? throw new AppNotFoundException(NotFoundMessages.UtilityService(id));
     }
 
     public async Task<UtilityServiceResponse> CreateAsync(CreateUtilityServiceRequest request, CancellationToken cancellationToken = default)
@@ -77,7 +74,7 @@ public class UtilityServiceService(
 
             logger.LogInformation("Utility service created ({UtilityServiceId})", service.Id);
 
-            return service.Adapt<UtilityServiceResponse>();
+            return service.ToResponse();
         }
         catch (UniqueConstraintViolationException ex) when (ex.ConstraintName == UniqueIndexNames.UtilityServicePropertyIdName)
         {
@@ -120,7 +117,7 @@ public class UtilityServiceService(
 
             logger.LogInformation("Utility service updated ({UtilityServiceId})", service.Id);
 
-            return service.Adapt<UtilityServiceResponse>();
+            return service.ToResponse();
         }
         catch (UniqueConstraintViolationException ex) when (ex.ConstraintName == UniqueIndexNames.UtilityServicePropertyIdName)
         {

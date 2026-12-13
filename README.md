@@ -34,13 +34,14 @@ docker/
   pgadmin/                        # supporting config for the pgadmin service (servers.json, pgpass)
 src/                              # dependencies point inward: Api → Application, Infrastructure → Application → Domain
   BoardingHouse.Domain/           # entities, enums, auditing base classes — no packages
-  BoardingHouse.Application/      # use-case services, DTOs + validators, Mapster configs,
-                                  # repository/cache/storage/token interfaces — no EF Core / ASP.NET Core
+  BoardingHouse.Application/      # use-case services, DTOs + validators, response mappings, read-model (Queries/)
+                                  # + repository/cache/storage/token interfaces — no EF Core / ASP.NET Core
   BoardingHouse.Infrastructure/
     Persistence/                  # AppDbContext, EF Core configurations, migrations, audit interceptor, UnitOfWork,
                                   # DatabaseCommandHostExtensions (--migrate/--seed-* CLI + dev auto-migrate/seed)
       Seed/                       # RbacSeeder (default roles/permissions), AdminSeeder
-    Repositories/                 # EF Core repositories
+    Queries/                      # read models: I<Area>Queries projecting straight into response DTOs
+    Repositories/                 # EF Core repositories (writes)
     Services/                     # TokenService (JWT), BCrypt password hasher, Redis caches, Cloudinary storage
   BoardingHouse.Api/
     Controllers/                  # thin controllers calling I<Area>Service, wrapped in ApiResponse<T>

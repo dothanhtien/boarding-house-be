@@ -16,9 +16,6 @@ public class RoleRepository(AppDbContext context) : Repository<Role>(context), I
             .Distinct()
             .ToListAsync(cancellationToken);
 
-    public Task<List<Role>> ListAllAsync(CancellationToken cancellationToken = default) =>
-        Context.Roles.ToListAsync(cancellationToken);
-
     public Task<Role?> GetBySlugAsync(string slug, CancellationToken cancellationToken = default) =>
         Context.Roles.FirstOrDefaultAsync(r => r.Slug == slug && r.IsActive, cancellationToken);
 }

@@ -1,4 +1,3 @@
-using Mapster;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.CurrentOrganization;
 using BoardingHouse.Application.Common.CurrentUser;
@@ -6,11 +5,13 @@ using BoardingHouse.Application.DTOs.Tenants;
 using BoardingHouse.Application.DTOs.TenantProfiles;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
+using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services.Security;
 using BoardingHouse.Application.Services.Throttling;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
+using BoardingHouse.Application.Mappings;
 
 namespace BoardingHouse.Application.Services;
 
@@ -20,6 +21,7 @@ public class TenantService(
     ILeaseRepository leaseRepository,
     IOrganizationRepository organizationRepository,
     ITenantProfileService tenantProfileService,
+    ITenantQueries tenantQueries,
     IUnitOfWork unitOfWork,
     IOrganizationScopeAccessor organizationScopeAccessor,
     ICurrentUserAccessor currentUserAccessor,
@@ -98,7 +100,7 @@ public class TenantService(
 
             logger.LogInformation("Tenant created ({UserId}, organization {OrganizationId})", user.Id, organizationId);
 
-            return user.Adapt<TenantResponse>() with { Profile = profile };
+            return user.ToNewTenantResponse(profile);
         }
         catch (UniqueConstraintViolationException ex) when (ex.ConstraintName is UniqueIndexNames.UserEmail or UniqueIndexNames.UserPhone)
         {
@@ -109,25 +111,16 @@ public class TenantService(
 
     public async Task<TenantResponse> GetByIdAsync(Guid userId, CancellationToken cancellationToken = default)
     {
-        var user = await userRepository.GetByIdAsync(userId, cancellationToken)
-            ?? throw new AppNotFoundException(NotFoundMessages.Tenant(userId));
-
         var scope = await organizationScopeAccessor.GetScopeAsync(PermissionResources.Tenant, PermissionActions.Read, cancellationToken);
 
-        var leases = await leaseRepository.ListByTenantUserIdAsync(userId, scope.IsUnrestricted ? null : scope.OrganizationIds, cancellationToken);
+        var tenant = await tenantQueries.GetAsync(userId, scope.IsUnrestricted ? null : scope.OrganizationIds, cancellationToken);
 
-        if (leases.Count == 0 && !scope.IsUnrestricted)
+        if (tenant is null || (tenant.Leases.Count == 0 && !scope.IsUnrestricted))
         {
             throw new AppNotFoundException(NotFoundMessages.Tenant(userId));
         }
 
-        var profile = await tenantProfileService.GetByUserIdAsync(userId, cancellationToken);
-
-        return user.Adapt<TenantResponse>() with
-        {
-            Profile = profile,
-            Leases = leases.Adapt<List<TenantLeaseResponse>>()
-        };
+        return tenant;
     }
 
     public async Task<TenantProfileResponse> UpdateProfileAsync(

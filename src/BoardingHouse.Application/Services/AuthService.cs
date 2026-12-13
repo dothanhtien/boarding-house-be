@@ -1,5 +1,3 @@
-using Mapster;
-using BoardingHouse.Application.Common;
 using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Exceptions;
@@ -7,7 +5,6 @@ using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services.Security;
-using BoardingHouse.Application.Services.Storage;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
 
@@ -19,7 +16,6 @@ public class AuthService(
     IUserQueries userQueries,
     IUnitOfWork unitOfWork,
     ITokenService tokenService,
-    IStorageProvider storageProvider,
     IPasswordHasher passwordHasher,
     ILogger<AuthService> logger) : IAuthService
 {
@@ -48,15 +44,13 @@ public class AuthService(
 
         logger.LogInformation("User registered ({UserId}, {Email}, {Phone})", user.Id, maskedEmail, maskedPhone);
 
-        return user.Adapt<UserResponse>();
+        return await GetSavedAsync(user.Id, cancellationToken);
     }
 
     public async Task<UserResponse> GetCurrentUserAsync(Guid userId, CancellationToken cancellationToken = default)
     {
-        var (user, avatar) = await userRepository.GetByIdWithRolesAndOrganizationsAsync(userId, cancellationToken)
+        return await userQueries.GetAsync(userId, Today, cancellationToken)
             ?? throw new AppUnauthorizedException("Current user is not set on an authenticated request");
-
-        return await ToResponseAsync(user, avatar, cancellationToken);
     }
 
     public async Task<(UserResponse User, AuthTokens Tokens)> LoginAsync(
@@ -67,10 +61,9 @@ public class AuthService(
     {
         var isEmail = LoginRequest.IsEmail(request.Identifier);
         var identifier = isEmail ? request.Identifier.Trim() : PhoneNumber.Normalize(request.Identifier)!;
-        var userWithAvatar = isEmail
-            ? await userRepository.GetByEmailWithRolesAndOrganizationsAsync(identifier, cancellationToken)
-            : await userRepository.GetByPhoneWithRolesAndOrganizationsAsync(identifier, cancellationToken);
-        var user = userWithAvatar?.Entity;
+        var user = isEmail
+            ? await userRepository.GetByEmailAsync(identifier, cancellationToken)
+            : await userRepository.GetByPhoneAsync(identifier, cancellationToken);
 
         if (user is null
             || !passwordHasher.Verify(request.Password, user.PasswordHash)
@@ -86,7 +79,7 @@ public class AuthService(
 
         logger.LogInformation("User {UserId} logged in from {IpAddress}", user.Id, ipAddress);
 
-        var response = await ToResponseAsync(user, userWithAvatar!.Media, cancellationToken);
+        var response = await GetSavedAsync(user.Id, cancellationToken);
 
         return (response, tokens);
     }
@@ -170,17 +163,11 @@ public class AuthService(
         logger.LogInformation("User {UserId} logged out", existingToken.UserId);
     }
 
-    private async Task<UserResponse> ToResponseAsync(User user, MediaLocation? avatar, CancellationToken cancellationToken)
-    {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var tenantOrganizations = await userQueries.GetTenantOrganizationsAsync([user.Id], today, cancellationToken);
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
 
-        return user.Adapt<UserResponse>() with
-        {
-            AvatarUrl = avatar is null ? null : storageProvider.GetUrl(avatar.StorageKey, avatar.MimeType),
-            TenantOrganizations = tenantOrganizations.GetValueOrDefault(user.Id, [])
-        };
-    }
+    private async Task<UserResponse> GetSavedAsync(Guid id, CancellationToken cancellationToken) =>
+        await userQueries.GetAsync(id, Today, cancellationToken)
+            ?? throw new InvalidOperationException($"User {id} was not found after it was saved");
 
     private async Task<AuthTokens> IssueTokensAsync(
         User user,

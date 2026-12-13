@@ -1,10 +1,10 @@
-using Mapster;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.CurrentOrganization;
 using BoardingHouse.Application.Common.CurrentUser;
 using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.DTOs.Invoices;
 using BoardingHouse.Application.Exceptions;
+using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Domain.Common;
 
@@ -13,7 +13,7 @@ namespace BoardingHouse.Application.Services;
 public class InvoiceGenerationService(
     IPropertyRepository propertyRepository,
     ILeaseRepository leaseRepository,
-    IInvoiceGenerationRunRepository invoiceGenerationRunRepository,
+    IInvoiceQueries invoiceQueries,
     IInvoiceGenerator invoiceGenerator,
     IOrganizationScopeAccessor organizationScopeAccessor,
     ICurrentUserAccessor currentUserAccessor,
@@ -40,7 +40,8 @@ public class InvoiceGenerationService(
         var run = await invoiceGenerator.GenerateAllAsync(
             organizationId, propertyId, month, Today, leases, currentUserAccessor.RequiredUser.Id, cancellationToken);
 
-        return run.Adapt<InvoiceGenerationRunResponse>();
+        return await invoiceQueries.GetGenerationRunAsync(run.Id, cancellationToken)
+            ?? throw new InvalidOperationException($"Invoice generation run '{run.Id}' was not saved");
     }
 
     public async Task<PagedResult<InvoiceGenerationRunResponse>> GetRunsAsync(
@@ -58,21 +59,6 @@ public class InvoiceGenerationService(
 
         var allowedOrganizationIds = organizationId is null && !scope.IsUnrestricted ? scope.OrganizationIds : null;
 
-        var paged = await invoiceGenerationRunRepository.SearchAsync(
-            organizationId,
-            allowedOrganizationIds,
-            query.PropertyId,
-            query.BillingMonth is { } month ? BillingMonth.FromFirstDay(month) : null,
-            query,
-            cancellationToken);
-
-        return new PagedResult<InvoiceGenerationRunResponse>
-        {
-            Items = paged.Items.Adapt<List<InvoiceGenerationRunResponse>>(),
-            Page = paged.Page,
-            PageSize = paged.PageSize,
-            TotalItems = paged.TotalItems
-        };
+        return await invoiceQueries.SearchGenerationRunsAsync(query, organizationId, allowedOrganizationIds, cancellationToken);
     }
-
 }

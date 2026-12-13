@@ -214,19 +214,19 @@ public class OnlinePaymentService(
 
         var outcome = await RunCallbackAsync(adapter, callback, data, PaymentTransactionType.Return, cancellationToken);
 
-        var payment = await paymentRepository.GetByIdWithDetailsAsync(paymentId, cancellationToken)
+        var paymentStatus = await paymentRepository.GetStatusAsync(paymentId, cancellationToken)
             ?? throw new InvalidOperationException($"Payment '{paymentId}' disappeared while its return was handled");
 
         logger.LogInformation(
             "Online payment return handled ({PaymentId}, {Gateway}, sent by user {UserId}): {Outcome}, payment {PaymentStatus}",
-            paymentId, gateway, userId, outcome, payment.Status);
+            paymentId, gateway, userId, outcome, paymentStatus);
 
         return new MyOnlinePaymentReturnResponse
         {
             PaymentId = paymentId,
             InvoiceId = invoiceId.Value,
             Outcome = outcome,
-            PaymentStatus = payment.Status
+            PaymentStatus = paymentStatus
         };
     }
 

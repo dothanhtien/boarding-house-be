@@ -1,4 +1,3 @@
-using System.Linq.Expressions;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.CurrentOrganization;
 using BoardingHouse.Application.Common.CurrentUser;
@@ -6,14 +5,15 @@ using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.DTOs.Payments;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
+using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Domain.Payments;
-using Mapster;
 
 namespace BoardingHouse.Application.Services;
 
 public class PaymentService(
     IPaymentRepository paymentRepository,
+    IPaymentQueries paymentQueries,
     IInvoiceRepository invoiceRepository,
     ILeaseRepository leaseRepository,
     InvoiceLateFeeResolver lateFeeResolver,
@@ -24,14 +24,6 @@ public class PaymentService(
     ILogger<PaymentService> logger) : IPaymentService
 {
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
-
-    private static readonly Dictionary<string, Expression<Func<Payment, object>>> SortableFields = new(StringComparer.OrdinalIgnoreCase)
-    {
-        [""] = p => p.PaymentDate,
-        ["paymentDate"] = p => p.PaymentDate,
-        ["amount"] = p => p.Amount,
-        ["createdAt"] = p => p.CreatedAt
-    };
 
     public async Task<PagedResult<PaymentResponse>> GetAllAsync(PaymentListQuery query, CancellationToken cancellationToken = default)
     {
@@ -46,29 +38,7 @@ public class PaymentService(
         }
 
         var allowedOrganizationIds = organizationId is null && !scope.IsUnrestricted ? scope.OrganizationIds : null;
-        var sortField = SortableFields.GetValueOrDefault(query.SortBy ?? "", SortableFields[""]);
-
-        var paged = await paymentRepository.SearchAsync(
-            organizationId,
-            allowedOrganizationIds,
-            query.PropertyId,
-            query.Method,
-            query.Status,
-            query.From is { } from ? StartOfUtcDay(from) : null,
-            query.To is { } to && to != DateOnly.MaxValue ? StartOfUtcDay(to.AddDays(1)) : null,
-            query.Search,
-            query,
-            sortField,
-            query.SortOrder,
-            cancellationToken);
-
-        return new PagedResult<PaymentResponse>
-        {
-            Items = paged.Items.Adapt<List<PaymentResponse>>(),
-            Page = paged.Page,
-            PageSize = paged.PageSize,
-            TotalItems = paged.TotalItems
-        };
+        return await paymentQueries.SearchAsync(query, organizationId, allowedOrganizationIds, cancellationToken);
     }
 
     public async Task<List<PaymentResponse>> GetByInvoiceAsync(Guid invoiceId, CancellationToken cancellationToken = default)
@@ -83,24 +53,22 @@ public class PaymentService(
             NotFoundMessages.Invoice(invoiceId),
             cancellationToken);
 
-        var payments = await paymentRepository.ListByInvoiceIdAsync(invoiceId, cancellationToken);
-
-        return payments.Adapt<List<PaymentResponse>>();
+        return await paymentQueries.ListByInvoiceAsync(invoiceId, cancellationToken);
     }
 
     public async Task<PaymentResponse> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        var payment = await paymentRepository.GetByIdWithDetailsAsync(id, cancellationToken)
+        var payment = await paymentQueries.GetAsync(id, cancellationToken)
             ?? throw new AppNotFoundException(NotFoundMessages.Payment(id));
 
         await organizationScopeAccessor.EnsureScopeAsync(
-            payment.Invoice!.OrganizationId,
+            payment.OrganizationId,
             PermissionResources.Payment,
             PermissionActions.Read,
             NotFoundMessages.Payment(id),
             cancellationToken);
 
-        return payment.Adapt<PaymentResponse>();
+        return payment;
     }
 
     public async Task<PaymentResponse> RecordAsync(Guid invoiceId, RecordPaymentRequest request, CancellationToken cancellationToken = default)
@@ -230,13 +198,6 @@ public class PaymentService(
                 new Dictionary<string, string[]> { ["payerUserId"] = ["PayerUserId must be a tenant of the lease"] });
     }
 
-    private async Task<PaymentResponse> GetDetailAsync(Guid id, CancellationToken cancellationToken)
-    {
-        var payment = await paymentRepository.GetByIdWithDetailsAsync(id, cancellationToken)
-            ?? throw new AppNotFoundException(NotFoundMessages.Payment(id));
-
-        return payment.Adapt<PaymentResponse>();
-    }
-
-    private static DateTimeOffset StartOfUtcDay(DateOnly date) => new(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+    private async Task<PaymentResponse> GetDetailAsync(Guid id, CancellationToken cancellationToken) =>
+        await paymentQueries.GetAsync(id, cancellationToken) ?? throw new AppNotFoundException(NotFoundMessages.Payment(id));
 }

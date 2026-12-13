@@ -1,6 +1,4 @@
-using System.Linq.Expressions;
 using System.Security.Cryptography;
-using Mapster;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.CurrentOrganization;
 using BoardingHouse.Application.Common.CurrentUser;
@@ -8,6 +6,7 @@ using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.DTOs.Leases;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
+using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Domain.Identity;
 using BoardingHouse.Domain.Leasing;
@@ -18,6 +17,7 @@ public class LeaseService(
     IUserRepository userRepository,
     IRoomRepository roomRepository,
     ILeaseRepository leaseRepository,
+    ILeaseQueries leaseQueries,
     IUtilityServiceRepository utilityServiceRepository,
     IUnitOfWork unitOfWork,
     IOrganizationScopeAccessor organizationScopeAccessor,
@@ -25,14 +25,6 @@ public class LeaseService(
     ICurrentOrganizationAccessor currentOrganizationAccessor,
     ILogger<LeaseService> logger) : ILeaseService
 {
-    private static readonly Dictionary<string, Expression<Func<Lease, object>>> SortableFields = new(StringComparer.OrdinalIgnoreCase)
-    {
-        [""] = l => l.StartDate,
-        ["startDate"] = l => l.StartDate,
-        ["createdAt"] = l => l.CreatedAt,
-        ["leaseCode"] = l => l.LeaseCode
-    };
-
     public async Task<PagedResult<LeaseResponse>> GetAllAsync(LeaseListQuery query, CancellationToken cancellationToken = default)
     {
         var organizationId = query.OrganizationId ?? currentOrganizationAccessor.OrganizationId;
@@ -49,33 +41,12 @@ public class LeaseService(
 
         var allowedOrganizationIds = organizationId is null && !scope.IsUnrestricted ? scope.OrganizationIds : null;
 
-        var sortField = SortableFields.GetValueOrDefault(query.SortBy ?? "", SortableFields[""]);
-
-        var paged = await leaseRepository.SearchAsync(
-            organizationId,
-            allowedOrganizationIds,
-            query.PropertyId,
-            query.RoomId,
-            query.Status,
-            query.TenantUserId,
-            query.Search,
-            query,
-            sortField,
-            query.SortOrder,
-            cancellationToken);
-
-        return new PagedResult<LeaseResponse>
-        {
-            Items = paged.Items.Adapt<List<LeaseResponse>>(),
-            Page = paged.Page,
-            PageSize = paged.PageSize,
-            TotalItems = paged.TotalItems
-        };
+        return await leaseQueries.SearchAsync(query, organizationId, allowedOrganizationIds, cancellationToken);
     }
 
     public async Task<LeaseResponse> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        var lease = await leaseRepository.GetByIdWithDetailsAsync(id, cancellationToken)
+        var lease = await leaseQueries.GetAsync(id, cancellationToken)
             ?? throw new AppNotFoundException(NotFoundMessages.Lease(id));
 
         await organizationScopeAccessor.EnsureScopeAsync(
@@ -86,7 +57,7 @@ public class LeaseService(
             cancellationToken
         );
 
-        return lease.Adapt<LeaseResponse>();
+        return lease;
     }
 
     public async Task<LeaseResponse> CreateAsync(CreateLeaseRequest request, CancellationToken cancellationToken = default)
@@ -352,9 +323,7 @@ public class LeaseService(
             NotFoundMessages.Lease(id),
             cancellationToken);
 
-        var histories = await leaseRepository.ListStatusHistoriesAsync(id, cancellationToken);
-
-        return histories.Adapt<List<LeaseStatusHistoryResponse>>();
+        return await leaseQueries.ListStatusHistoriesAsync(id, cancellationToken);
     }
 
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
@@ -420,13 +389,8 @@ public class LeaseService(
             roomId, await leaseRepository.ExistsByPreviousLeaseIdAsync(previousLeaseId, leaseId, cancellationToken));
     }
 
-    private async Task<LeaseResponse> GetDetailAsync(Guid id, CancellationToken cancellationToken)
-    {
-        var lease = await leaseRepository.GetByIdWithDetailsAsync(id, cancellationToken)
-            ?? throw new AppNotFoundException(NotFoundMessages.Lease(id));
-
-        return lease.Adapt<LeaseResponse>();
-    }
+    private async Task<LeaseResponse> GetDetailAsync(Guid id, CancellationToken cancellationToken) =>
+        await leaseQueries.GetAsync(id, cancellationToken) ?? throw new AppNotFoundException(NotFoundMessages.Lease(id));
 
     private static string GenerateLeaseCode() =>
         $"HD-{DateTime.UtcNow:yyMMddHHmmss}{RandomNumberGenerator.GetInt32(1_000_000):D6}";

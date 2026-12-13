@@ -42,19 +42,6 @@ public class RoleRepositoryTests
     }
 
     [Fact]
-    public async Task ListAllAsync_ReturnsAllRoles()
-    {
-        using var context = CreateContext();
-        context.Roles.AddRange(NewRole("admin"), NewRole("tenant"));
-        await context.SaveChangesAsync();
-
-        var repository = new RoleRepository(context);
-        var result = await repository.ListAllAsync();
-
-        Assert.Equal(2, result.Count);
-    }
-
-    [Fact]
     public async Task AddAsync_NewRole_PersistsToDatabase()
     {
         using var context = CreateContext();

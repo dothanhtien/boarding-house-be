@@ -1,6 +1,4 @@
-using Mapster;
 using System.Diagnostics;
-using System.Linq.Expressions;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.CurrentOrganization;
 using BoardingHouse.Application.Common.CurrentUser;
@@ -8,6 +6,7 @@ using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.DTOs.Invoices;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
+using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Invoicing;
@@ -20,6 +19,7 @@ public class InvoiceService(
     ILeaseRepository leaseRepository,
     IInvoiceRepository invoiceRepository,
     IPaymentRepository paymentRepository,
+    IInvoiceQueries invoiceQueries,
     InvoiceLateFeeResolver lateFeeResolver,
     IInvoiceGenerator invoiceGenerator,
     IUnitOfWork unitOfWork,
@@ -29,16 +29,6 @@ public class InvoiceService(
     ILogger<InvoiceService> logger) : IInvoiceService
 {
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
-
-    private static readonly Dictionary<string, Expression<Func<Invoice, object>>> SortableFields = new(StringComparer.OrdinalIgnoreCase)
-    {
-        [""] = i => i.BillingMonth,
-        ["billingMonth"] = i => i.BillingMonth,
-        ["dueDate"] = i => i.DueDate,
-        ["createdAt"] = i => i.CreatedAt,
-        ["invoiceNumber"] = i => i.InvoiceNumber,
-        ["totalAmount"] = i => i.TotalAmount
-    };
 
     public async Task<PagedResult<InvoiceResponse>> GetAllAsync(InvoiceListQuery query, CancellationToken cancellationToken = default)
     {
@@ -53,34 +43,13 @@ public class InvoiceService(
         }
 
         var allowedOrganizationIds = organizationId is null && !scope.IsUnrestricted ? scope.OrganizationIds : null;
-        var sortField = SortableFields.GetValueOrDefault(query.SortBy ?? "", SortableFields[""]);
 
-        var paged = await invoiceRepository.SearchAsync(
-            organizationId,
-            allowedOrganizationIds,
-            query.PropertyId,
-            query.RoomId,
-            query.LeaseId,
-            query.Status,
-            query.BillingMonth is { } month ? BillingMonth.FromFirstDay(month) : null,
-            query.Search,
-            query,
-            sortField,
-            query.SortOrder,
-            cancellationToken);
-
-        return new PagedResult<InvoiceResponse>
-        {
-            Items = paged.Items.Adapt<List<InvoiceResponse>>(),
-            Page = paged.Page,
-            PageSize = paged.PageSize,
-            TotalItems = paged.TotalItems
-        };
+        return await invoiceQueries.SearchAsync(query, organizationId, allowedOrganizationIds, cancellationToken);
     }
 
     public async Task<InvoiceDetailResponse> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        var invoice = await invoiceRepository.GetByIdWithDetailsAsync(id, cancellationToken)
+        var invoice = await invoiceQueries.GetAsync(id, cancellationToken)
             ?? throw new AppNotFoundException(NotFoundMessages.Invoice(id));
 
         await organizationScopeAccessor.EnsureScopeAsync(
@@ -90,7 +59,7 @@ public class InvoiceService(
             NotFoundMessages.Invoice(id),
             cancellationToken);
 
-        return invoice.Adapt<InvoiceDetailResponse>();
+        return invoice;
     }
 
     public async Task<InvoicePreviewResponse> PreviewAsync(CreateInvoiceRequest request, CancellationToken cancellationToken = default)
@@ -218,9 +187,7 @@ public class InvoiceService(
             NotFoundMessages.Invoice(id),
             cancellationToken);
 
-        var histories = await invoiceRepository.ListStatusHistoriesAsync(id, cancellationToken);
-
-        return histories.Adapt<List<InvoiceStatusHistoryResponse>>();
+        return await invoiceQueries.ListStatusHistoriesAsync(id, cancellationToken);
     }
 
     private static InvoicePreviewResponse ToPreviewResponse(
@@ -253,18 +220,16 @@ public class InvoiceService(
                     SourceId = line.SourceId
                 })
                 .ToList(),
-            Errors = calculation.Errors.Adapt<List<InvoiceIssueResponse>>(),
-            Warnings = calculation.Warnings.Adapt<List<InvoiceIssueResponse>>(),
+            Errors = calculation.Errors.Select(ToIssueResponse).ToList(),
+            Warnings = calculation.Warnings.Select(ToIssueResponse).ToList(),
             CanCreate = calculation.CanCreate
         };
 
-    private async Task<InvoiceDetailResponse> GetDetailAsync(Guid id, CancellationToken cancellationToken)
-    {
-        var invoice = await invoiceRepository.GetByIdWithDetailsAsync(id, cancellationToken)
-            ?? throw new AppNotFoundException(NotFoundMessages.Invoice(id));
+    private static InvoiceIssueResponse ToIssueResponse(InvoiceIssue issue) =>
+        new() { Code = issue.Code, Message = issue.Message, ServiceId = issue.ServiceId };
 
-        return invoice.Adapt<InvoiceDetailResponse>();
-    }
+    private async Task<InvoiceDetailResponse> GetDetailAsync(Guid id, CancellationToken cancellationToken) =>
+        await invoiceQueries.GetAsync(id, cancellationToken) ?? throw new AppNotFoundException(NotFoundMessages.Invoice(id));
 
     private static Dictionary<string, string[]> ToErrors(IEnumerable<InvoiceIssue> issues) =>
         issues

@@ -1,5 +1,4 @@
 using FluentValidation;
-using Mapster;
 using Microsoft.Extensions.DependencyInjection;
 using BoardingHouse.Application.Events;
 using BoardingHouse.Application.Jobs;
@@ -12,12 +11,6 @@ namespace BoardingHouse.Application;
 
 public static class DependencyInjection
 {
-    private static readonly Lazy<bool> MappingsRegistered = new(() =>
-    {
-        TypeAdapterConfig.GlobalSettings.Scan(typeof(DependencyInjection).Assembly);
-        return true;
-    });
-
     public static IServiceCollection AddApplication(this IServiceCollection services)
     {
         services.AddScoped<IAuthService, AuthService>();
@@ -65,8 +58,6 @@ public static class DependencyInjection
         services.AddScoped<MarkOverdueInvoicesJob>();
         services.AddScoped<GenerateDueInvoicesJob>();
         services.AddScoped<VoidExpiredOnlinePaymentsJob>();
-
-        _ = MappingsRegistered.Value;
 
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
 

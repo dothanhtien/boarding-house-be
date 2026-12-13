@@ -1,9 +1,9 @@
-using Mapster;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.CurrentUser;
 using BoardingHouse.Application.DTOs.PaymentGateways;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
+using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services.Security;
 using BoardingHouse.Domain.Payments;
@@ -13,6 +13,7 @@ namespace BoardingHouse.Application.Services;
 public class OrganizationPaymentGatewayService(
     IOrganizationPaymentGatewayRepository organizationPaymentGatewayRepository,
     IOrganizationRepository organizationRepository,
+    IPaymentQueries paymentQueries,
     ISecretProtector secretProtector,
     IUnitOfWork unitOfWork,
     ICurrentUserAccessor currentUserAccessor,
@@ -29,9 +30,7 @@ public class OrganizationPaymentGatewayService(
             organizationId, PermissionResources.OrganizationSetting, PermissionActions.Read, cancellationToken: cancellationToken);
         await EnsureOrganizationExistsAsync(organizationId, cancellationToken);
 
-        var accounts = await organizationPaymentGatewayRepository.ListByOrganizationIdAsync(organizationId, cancellationToken);
-
-        return accounts.Adapt<List<OrganizationPaymentGatewayResponse>>();
+        return await paymentQueries.ListGatewayAccountsAsync(organizationId, cancellationToken);
     }
 
     public async Task<OrganizationPaymentGatewayResponse> UpsertAsync(
@@ -85,7 +84,8 @@ public class OrganizationPaymentGatewayService(
             "Payment gateway {Gateway} saved for organization {OrganizationId} (active: {IsActive}, secret changed: {SecretChanged}, credentials version: {CredentialsVersion})",
             gateway, organizationId, account.IsActive, secretEncrypted is not null, account.CredentialsVersion);
 
-        return account.Adapt<OrganizationPaymentGatewayResponse>();
+        return await paymentQueries.GetGatewayAccountAsync(organizationId, gateway, cancellationToken)
+            ?? throw new InvalidOperationException($"Payment gateway {gateway} of organization '{organizationId}' was not saved");
     }
 
     private async Task EnsureOrganizationExistsAsync(Guid organizationId, CancellationToken cancellationToken)

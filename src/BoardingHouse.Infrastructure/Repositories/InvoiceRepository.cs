@@ -1,11 +1,8 @@
 using Microsoft.EntityFrameworkCore;
-using System.Linq.Expressions;
-using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Invoicing;
 using BoardingHouse.Infrastructure.Persistence;
-using BoardingHouse.Infrastructure.Persistence.Listing;
 
 namespace BoardingHouse.Infrastructure.Repositories;
 
@@ -59,21 +56,6 @@ public class InvoiceRepository(AppDbContext context) : Repository<Invoice>(conte
             .Select(i => i.Id)
             .ToListAsync(cancellationToken);
 
-    public Task<List<InvoiceStatusHistory>> ListStatusHistoriesAsync(Guid invoiceId, CancellationToken cancellationToken = default) =>
-        Context.InvoiceStatusHistories
-            .AsNoTracking()
-            .Where(h => h.InvoiceId == invoiceId)
-            .OrderBy(h => h.ChangedAt)
-            .ThenBy(h => h.Id)
-            .ToListAsync(cancellationToken);
-
-    public Task<Invoice?> GetByIdWithDetailsAsync(Guid id, CancellationToken cancellationToken = default) =>
-        WithLeaseDetails(Context.Invoices.IgnoreQueryFilters().Where(i => i.DeletedAt == null))
-            .AsNoTracking()
-            .Include(i => i.Items)
-            .AsSingleQuery()
-            .FirstOrDefaultAsync(i => i.Id == id, cancellationToken);
-
     public async Task<int> NextNumberAsync(
         Guid organizationId, BillingMonth billingMonth, CancellationToken cancellationToken = default)
     {
@@ -91,75 +73,10 @@ public class InvoiceRepository(AppDbContext context) : Repository<Invoice>(conte
         return numbers.Single();
     }
 
-    public async Task<PagedResult<Invoice>> SearchAsync(
-        Guid? organizationId,
-        IReadOnlySet<Guid>? allowedOrganizationIds,
-        Guid? propertyId,
-        Guid? roomId,
-        Guid? leaseId,
-        InvoiceStatus? status,
-        BillingMonth? billingMonth,
-        string? search,
-        PageRequest pageRequest,
-        Expression<Func<Invoice, object>> sortField,
-        SortOrder sortOrder,
-        CancellationToken cancellationToken = default)
-    {
-        var invoices = WithLeaseDetails(Context.Invoices.IgnoreQueryFilters().Where(i => i.DeletedAt == null))
-            .AsNoTracking();
-
-        if (organizationId is not null)
-        {
-            invoices = invoices.Where(i => i.OrganizationId == organizationId);
-        }
-        else if (allowedOrganizationIds is not null)
-        {
-            invoices = invoices.Where(i => allowedOrganizationIds.Contains(i.OrganizationId));
-        }
-
-        if (propertyId is not null)
-        {
-            invoices = invoices.Where(i => i.Lease!.Room!.PropertyId == propertyId);
-        }
-
-        if (roomId is not null)
-        {
-            invoices = invoices.Where(i => i.Lease!.RoomId == roomId);
-        }
-
-        if (leaseId is not null)
-        {
-            invoices = invoices.Where(i => i.LeaseId == leaseId);
-        }
-
-        if (status is not null)
-        {
-            invoices = invoices.Where(i => i.Status == status);
-        }
-
-        if (billingMonth is { } month)
-        {
-            invoices = invoices.Where(i => i.BillingMonth == month);
-        }
-
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var pattern = LikePattern.Contains(search.Trim());
-            invoices = invoices.Where(i =>
-                EF.Functions.ILike(i.InvoiceNumber, pattern, LikePattern.EscapeCharacter)
-                || EF.Functions.ILike(i.Lease!.LeaseCode, pattern, LikePattern.EscapeCharacter));
-        }
-
-        return await invoices.ToPagedResultAsync(pageRequest, sortField, sortOrder, cancellationToken);
-    }
-
     public Task<string?> FindLiveInvoiceNumberBySourceAsync(
         InvoiceItemSourceType sourceType, Guid sourceId, CancellationToken cancellationToken = default) =>
         InvoiceItemQueries.Live(Context)
             .Where(i => i.SourceType == sourceType && i.SourceId == sourceId)
             .Select(i => i.Invoice!.InvoiceNumber)
             .FirstOrDefaultAsync(cancellationToken);
-
-    private static IQueryable<Invoice> WithLeaseDetails(IQueryable<Invoice> invoices) =>
-        invoices.Include(i => i.Lease!).ThenInclude(l => l.Room!).ThenInclude(r => r.Property);
 }

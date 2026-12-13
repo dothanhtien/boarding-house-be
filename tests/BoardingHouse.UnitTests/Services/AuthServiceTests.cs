@@ -2,9 +2,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
-using BoardingHouse.Domain.Organizations;
 using BoardingHouse.UnitTests.Common;
-using BoardingHouse.Application.Common;
 using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Exceptions;
@@ -12,7 +10,6 @@ using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services;
-using BoardingHouse.Application.Services.Storage;
 using BoardingHouse.Infrastructure.Services.Security;
 
 namespace BoardingHouse.UnitTests.Services;
@@ -24,17 +21,19 @@ public class AuthServiceTests
     private readonly Mock<ITokenService> _tokenService = new();
     private readonly Mock<IUnitOfWork> _unitOfWork = new();
     private readonly Mock<IUserQueries> _userQueries = new();
+    private readonly Dictionary<Guid, User> _users = [];
     private static readonly BcryptPasswordHasher Hasher = new(workFactor: 4);
     private readonly AuthService _authService;
 
     public AuthServiceTests()
     {
-        MapsterTestSupport.EnsureUserMappingRegistered();
-
         _tokenService.SetupGet(t => t.RefreshTokenLifetime).Returns(TimeSpan.FromDays(7));
         _userQueries
-            .Setup(q => q.GetTenantOrganizationsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
+            .Setup(q => q.GetAsync(It.IsAny<Guid>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid id, DateOnly _, CancellationToken _) => _users.TryGetValue(id, out var user) ? ResponseOf(user) : null);
+        _userRepository
+            .Setup(r => r.AddAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()))
+            .Callback<User, CancellationToken>((user, _) => _users[user.Id] = user);
 
         _authService = new AuthService(
             _userRepository.Object,
@@ -42,10 +41,19 @@ public class AuthServiceTests
             _userQueries.Object,
             _unitOfWork.Object,
             _tokenService.Object,
-            new Mock<IStorageProvider>().Object,
             Hasher,
             NullLogger<AuthService>.Instance);
     }
+
+    private static UserResponse ResponseOf(User user) => new()
+    {
+        Id = user.Id,
+        Email = user.Email,
+        Phone = user.Phone,
+        FullName = user.FullName,
+        IsActive = user.IsActive,
+        CreatedAt = user.CreatedAt
+    };
 
     [Fact]
     public async Task RegisterAsync_EmailAlreadyExists_ThrowsAppConflictException()
@@ -92,55 +100,19 @@ public class AuthServiceTests
     }
 
     [Fact]
-    public async Task GetCurrentUserAsync_UserExists_ReturnsUserResponse_WithPlatformRoleAndOrganizations()
+    public async Task GetCurrentUserAsync_UserExists_ReturnsReadModelResponse()
     {
-        var user = TestEntities.New<User>(new { Email = "user@test.com", PasswordHash = "hash", FullName = "Test User", CreatedBy = SentinelActors.System });
-        var platformAdminRole = TestEntities.New<Role>(new { Slug = RoleSlugs.PlatformAdmin, Name = "Platform Admin", Scope = RoleScope.Platform, CreatedBy = SentinelActors.System });
-        var organizationRole = TestEntities.New<Role>(new { Slug = RoleSlugs.OrganizationAdmin, Name = "Organization Admin", Scope = RoleScope.Organization, CreatedBy = SentinelActors.System });
-        var organization = TestEntities.New<Organization>(new { Name = "Test Org", CreatedBy = SentinelActors.System });
-        TestEntities.Set(user, new
-        {
-            UserRoles = new List<UserRole>
-            {
-                TestEntities.New<UserRole>(new { UserId = user.Id, User = user, RoleId = platformAdminRole.Id, Role = platformAdminRole, CreatedBy = SentinelActors.System })
-            },
-            OrganizationMembers = new List<OrganizationMember>
-            {
-                TestMembers.WithNavigations(OrganizationMember.Create(organization.Id, user.Id, organizationRole, SentinelActors.System), organization, user, organizationRole)
-            }
-        });
+        var expected = new UserResponse { Id = Guid.NewGuid(), FullName = "Test User", IsActive = true, CreatedAt = DateTimeOffset.UtcNow };
+        _userQueries.Setup(q => q.GetAsync(expected.Id, It.IsAny<DateOnly>(), It.IsAny<CancellationToken>())).ReturnsAsync(expected);
 
-        _userRepository.Setup(r => r.GetByIdWithRolesAndOrganizationsAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
+        var response = await _authService.GetCurrentUserAsync(expected.Id);
 
-        var response = await _authService.GetCurrentUserAsync(user.Id);
-
-        Assert.Equal(user.Id, response.Id);
-        Assert.Equal(RoleSlugs.PlatformAdmin, response.PlatformRole?.Slug);
-        var organizationEntry = Assert.Single(response.Organizations);
-        Assert.Equal(organization.Id, organizationEntry.OrganizationId);
-        Assert.Equal(RoleSlugs.OrganizationAdmin, organizationEntry.RoleSlug);
-    }
-
-    [Fact]
-    public async Task GetCurrentUserAsync_UserIsTenant_ReturnsTenantOrganizations()
-    {
-        var user = TestEntities.New<User>(new { Email = "tenant@test.com", PasswordHash = "hash", FullName = "Tenant", CreatedBy = SentinelActors.System });
-        var tenantOrganization = new UserTenantOrganizationResponse { OrganizationId = Guid.NewGuid(), OrganizationName = "Org A", HasActiveLease = true };
-        _userRepository.Setup(r => r.GetByIdWithRolesAndOrganizationsAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
-        _userQueries
-            .Setup(q => q.GetTenantOrganizationsAsync(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Single() == user.Id), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<Guid, List<UserTenantOrganizationResponse>> { [user.Id] = [tenantOrganization] });
-
-        var response = await _authService.GetCurrentUserAsync(user.Id);
-
-        Assert.Equal(tenantOrganization, Assert.Single(response.TenantOrganizations));
+        Assert.Same(expected, response);
     }
 
     [Fact]
     public async Task GetCurrentUserAsync_UserNotFound_ThrowsAppUnauthorizedException()
     {
-        _userRepository.Setup(r => r.GetByIdWithRolesAndOrganizationsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((EntityWithMedia<User>?)null);
-
         await Assert.ThrowsAsync<AppUnauthorizedException>(() => _authService.GetCurrentUserAsync(Guid.NewGuid()));
     }
 
@@ -154,7 +126,8 @@ public class AuthServiceTests
             FullName = "Test User",
             CreatedBy = SentinelActors.System
         });
-        _userRepository.Setup(r => r.GetByEmailWithRolesAndOrganizationsAsync("user@test.com", It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
+        _userRepository.Setup(r => r.GetByEmailAsync("user@test.com", It.IsAny<CancellationToken>())).ReturnsAsync(user);
+        _users[user.Id] = user;
 
         var request = new LoginRequest { Identifier = "user@test.com", Password = "wrong-password" };
 
@@ -173,7 +146,8 @@ public class AuthServiceTests
             IsActive = false,
             CreatedBy = SentinelActors.System
         });
-        _userRepository.Setup(r => r.GetByEmailWithRolesAndOrganizationsAsync("user@test.com", It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
+        _userRepository.Setup(r => r.GetByEmailAsync("user@test.com", It.IsAny<CancellationToken>())).ReturnsAsync(user);
+        _users[user.Id] = user;
 
         var request = new LoginRequest { Identifier = "user@test.com", Password = "password1" };
 
@@ -186,7 +160,8 @@ public class AuthServiceTests
     {
         var user = TestEntities.New<User>(new { Email = "user@test.com", PasswordHash = Hasher.Hash("password1"), FullName = "Test User", CreatedBy = SentinelActors.System });
         var accessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(15);
-        _userRepository.Setup(r => r.GetByEmailWithRolesAndOrganizationsAsync("user@test.com", It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
+        _userRepository.Setup(r => r.GetByEmailAsync("user@test.com", It.IsAny<CancellationToken>())).ReturnsAsync(user);
+        _users[user.Id] = user;
         _tokenService.Setup(t => t.GenerateAccessToken(It.IsAny<User>())).Returns(("access-token", accessTokenExpiresAt));
         _tokenService.Setup(t => t.GenerateRefreshToken()).Returns("refresh-token");
         _tokenService.Setup(t => t.HashToken(It.IsAny<string>())).Returns("refresh-token-hash");
@@ -315,7 +290,8 @@ public class AuthServiceTests
     public async Task LoginAsync_ByPhone_NormalizesAndLooksUpByPhone()
     {
         var user = TestEntities.New<User>(new { Phone = "0912345678", PasswordHash = Hasher.Hash("password1"), FullName = "Tenant", CreatedBy = SentinelActors.System });
-        _userRepository.Setup(r => r.GetByPhoneWithRolesAndOrganizationsAsync("0912345678", It.IsAny<CancellationToken>())).ReturnsAsync(new EntityWithMedia<User>(user, null));
+        _userRepository.Setup(r => r.GetByPhoneAsync("0912345678", It.IsAny<CancellationToken>())).ReturnsAsync(user);
+        _users[user.Id] = user;
         _tokenService.Setup(t => t.GenerateAccessToken(It.IsAny<User>())).Returns(("access-token", DateTimeOffset.UtcNow.AddMinutes(15)));
         _tokenService.Setup(t => t.GenerateRefreshToken()).Returns("refresh-token");
         _tokenService.Setup(t => t.HashToken(It.IsAny<string>())).Returns("refresh-token-hash");
@@ -324,13 +300,13 @@ public class AuthServiceTests
 
         Assert.Null(response.User.Email);
         Assert.Equal("0912345678", response.User.Phone);
-        _userRepository.Verify(r => r.GetByEmailWithRolesAndOrganizationsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _userRepository.Verify(r => r.GetByEmailAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
     public async Task LoginAsync_ByPhoneUnknown_ThrowsAppUnauthorizedException()
     {
-        _userRepository.Setup(r => r.GetByPhoneWithRolesAndOrganizationsAsync("0912345678", It.IsAny<CancellationToken>())).ReturnsAsync((EntityWithMedia<User>?)null);
+        _userRepository.Setup(r => r.GetByPhoneAsync("0912345678", It.IsAny<CancellationToken>())).ReturnsAsync((User?)null);
 
         var ex = await Assert.ThrowsAsync<AppUnauthorizedException>(() =>
             _authService.LoginAsync(new LoginRequest { Identifier = "0912345678", Password = "password1" }, null, null));

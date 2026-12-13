@@ -1,4 +1,3 @@
-using System.Linq.Expressions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -10,6 +9,7 @@ using BoardingHouse.Application.DTOs.Payments;
 using BoardingHouse.Application.Events;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
+using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services;
 using BoardingHouse.Domain.Common;
@@ -28,6 +28,7 @@ public class PaymentServiceTests
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
 
     private readonly Mock<IPaymentRepository> _paymentRepository = new();
+    private readonly Mock<IPaymentQueries> _paymentQueries = new();
     private readonly Mock<IInvoiceRepository> _invoiceRepository = new();
     private readonly Mock<ILeaseRepository> _leaseRepository = new();
     private readonly Mock<IPropertyRepository> _propertyRepository = new();
@@ -43,7 +44,6 @@ public class PaymentServiceTests
 
     public PaymentServiceTests()
     {
-        MapsterTestSupport.EnsureUserMappingRegistered();
         _currentUserAccessor.SetupGet(a => a.RequiredUser).Returns(_actor);
 
         // What UnitOfWork does when it saves: the events of the tracked payments reach InvoicePaymentHandler
@@ -68,15 +68,13 @@ public class PaymentServiceTests
             .Callback((Payment payment, CancellationToken _) => _payments[payment.Id] = payment)
             .Returns(Task.CompletedTask);
 
-        // What the repository's Include does: the payment comes back with its invoice (→ lease → room → property)
-        _paymentRepository
-            .Setup(r => r.GetByIdWithDetailsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid id, CancellationToken _) => _payments.TryGetValue(id, out var payment)
-                ? TestEntities.Set(payment, new { Invoice = _invoices[payment.InvoiceId!.Value] })
-                : null);
+        _paymentQueries
+            .Setup(q => q.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid id, CancellationToken _) => _payments.TryGetValue(id, out var payment) ? ResponseOf(payment) : null);
 
         _paymentService = new PaymentService(
             _paymentRepository.Object,
+            _paymentQueries.Object,
             _invoiceRepository.Object,
             _leaseRepository.Object,
             new InvoiceLateFeeResolver(_propertyRepository.Object, Mock.Of<IOrganizationSettingsRepository>()),
@@ -86,7 +84,7 @@ public class PaymentServiceTests
             _currentOrganizationAccessor.Object,
             NullLogger<PaymentService>.Instance);
 
-        SetupSearchReturns([]);
+        SetupSearchReturns(new PagedResult<PaymentResponse> { Items = [], Page = 1, PageSize = 20, TotalItems = 0 });
     }
 
     private static User NewUser(string fullName) => TestEntities.New<User>(new
@@ -96,6 +94,41 @@ public class PaymentServiceTests
         FullName = fullName,
         CreatedBy = SentinelActors.System
     });
+
+    // What the read model returns for the payment as it is when the service reads it back
+    private PaymentResponse ResponseOf(Payment payment)
+    {
+        var invoice = _invoices[payment.InvoiceId!.Value];
+        return new PaymentResponse
+        {
+            Id = payment.Id,
+            OrganizationId = invoice.OrganizationId,
+            PropertyId = Guid.Empty,
+            PropertyName = "Sunrise House",
+            RoomId = Guid.Empty,
+            RoomNumber = "101",
+            LeaseId = invoice.LeaseId,
+            LeaseCode = "HD-001",
+            InvoiceId = invoice.Id,
+            InvoiceNumber = invoice.InvoiceNumber,
+            PayerUserId = payment.PayerUserId,
+            PayerNameOverride = payment.PayerNameOverride,
+            PayerName = payment.PayerNameOverride,
+            Amount = payment.Amount,
+            Method = payment.Method,
+            Status = payment.Status,
+            TransactionReference = payment.TransactionReference,
+            PaymentDate = payment.PaymentDate,
+            ConfirmedBy = payment.ConfirmedBy,
+            ConfirmedAt = payment.ConfirmedAt,
+            VoidedBy = payment.VoidedBy,
+            VoidedAt = payment.VoidedAt,
+            VoidReason = payment.VoidReason,
+            Note = payment.Note,
+            CreatedBy = payment.CreatedBy,
+            CreatedAt = payment.CreatedAt
+        };
+    }
 
     private static OrganizationScope Unrestricted() => new() { IsUnrestricted = true, OrganizationIds = new HashSet<Guid>() };
 
@@ -185,33 +218,17 @@ public class PaymentServiceTests
     }
 
     private sealed record SearchCall(
-        Guid? OrganizationId,
-        IReadOnlySet<Guid>? AllowedOrganizationIds,
-        Guid? PropertyId,
-        PaymentMethod? Method,
-        PaymentStatus? Status,
-        DateTimeOffset? PaidFrom,
-        DateTimeOffset? PaidBefore,
-        string? Search,
-        Expression<Func<Payment, object>> SortField,
-        SortOrder SortOrder);
+        PaymentListQuery Query, Guid? OrganizationId, IReadOnlySet<Guid>? AllowedOrganizationIds);
 
     private SearchCall? _search;
 
-    private void SetupSearchReturns(List<Payment> items) =>
-        _paymentRepository
-            .Setup(r => r.SearchAsync(
-                It.IsAny<Guid?>(), It.IsAny<IReadOnlySet<Guid>?>(), It.IsAny<Guid?>(), It.IsAny<PaymentMethod?>(),
-                It.IsAny<PaymentStatus?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<string?>(),
-                It.IsAny<PageRequest>(), It.IsAny<Expression<Func<Payment, object>>>(), It.IsAny<SortOrder>(),
-                It.IsAny<CancellationToken>()))
-            .Callback((Guid? organizationId, IReadOnlySet<Guid>? allowedOrganizationIds, Guid? propertyId,
-                PaymentMethod? method, PaymentStatus? status, DateTimeOffset? paidFrom, DateTimeOffset? paidBefore,
-                string? search, PageRequest _, Expression<Func<Payment, object>> sortField, SortOrder sortOrder,
-                CancellationToken _) =>
-                _search = new SearchCall(organizationId, allowedOrganizationIds, propertyId, method, status,
-                    paidFrom, paidBefore, search, sortField, sortOrder))
-            .ReturnsAsync(new PagedResult<Payment> { Items = items, Page = 1, PageSize = 20, TotalItems = items.Count });
+    private void SetupSearchReturns(PagedResult<PaymentResponse> result) =>
+        _paymentQueries
+            .Setup(q => q.SearchAsync(
+                It.IsAny<PaymentListQuery>(), It.IsAny<Guid?>(), It.IsAny<IReadOnlySet<Guid>?>(), It.IsAny<CancellationToken>()))
+            .Callback((PaymentListQuery query, Guid? organizationId, IReadOnlySet<Guid>? allowed, CancellationToken _) =>
+                _search = new SearchCall(query, organizationId, allowed))
+            .ReturnsAsync(result);
 
     private void SetupPaymentForUpdate(Payment payment)
     {
@@ -402,28 +419,18 @@ public class PaymentServiceTests
     }
 
     [Fact]
-    public async Task GetByIdAsync_MapsTheInvoiceLeaseAndPayer()
+    public async Task GetByIdAsync_PaymentOfAnAllowedOrganization_ReturnsTheReadModelResponse()
     {
         var invoice = SetupInvoice();
-        var payer = NewUser("Representative");
-        var payment = AddPayment(invoice, payerUserId: payer.Id);
-        TestEntities.Set(payment, new { PayerUser = payer });
+        var payment = AddPayment(invoice);
         SetupScope(PermissionActions.Read, Restricted(invoice.OrganizationId));
 
         var result = await _paymentService.GetByIdAsync(payment.Id);
 
         Assert.Equal(payment.Id, result.Id);
         Assert.Equal(invoice.OrganizationId, result.OrganizationId);
-        Assert.Equal(invoice.Id, result.InvoiceId);
-        Assert.Equal("INV-202606-0001", result.InvoiceNumber);
-        Assert.Equal(invoice.LeaseId, result.LeaseId);
-        Assert.Equal(invoice.Lease!.LeaseCode, result.LeaseCode);
-        Assert.Equal("101", result.RoomNumber);
-        Assert.Equal("Sunrise House", result.PropertyName);
-        Assert.Equal(payer.Id, result.PayerUserId);
-        Assert.Equal("Representative", result.PayerName);
-        Assert.Equal(1_000_000, result.Amount);
-        Assert.Equal(PaymentMethod.Cash, result.Method);
+        _organizationScopeAccessor.Verify(
+            a => a.GetScopeAsync(PermissionResources.Payment, PermissionActions.Read, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -622,29 +629,27 @@ public class PaymentServiceTests
         var ex = await Assert.ThrowsAsync<AppNotFoundException>(() => _paymentService.GetByInvoiceAsync(invoice.Id));
 
         Assert.Equal(NotFoundMessages.Invoice(invoice.Id), ex.Message);
-        _paymentRepository.Verify(
-            r => r.ListByInvoiceIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _paymentQueries.Verify(
+            q => q.ListByInvoiceAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
-    public async Task GetByInvoiceAsync_MapsThePaymentsInTheRepositoryOrder()
+    public async Task GetByInvoiceAsync_InvoiceOfAnAllowedOrganization_ReturnsTheReadModelList()
     {
         var invoice = SetupInvoice();
-        var first = TestEntities.Set(AddPayment(invoice, amount: 1_000_000), new { Invoice = invoice });
-        var second = TestEntities.Set(AddPayment(invoice, amount: 500_000), new { Invoice = invoice });
+        var first = ResponseOf(AddPayment(invoice, amount: 1_000_000));
+        var second = ResponseOf(AddPayment(invoice, amount: 500_000));
         _invoiceRepository
             .Setup(r => r.GetOrganizationIdAsync(invoice.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(invoice.OrganizationId);
-        _paymentRepository
-            .Setup(r => r.ListByInvoiceIdAsync(invoice.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<Payment> { first, second });
+        _paymentQueries
+            .Setup(q => q.ListByInvoiceAsync(invoice.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([first, second]);
         SetupScope(PermissionActions.Read, Restricted(invoice.OrganizationId));
 
         var result = await _paymentService.GetByInvoiceAsync(invoice.Id);
 
-        Assert.Equal([first.Id, second.Id], result.Select(p => p.Id));
-        Assert.Equal([1_000_000m, 500_000m], result.Select(p => p.Amount));
-        Assert.All(result, p => Assert.Equal("INV-202606-0001", p.InvoiceNumber));
+        Assert.Equal([first, second], result);
     }
 
     [Fact]
@@ -656,7 +661,6 @@ public class PaymentServiceTests
 
         Assert.Null(_search!.OrganizationId);
         Assert.Null(_search.AllowedOrganizationIds);
-        Assert.Equal(SortOrder.Desc, _search.SortOrder);
     }
 
     [Fact]
@@ -698,68 +702,16 @@ public class PaymentServiceTests
     }
 
     [Fact]
-    public async Task GetAllAsync_PassesTheFiltersAndTurnsTheDatesIntoAHalfOpenUtcRange()
+    public async Task GetAllAsync_PassesTheQueryToTheReadModelAndReturnsItsPage()
     {
-        var propertyId = Guid.NewGuid();
+        var page = new PagedResult<PaymentResponse> { Items = [], Page = 2, PageSize = 10, TotalItems = 11 };
+        SetupSearchReturns(page);
         SetupScope(PermissionActions.Read, Unrestricted());
+        var query = new PaymentListQuery { Method = PaymentMethod.BankTransfer, From = new DateOnly(2026, 6, 1), Page = 2, PageSize = 10 };
 
-        await _paymentService.GetAllAsync(new PaymentListQuery
-        {
-            PropertyId = propertyId,
-            Method = PaymentMethod.BankTransfer,
-            Status = PaymentStatus.Confirmed,
-            From = new DateOnly(2026, 6, 1),
-            To = new DateOnly(2026, 6, 30),
-            Search = "INV-202606",
-            SortBy = "amount",
-            SortOrder = SortOrder.Asc
-        });
+        var result = await _paymentService.GetAllAsync(query);
 
-        Assert.Equal(propertyId, _search!.PropertyId);
-        Assert.Equal(PaymentMethod.BankTransfer, _search.Method);
-        Assert.Equal(PaymentStatus.Confirmed, _search.Status);
-        Assert.Equal(new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero), _search.PaidFrom);
-        Assert.Equal(new DateTimeOffset(2026, 7, 1, 0, 0, 0, TimeSpan.Zero), _search.PaidBefore);
-        Assert.Equal("INV-202606", _search.Search);
-        Assert.Equal(SortOrder.Asc, _search.SortOrder);
-        Assert.Equal("p => Convert(p.Amount, Object)", _search.SortField.ToString());
-    }
-
-    [Fact]
-    public async Task GetAllAsync_MapsTheItems()
-    {
-        var invoice = SetupInvoice();
-        var payment = TestEntities.Set(AddPayment(invoice), new { Invoice = invoice });
-        SetupSearchReturns([payment]);
-        SetupScope(PermissionActions.Read, Unrestricted());
-
-        var result = await _paymentService.GetAllAsync(new PaymentListQuery());
-
-        var item = Assert.Single(result.Items);
-        Assert.Equal(payment.Id, item.Id);
-        Assert.Equal("INV-202606-0001", item.InvoiceNumber);
-        Assert.Equal(1, result.TotalItems);
-    }
-
-    [Fact]
-    public async Task GetAllAsync_UnknownSortByAndOnlyFrom_SortsByPaymentDateWithAnOpenEndedRange()
-    {
-        SetupScope(PermissionActions.Read, Unrestricted());
-
-        await _paymentService.GetAllAsync(new PaymentListQuery { From = new DateOnly(2026, 6, 1), SortBy = "payerName" });
-
-        Assert.Equal(new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero), _search!.PaidFrom);
-        Assert.Null(_search.PaidBefore);
-        Assert.Equal("p => Convert(p.PaymentDate, Object)", _search.SortField.ToString());
-    }
-
-    [Fact]
-    public async Task GetAllAsync_ToIsTheLastRepresentableDate_SearchesWithoutAnUpperBound()
-    {
-        SetupScope(PermissionActions.Read, Unrestricted());
-
-        await _paymentService.GetAllAsync(new PaymentListQuery { To = DateOnly.MaxValue });
-
-        Assert.Null(_search!.PaidBefore);
+        Assert.Same(page, result);
+        Assert.Same(query, _search!.Query);
     }
 }

@@ -1,5 +1,3 @@
-using System.Linq.Expressions;
-using Mapster;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.Common.CurrentUser;
@@ -7,6 +5,7 @@ using BoardingHouse.Application.DTOs.Organizations;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Mappings;
 using BoardingHouse.Application.Persistence;
+using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services.Caching;
 using BoardingHouse.Domain.Identity;
@@ -15,46 +14,21 @@ using BoardingHouse.Domain.Organizations;
 namespace BoardingHouse.Application.Services;
 
 public class OrganizationMemberService(
-    IOrganizationMemberRepository organizationMemberRepository,
     IOrganizationRepository organizationRepository,
     IUserRepository userRepository,
     IRoleRepository roleRepository,
+    IOrganizationQueries organizationQueries,
     IUnitOfWork unitOfWork,
     ICurrentUserAccessor currentUserAccessor,
     IOrganizationMembershipCache organizationMembershipCache,
     ILogger<OrganizationMemberService> logger) : IOrganizationMemberService
 {
-    private static readonly Dictionary<string, Expression<Func<OrganizationMember, object>>> SortableFields =
-    new(StringComparer.OrdinalIgnoreCase)
-    {
-        [""] = m => m.CreatedAt,
-        ["createdAt"] = m => m.CreatedAt,
-        ["userEmail"] = m => m.User!.Email!,
-        ["userFullName"] = m => m.User!.FullName,
-        ["roleName"] = m => m.Role!.Name
-    };
-
     public async Task<PagedResult<OrganizationMemberResponse>> GetByOrganizationIdAsync(
         Guid organizationId, OrganizationMemberListQuery query, CancellationToken cancellationToken = default)
     {
         await EnsureOrganizationExistsAsync(organizationId, cancellationToken);
 
-        var sortField = SortableFields.GetValueOrDefault(query.SortBy ?? "", SortableFields[""]);
-        var paged = await organizationMemberRepository.SearchByOrganizationIdAsync(
-            organizationId,
-            query.Search,
-            query,
-            sortField,
-            query.SortOrder,
-            cancellationToken);
-
-        return new PagedResult<OrganizationMemberResponse>
-        {
-            Items = paged.Items.Adapt<List<OrganizationMemberResponse>>(),
-            Page = paged.Page,
-            PageSize = paged.PageSize,
-            TotalItems = paged.TotalItems
-        };
+        return await organizationQueries.SearchMembersAsync(organizationId, query, cancellationToken);
     }
 
     public async Task<OrganizationMemberResponse> AddAsync(
