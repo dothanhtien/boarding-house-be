@@ -5,8 +5,6 @@ namespace BoardingHouse.Application.Repositories;
 
 public interface ILeaseRepository : IRepository<Lease>
 {
-    Task<List<Lease>> ListActiveOfMonthByRoomIdsAsync(
-        IReadOnlyCollection<Guid> roomIds, BillingMonth month, CancellationToken cancellationToken = default);
     Task<Lease?> GetAggregateForUpdateAsync(Guid id, CancellationToken cancellationToken = default);
     Task<Lease?> GetByIdForBillingAsync(Guid id, bool forUpdate, CancellationToken cancellationToken = default);
     Task<Lease?> GetByIdWithTenantsForDeleteAsync(Guid id, CancellationToken cancellationToken = default);
@@ -17,7 +15,6 @@ public interface ILeaseRepository : IRepository<Lease>
     Task<Guid?> GetOrganizationIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<bool> ExistsActiveByRoomIdAsync(Guid roomId, CancellationToken cancellationToken = default);
     Task<int> CountCurrentTenantsOfActiveLeaseByRoomIdAsync(Guid roomId, CancellationToken cancellationToken = default);
-    Task<int> CountTenantsInMonthAsync(Guid leaseId, BillingMonth month, CancellationToken cancellationToken = default);
     Task<bool> ExistsOpenByRoomIdAsync(Guid roomId, CancellationToken cancellationToken = default);
     Task<List<Guid>> ListIdsToExpireAsync(DateOnly today, CancellationToken cancellationToken = default);
     Task<List<Lease>> ListToBillByPropertyAsync(
@@ -33,8 +30,6 @@ public interface ILeaseRepository : IRepository<Lease>
         Guid userId, IReadOnlySet<Guid>? allowedOrganizationIds, CancellationToken cancellationToken = default);
     Task<List<LeaseTenant>> ListTenantsAsync(Guid leaseId, CancellationToken cancellationToken = default);
     Task<List<LeaseUtilityService>> ListUtilityServicesAsync(Guid leaseId, CancellationToken cancellationToken = default);
-    Task<List<LeaseUtilityService>> ListUtilityServicesIncludingInactiveAsync(
-        IReadOnlyCollection<Guid> leaseIds, CancellationToken cancellationToken = default);
     Task<bool> ExistsUtilityServiceUsageAsync(Guid serviceId, CancellationToken cancellationToken = default);
     Task<bool> ExistsActiveUtilityServiceInOpenLeaseAsync(Guid serviceId, CancellationToken cancellationToken = default);
 }

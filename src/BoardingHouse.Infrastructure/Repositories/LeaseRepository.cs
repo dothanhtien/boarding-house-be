@@ -13,10 +13,6 @@ public class LeaseRepository(AppDbContext context) : Repository<Lease>(context),
         Guid roomId, BillingMonth month, CancellationToken cancellationToken = default) =>
         ActiveOfMonth(month).FirstOrDefaultAsync(l => l.RoomId == roomId, cancellationToken);
 
-    public Task<List<Lease>> ListActiveOfMonthByRoomIdsAsync(
-        IReadOnlyCollection<Guid> roomIds, BillingMonth month, CancellationToken cancellationToken = default) =>
-        ActiveOfMonth(month).Where(l => roomIds.Contains(l.RoomId)).ToListAsync(cancellationToken);
-
     private IQueryable<Lease> ActiveOfMonth(BillingMonth month)
     {
         return Context.Leases
@@ -109,15 +105,6 @@ public class LeaseRepository(AppDbContext context) : Repository<Lease>(context),
             t => t.Lease!.RoomId == roomId && t.Lease.Status == LeaseStatus.Active && t.LeftDate == null,
             cancellationToken);
 
-    public Task<int> CountTenantsInMonthAsync(Guid leaseId, BillingMonth month, CancellationToken cancellationToken = default)
-    {
-        return Context.LeaseTenants.CountAsync(
-            t => t.LeaseId == leaseId
-                && (t.JoinedDate ?? t.Lease!.StartDate) <= month.LastDay
-                && (t.LeftDate == null || t.LeftDate >= month.FirstDay),
-            cancellationToken);
-    }
-
     public Task<bool> ExistsOpenByRoomIdAsync(Guid roomId, CancellationToken cancellationToken = default) =>
         Context.Leases.AnyAsync(
             l => l.RoomId == roomId && (l.Status == LeaseStatus.Draft || l.Status == LeaseStatus.Active),
@@ -191,15 +178,6 @@ public class LeaseRepository(AppDbContext context) : Repository<Lease>(context),
             .Where(s => s.LeaseId == leaseId)
             .OrderBy(s => s.Service!.Name)
             .ThenBy(s => s.ServiceId)
-            .ToListAsync(cancellationToken);
-
-    public Task<List<LeaseUtilityService>> ListUtilityServicesIncludingInactiveAsync(IReadOnlyCollection<Guid> leaseIds, CancellationToken cancellationToken = default) =>
-        Context.LeaseUtilityServices
-            .AsNoTracking()
-            .IgnoreQueryFilters()
-            .Include(l => l.Service)
-            .Where(l => leaseIds.Contains(l.LeaseId))
-            .OrderBy(s => s.Service!.Name)
             .ToListAsync(cancellationToken);
 
     public Task<bool> ExistsUtilityServiceUsageAsync(Guid serviceId, CancellationToken cancellationToken = default) =>
