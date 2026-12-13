@@ -23,6 +23,7 @@ public class RecurringJobRegistryTests
     [InlineData(RecurringJobRegistry.MarkOverdueInvoices, typeof(MarkOverdueInvoicesJob), "15 0 * * *")]
     [InlineData(RecurringJobRegistry.GenerateDueInvoices, typeof(GenerateDueInvoicesJob), "30 0 * * *")]
     [InlineData(RecurringJobRegistry.VoidExpiredOnlinePayments, typeof(VoidExpiredOnlinePaymentsJob), "*/10 * * * *")]
+    [InlineData(RecurringJobRegistry.SyncTasks, typeof(SyncTasksJob), "*/15 * * * *")]
     public async Task StartAsync_RegistersTheJobInUtc(string id, Type jobType, string cron)
     {
         await new RecurringJobRegistry(_recurringJobManager.Object).StartAsync(CancellationToken.None);
@@ -44,7 +45,8 @@ public class RecurringJobRegistryTests
                 RecurringJobRegistry.ExpireLeases,
                 RecurringJobRegistry.MarkOverdueInvoices,
                 RecurringJobRegistry.GenerateDueInvoices,
-                RecurringJobRegistry.VoidExpiredOnlinePayments
+                RecurringJobRegistry.VoidExpiredOnlinePayments,
+                RecurringJobRegistry.SyncTasks
             ],
             _registered.Select(r => r.Id));
     }
@@ -55,6 +57,15 @@ public class RecurringJobRegistryTests
         await new RecurringJobRegistry(_recurringJobManager.Object).StartAsync(CancellationToken.None);
 
         var registration = Assert.Single(_registered, r => r.Id == RecurringJobRegistry.GenerateDueInvoices);
+        Assert.Equal([typeof(CancellationToken)], registration.Job.Method.GetParameters().Select(p => p.ParameterType));
+    }
+
+    [Fact]
+    public async Task StartAsync_SyncTasksCallsTheOverloadWithoutDate()
+    {
+        await new RecurringJobRegistry(_recurringJobManager.Object).StartAsync(CancellationToken.None);
+
+        var registration = Assert.Single(_registered, r => r.Id == RecurringJobRegistry.SyncTasks);
         Assert.Equal([typeof(CancellationToken)], registration.Job.Method.GetParameters().Select(p => p.ParameterType));
     }
 }

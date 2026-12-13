@@ -5,4 +5,5 @@ namespace BoardingHouse.Application.Repositories;
 public interface IOrganizationRepository : IRepository<Organization>
 {
     Task<Organization?> GetAggregateForUpdateAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<List<Guid>> ListIdsAsync(CancellationToken cancellationToken = default);
 }

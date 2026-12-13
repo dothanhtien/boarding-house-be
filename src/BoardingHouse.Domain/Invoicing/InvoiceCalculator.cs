@@ -116,13 +116,20 @@ public static class InvoiceCalculator
     }
 
     public static int ResolveBillingDay(Lease lease, Property property, OrganizationSettings? settings) =>
-        lease.BillingDay ?? property.DefaultBillingDay ?? settings?.DefaultBillingDay ?? lease.StartDate.Day;
+        ResolveBillingDay(lease.BillingDay, property.DefaultBillingDay, settings?.DefaultBillingDay, lease.StartDate);
+
+    public static int ResolveBillingDay(
+        int? leaseBillingDay, int? propertyBillingDay, int? organizationBillingDay, DateOnly leaseStartDate) =>
+        leaseBillingDay ?? propertyBillingDay ?? organizationBillingDay ?? leaseStartDate.Day;
+
+    // Day 29–31 falls on the last day of shorter months
+    public static DateOnly BillingDateOf(BillingMonth month, int billingDay) =>
+        month.FirstDay.AddDays(Math.Min(billingDay, month.LastDay.Day) - 1);
 
     public static DateOnly ResolveDueDate(
         Lease lease, Property property, OrganizationSettings? settings, BillingMonth month, DateOnly today)
     {
-        var billingDay = Math.Min(ResolveBillingDay(lease, property, settings), month.LastDay.Day);
-        var billingDate = month.FirstDay.AddDays(billingDay - 1);
+        var billingDate = BillingDateOf(month, ResolveBillingDay(lease, property, settings));
         var graceDays = property.LateFee.GraceDays ?? settings?.LateFee.GraceDays ?? 0;
 
         return (billingDate > today ? billingDate : today).AddDays(graceDays);
