@@ -481,4 +481,163 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
 
         Assert.Equal(4, (await GetTasksOkAsync("", staff)).TotalItems);
     }
+
+    private async Task<TaskDetailResponse> CreateManualOkAsync(CreateTaskRequest request)
+    {
+        var response = await _client.PostAsJsonAsync("/api/tasks", request with { OrganizationId = _organizationId });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return await ReadDataAsync<TaskDetailResponse>(response);
+    }
+
+    private async Task<TaskResponse> SystemTaskAsync(string kind)
+    {
+        await SyncAsync();
+        return (await GetTasksOkAsync($"kind={kind}")).Items[0];
+    }
+
+    [Fact]
+    public async Task Create_Manual_Returns201()
+    {
+        var (memberId, _) = await CreateOrganizationMemberAsync(_organizationId, RoleSlugs.OrganizationStaff);
+
+        var task = await CreateManualOkAsync(new CreateTaskRequest
+        {
+            Title = "  Fix the water pump  ",
+            PropertyId = _propertyId,
+            Priority = TaskPriority.High,
+            DueDate = new DateOnly(2026, 12, 20),
+            AssigneeId = memberId
+        });
+
+        Assert.Equal(("Fix the water pump", TaskKinds.Manual, TaskSource.Manual, TaskItemStatus.Open),
+            (task.Title, task.Kind, task.Source, task.Status));
+        Assert.Equal((memberId, "Property A"), (task.Assignee!.Id, task.PropertyName));
+    }
+
+    [Fact]
+    public async Task Create_LowPriority_IsStoredAsLow()
+    {
+        // Low is the enum's CLR default: a column default on priority would turn it into NORMAL
+        var task = await CreateManualOkAsync(new CreateTaskRequest { Title = "Tidy the storeroom", Priority = TaskPriority.Low });
+
+        Assert.Equal(TaskPriority.Low, task.Priority);
+    }
+
+    [Fact]
+    public async Task Create_AssigneeOutsideTheOrganization_Returns400()
+    {
+        var (outsiderId, _) = await CreateOrganizationMemberAsync(_otherOrganizationId, RoleSlugs.OrganizationStaff);
+
+        var response = await _client.PostAsJsonAsync("/api/tasks",
+            new CreateTaskRequest { OrganizationId = _organizationId, Title = "Fix", AssigneeId = outsiderId });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Create_RoomOfAnotherProperty_Returns404()
+    {
+        var response = await _client.PostAsJsonAsync("/api/tasks",
+            new CreateTaskRequest { OrganizationId = _organizationId, Title = "Fix", PropertyId = _otherPropertyId, RoomId = _room101Id });
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Create_RoomWithoutProperty_Returns400()
+    {
+        var response = await _client.PostAsJsonAsync("/api/tasks",
+            new CreateTaskRequest { OrganizationId = _organizationId, Title = "Fix", RoomId = _room101Id });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Update_SystemTitle_Returns400()
+    {
+        var task = await SystemTaskAsync(TaskKinds.ExpiringLease);
+
+        var response = await _client.PatchAsJsonAsync($"/api/tasks/{task.Id}", new UpdateTaskRequest { Title = "Mine now" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Update_SystemTask_AssignAndSnooze()
+    {
+        var task = await SystemTaskAsync(TaskKinds.ExpiringLease);
+        var (memberId, _) = await CreateOrganizationMemberAsync(_organizationId, RoleSlugs.OrganizationAdmin);
+
+        var response = await _client.PatchAsJsonAsync($"/api/tasks/{task.Id}", new UpdateTaskRequest
+        {
+            AssigneeId = memberId,
+            Priority = TaskPriority.Urgent,
+            SnoozedUntil = Today.AddDays(3)
+        });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = await ReadDataAsync<TaskDetailResponse>(response);
+        Assert.Equal((memberId, TaskPriority.Urgent), (updated.Assignee!.Id, updated.Priority));
+        Assert.DoesNotContain((await GetTasksOkAsync("")).Items, t => t.Id == task.Id);
+        Assert.Contains((await GetTasksOkAsync("includeSnoozed=true")).Items, t => t.Id == task.Id);
+
+        // The sync refreshes the task without undoing what staff changed
+        await SyncAsync();
+        var afterSync = await ReadDataAsync<TaskDetailResponse>(await _client.GetAsync($"/api/tasks/{task.Id}"));
+        Assert.Equal((memberId, TaskPriority.Urgent), (afterSync.Assignee!.Id, afterSync.Priority));
+    }
+
+    [Fact]
+    public async Task SystemTask_CanStartButNotComplete()
+    {
+        var task = await SystemTaskAsync(TaskKinds.OverdueInvoice);
+
+        var started = await _client.PostAsync($"/api/tasks/{task.Id}/start", null);
+        var completed = await _client.PostAsync($"/api/tasks/{task.Id}/complete", null);
+
+        Assert.Equal(HttpStatusCode.OK, started.StatusCode);
+        Assert.Equal(TaskItemStatus.InProgress, (await ReadDataAsync<TaskDetailResponse>(started)).Status);
+        Assert.Equal(HttpStatusCode.Conflict, completed.StatusCode);
+    }
+
+    [Fact]
+    public async Task ManualTask_Complete_ThenClosed()
+    {
+        var task = await CreateManualOkAsync(new CreateTaskRequest { Title = "Buy light bulbs" });
+
+        var completed = await _client.PostAsync($"/api/tasks/{task.Id}/complete", null);
+        var again = await _client.PostAsync($"/api/tasks/{task.Id}/complete", null);
+
+        Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
+        var done = await ReadDataAsync<TaskDetailResponse>(completed);
+        Assert.Equal(TaskItemStatus.Done, done.Status);
+        Assert.NotNull(done.ClosedAt);
+        Assert.Equal(2, done.StatusHistories.Count);
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+        Assert.DoesNotContain((await GetTasksOkAsync("")).Items, t => t.Id == task.Id);
+        Assert.Contains((await GetTasksOkAsync("status=done")).Items, t => t.Id == task.Id);
+    }
+
+    [Fact]
+    public async Task ManualTask_Cancel_RecordsTheReason()
+    {
+        var task = await CreateManualOkAsync(new CreateTaskRequest { Title = "Paint the gate" });
+
+        var response = await _client.PostAsJsonAsync($"/api/tasks/{task.Id}/cancel", new CancelTaskRequest { Reason = "Owner said no" });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var cancelled = await ReadDataAsync<TaskDetailResponse>(response);
+        Assert.Equal(TaskItemStatus.Cancelled, cancelled.Status);
+        Assert.Equal("Owner said no", cancelled.StatusHistories.Last().Reason);
+    }
+
+    [Fact]
+    public async Task Cancel_WithoutReason_Returns400()
+    {
+        var task = await CreateManualOkAsync(new CreateTaskRequest { Title = "Paint the gate" });
+
+        var response = await _client.PostAsJsonAsync($"/api/tasks/{task.Id}/cancel", new CancelTaskRequest { Reason = "" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
 }

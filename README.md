@@ -257,6 +257,22 @@ Staff with `dashboard:read` (every default role except tenants) get one organiza
 Months are the first day of a month, in UTC. Overdue counts use the stored invoice status, so they match
 `GET /api/invoices?status=overdue`.
 
+## Tasks
+
+One to-do list per organization (`task:read`, from `organizationId` or the `X-Organization-Id` header):
+
+| Endpoint | Does |
+| --- | --- |
+| `GET /api/tasks?kind=&status=&propertyId=&assigneeId=&assignedToMe=&includeSnoozed=&search=&sortBy=dueDate\|priority\|createdAt` | open tasks by due date (snoozed ones hidden) |
+| `GET /api/tasks/summary` | open / overdue / due today / assigned to me, and open tasks per kind (menu badge = overdue + due today) |
+| `GET /api/tasks/{id}` | one task with its status history |
+| `POST /api/tasks`, `PATCH /api/tasks/{id}`, `POST /api/tasks/{id}/start\|complete\|cancel` | manual tasks; assign, re-prioritize and snooze any task (`task:create` / `task:update`) |
+
+System tasks (`missing-utility-reading`, `overdue-invoice`, `expiring-lease`) come from the data: the
+`sync-tasks` job (every 15 minutes, and right after a reading is recorded or deleted) opens them and resolves
+them once the work is done; they cannot be completed or cancelled by hand. Each kind is listed only to callers who
+can read its source (`utility-reading:read`, `invoice:read`, `lease:read`).
+
 ## Online payments (VNPay)
 
 Tenants can pay an invoice through [VNPay](https://vnpay.vn/); the money goes straight to the organization's own
@@ -380,6 +396,7 @@ Jobs (all cron expressions are in **UTC**, the same "today" as the rest of the b
 | `mark-overdue-invoices` | `15 0 * * *` (00:15 UTC daily) | Moves every `PENDING` / `PARTIAL` invoice whose `due_date` is before today to `OVERDUE` and adds its late fee once (property late fee, else organization). |
 | `generate-due-invoices` | `30 0 * * *` (00:30 UTC daily) | In organizations with `auto_generate_invoices`, creates this month's invoice of every lease whose billing day is today or earlier and that has none yet; records one `invoice_generation_runs` row per organization with the leases it skipped and why. |
 | `void-expired-online-payments` | `*/10 * * * *` (every 10 minutes) | Voids online gateway payments (VNPay, MoMo) still `PENDING` 30 minutes after they were created (15-minute link + 15 minutes for a late IPN), so the tenant can start a new one. |
+| `sync-tasks` | `*/15 * * * *` (every 15 minutes) | Opens, refreshes and resolves every organization's system tasks (missing utility readings, overdue invoices, leases ending within 30 days). |
 
 - **Dashboard** (`/hangfire`) requires the `background-job:manage` permission — by default only `platform_admin` has
   it. Log in first (e.g. `POST /api/auth/login` from Scalar on the same host) so the browser sends the `accessToken`

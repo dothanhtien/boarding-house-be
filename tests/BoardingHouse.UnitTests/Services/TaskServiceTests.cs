@@ -1,9 +1,11 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.CurrentOrganization;
 using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.DTOs.Tasks;
 using BoardingHouse.Application.Exceptions;
+using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services;
@@ -38,8 +40,10 @@ public class TaskServiceTests
         };
 
         _service = new TaskService(
-            _queries.Object, new Mock<IPropertyRepository>().Object, _scopeAccessor.Object,
-            new Mock<ICurrentOrganizationAccessor>().Object, currentUser);
+            _queries.Object, new Mock<ITaskRepository>().Object, new Mock<IPropertyRepository>().Object,
+            new Mock<IRoomRepository>().Object, new Mock<IOrganizationMemberRepository>().Object, _scopeAccessor.Object,
+            new Mock<ICurrentOrganizationAccessor>().Object, currentUser, new Mock<IUnitOfWork>().Object,
+            NullLogger<TaskService>.Instance);
     }
 
     [Fact]
