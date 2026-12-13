@@ -6,8 +6,10 @@ using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
+using BoardingHouse.Application.Services.Tasks;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Invoicing;
+using BoardingHouse.Domain.Tasks;
 using BoardingHouse.Domain.Utilities;
 
 namespace BoardingHouse.Application.Services;
@@ -23,6 +25,7 @@ public class UtilityReadingService(
     IUnitOfWork unitOfWork,
     ICurrentUserAccessor currentUserAccessor,
     IOrganizationScopeAccessor organizationScopeAccessor,
+    ITaskSynchronizer taskSynchronizer,
     ILogger<UtilityReadingService> logger) : IUtilityReadingService
 {
     public async Task<PagedResult<UtilityReadingRoomListItemResponse>> GetRoomsAsync(
@@ -78,18 +81,19 @@ public class UtilityReadingService(
     {
         var readOn = request.ReadOn ?? DateOnly.FromDateTime(DateTime.UtcNow);
         var readingMonth = BillingMonth.FromFirstDay(request.ReadingMonth!.Value);
+        Guid organizationId;
 
         try
         {
-            await unitOfWork.ExecuteInTransactionAsync(async ct =>
+            organizationId = await unitOfWork.ExecuteInTransactionAsync(async ct =>
             {
                 // FOR UPDATE serializes every write on this room's meters (other record requests, reading deletes) and
                 // lease status transitions of the room (they lock the room first), so the chain checks below stay true
-                var (lockedRoom, organizationId) = await roomRepository.GetByIdWithOrganizationIdForUpdateAsync(roomId, ct)
+                var (lockedRoom, roomOrganizationId) = await roomRepository.GetByIdWithOrganizationIdForUpdateAsync(roomId, ct)
                     ?? throw new AppNotFoundException(NotFoundMessages.Room(roomId));
 
                 await organizationScopeAccessor.EnsureScopeAsync(
-                    organizationId,
+                    roomOrganizationId,
                     PermissionResources.UtilityReading,
                     PermissionActions.Create,
                     NotFoundMessages.Room(roomId),
@@ -144,6 +148,8 @@ public class UtilityReadingService(
                 }
 
                 await utilityReadingRepository.AddRangeAsync(readings, ct);
+
+                return roomOrganizationId;
             }, cancellationToken);
         }
         catch (UniqueConstraintViolationException ex)
@@ -159,18 +165,20 @@ public class UtilityReadingService(
             "Utility readings recorded (room {RoomId}, month {ReadingMonth}, {Count} readings)",
             roomId, readingMonth, request.Items.Count);
 
+        await taskSynchronizer.TrySyncAsync(organizationId, TaskKinds.MissingUtilityReading, cancellationToken);
+
         return await GetRoomMetersAsync(roomId, readingMonth, cancellationToken);
     }
 
     public async Task DeleteAsync(Guid roomId, Guid readingId, CancellationToken cancellationToken = default)
     {
-        await unitOfWork.ExecuteInTransactionAsync(async ct =>
+        var organizationId = await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
-            var (_, organizationId) = await roomRepository.GetByIdWithOrganizationIdForUpdateAsync(roomId, ct)
+            var (_, roomOrganizationId) = await roomRepository.GetByIdWithOrganizationIdForUpdateAsync(roomId, ct)
                 ?? throw new AppNotFoundException(NotFoundMessages.Room(roomId));
 
             await organizationScopeAccessor.EnsureScopeAsync(
-                organizationId,
+                roomOrganizationId,
                 PermissionResources.UtilityReading,
                 PermissionActions.Delete,
                 NotFoundMessages.Room(roomId),
@@ -193,9 +201,13 @@ public class UtilityReadingService(
             }
 
             utilityReadingRepository.SoftDelete(reading);
+
+            return roomOrganizationId;
         }, cancellationToken);
 
         logger.LogInformation("Utility reading deleted (room {RoomId}, reading {UtilityReadingId})", roomId, readingId);
+
+        await taskSynchronizer.TrySyncAsync(organizationId, TaskKinds.MissingUtilityReading, cancellationToken);
     }
 
     private async Task<UtilityReadingRoomMetersResponse> GetRoomMetersAsync(

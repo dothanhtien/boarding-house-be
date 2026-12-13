@@ -1,0 +1,354 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using BoardingHouse.Api.Common;
+using BoardingHouse.Application.Common;
+using BoardingHouse.Application.DTOs.Auth;
+using BoardingHouse.Application.DTOs.Invoices;
+using BoardingHouse.Application.DTOs.Users;
+using BoardingHouse.Application.DTOs.UtilityReadings;
+using BoardingHouse.Application.Jobs;
+using BoardingHouse.Domain.Common;
+using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Domain.Properties;
+using BoardingHouse.Domain.Tasks;
+using BoardingHouse.Domain.Utilities;
+using BoardingHouse.Domain.Invoicing;
+using BoardingHouse.Infrastructure.Persistence;
+using BoardingHouse.Infrastructure.Persistence.Seed;
+using BoardingHouse.IntegrationTests.Fixtures;
+
+namespace BoardingHouse.IntegrationTests.Controllers;
+
+public class TasksControllerIntegrationTests(PostgresApiFactory factory)
+    : IClassFixture<PostgresApiFactory>, IAsyncLifetime
+{
+    private readonly HttpClient _client = factory.CreateClient();
+
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
+    };
+
+    private const string Password = "password123";
+
+    private static readonly DateOnly SyncDay = new(2026, 12, 10);
+    private static readonly BillingMonth November = BillingMonth.Of(new DateOnly(2026, 11, 1));
+    private static readonly BillingMonth December = BillingMonth.Of(new DateOnly(2026, 12, 1));
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
+
+    private Guid _staffId;
+    private Guid _organizationId;
+    private Guid _otherOrganizationId;
+    private Guid _propertyId;
+    private Guid _otherPropertyId;
+    private Guid _electricityId;
+    private Guid _tenantId;
+    private Guid _leaseAId;
+    private Guid _leaseBId;
+    private Guid _leaseFId;
+    private Guid _room101Id;
+    private Guid _invoiceAId;
+
+    public async Task InitializeAsync()
+    {
+        await factory.ResetAsync();
+
+        var (adminId, adminEmail) = await RegisterUserAsync("Tasks Admin");
+        await factory.GrantPlatformAdminRoleAsync(adminId);
+        await LoginAsync(_client, adminEmail);
+
+        await SeedAsync();
+    }
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    private async Task SeedAsync()
+    {
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var now = DateTimeOffset.UtcNow;
+
+        var staff = TestEntities.New<User>(new { FullName = "Staff", PasswordHash = "hash", CreatedBy = SentinelActors.System });
+        var tenant = TestEntities.New<User>(new { FullName = "Tenant", PasswordHash = "hash", IsActive = true, CreatedBy = SentinelActors.System });
+        var organization = TestEntities.New<Organization>(new { Name = "Tasks Org", CreatedBy = staff.Id });
+        var otherOrganization = TestEntities.New<Organization>(new { Name = "Other Org", CreatedBy = staff.Id });
+        var property = TestEntities.New<Property>(new { OrganizationId = organization.Id, Name = "Property A", CreatedBy = staff.Id });
+        var otherProperty = TestEntities.New<Property>(new { OrganizationId = otherOrganization.Id, Name = "Other Property", CreatedBy = staff.Id });
+        context.AddRange(staff, tenant, organization, otherOrganization, property, otherProperty);
+
+        UtilityService AddService(Property owner, string name, UtilityType type, UtilityBillingMethod method)
+        {
+            var service = UtilityService.Create(
+                owner.Id, type, new UtilityServiceDetails(name, method, "unit", 3_500, IsActive: true), staff.Id);
+            context.Add(service);
+            return service;
+        }
+
+        var electricity = AddService(property, "Electricity", UtilityType.Electricity, UtilityBillingMethod.Metered);
+        var water = AddService(property, "Water", UtilityType.Water, UtilityBillingMethod.Metered);
+        var internet = AddService(property, "Internet", UtilityType.Internet, UtilityBillingMethod.Fixed);
+        var otherElectricity = AddService(otherProperty, "Electricity", UtilityType.Electricity, UtilityBillingMethod.Metered);
+
+        Room AddRoom(Property owner, string roomNumber)
+        {
+            var room = TestRooms.New(owner.Id, roomNumber, createdBy: staff.Id);
+            context.Add(room);
+            return room;
+        }
+
+        Lease AddLease(
+            Room room, Guid organizationId, string leaseCode, LeaseStatus status, DateOnly startDate, DateOnly? endDate,
+            int? billingDay, Guid? previousLeaseId = null, params UtilityService[] services)
+        {
+            var lease = Lease.CreateDraft(
+                organizationId, room, previousLeaseId, leaseCode, startDate, endDate, billingDay,
+                monthlyRent: 3_000_000, depositAmount: 0,
+                [new TenantChange { UserId = tenant.Id, IsRepresentative = true }],
+                new Dictionary<Guid, User> { [tenant.Id] = tenant },
+                services.Select(s => new LeaseUtilityServiceSelection(s, null, 1)).ToList(), now, staff.Id);
+            TestEntities.Set(lease, new { Status = status });
+            context.Add(lease);
+            return lease;
+        }
+
+        var september = new DateOnly(2026, 9, 1);
+        var orgId = organization.Id;
+        var leaseA = AddLease(AddRoom(property, "101"), orgId, "HD-A", LeaseStatus.Active, september, null, 5,
+            services: [electricity, internet, water]);
+        TestEntities.Set(leaseA.UtilityServices.Single(s => s.ServiceId == water.Id), new { IsActive = false });
+        var leaseB = AddLease(AddRoom(property, "102"), orgId, "HD-B", LeaseStatus.Active, september, null, 20,
+            services: [electricity]);
+        AddLease(AddRoom(property, "103"), orgId, "HD-C", LeaseStatus.Active, December.FirstDay, null, 5, services: [electricity]);
+        AddLease(AddRoom(property, "104"), orgId, "HD-D", LeaseStatus.Draft, september, null, 5, services: [electricity]);
+        var leaseF = AddLease(AddRoom(property, "105"), orgId, "HD-F", LeaseStatus.Active, september, new DateOnly(2026, 12, 31), 5);
+        var room106 = AddRoom(property, "106");
+        var leaseG = AddLease(room106, orgId, "HD-G", LeaseStatus.Active, september, new DateOnly(2026, 12, 20), 5);
+        AddLease(room106, orgId, "HD-G2", LeaseStatus.Draft, new DateOnly(2026, 12, 21), null, 5, previousLeaseId: leaseG.Id);
+        AddLease(AddRoom(otherProperty, "901"), otherOrganization.Id, "HD-X", LeaseStatus.Active, september, null, 5,
+            services: [otherElectricity]);
+
+        context.Add(UtilityReading.Record(
+            leaseA.RoomId, electricity.Id, new DateOnly(2026, 11, 5), November, latest: null, initialPreviousValue: 100,
+            currentValue: 150, leaseA.Id, now, staff.Id));
+
+        var invoiceA = TestEntities.New<Invoice>(new
+        {
+            leaseA.OrganizationId,
+            LeaseId = leaseA.Id,
+            InvoiceNumber = "INV-0001",
+            BillingMonth = November,
+            DueDate = new DateOnly(2026, 11, 15),
+            Subtotal = 3_000_000m,
+            TotalAmount = 3_000_000m,
+            PaidAmount = 0m,
+            Status = InvoiceStatus.Overdue,
+            CreatedBy = staff.Id
+        });
+        context.Add(invoiceA);
+
+        await context.SaveChangesAsync();
+
+        _staffId = staff.Id;
+        _organizationId = organization.Id;
+        _otherOrganizationId = otherOrganization.Id;
+        _propertyId = property.Id;
+        _otherPropertyId = otherProperty.Id;
+        _electricityId = electricity.Id;
+        _tenantId = tenant.Id;
+        _leaseAId = leaseA.Id;
+        _leaseBId = leaseB.Id;
+        _leaseFId = leaseF.Id;
+        _room101Id = leaseA.RoomId;
+        _invoiceAId = invoiceA.Id;
+    }
+
+    private static string ExtractAccessTokenCookie(HttpResponseMessage response)
+    {
+        var setCookieHeader = response.Headers.GetValues("Set-Cookie")
+            .Single(h => h.StartsWith("accessToken=", StringComparison.Ordinal));
+
+        return setCookieHeader.Split(';')[0]["accessToken=".Length..];
+    }
+
+    private static async Task LoginAsync(HttpClient client, string email)
+    {
+        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest { Identifier = email, Password = Password });
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
+    }
+
+    private async Task<(Guid UserId, string Email)> RegisterUserAsync(string fullName)
+    {
+        var email = $"user-{Guid.NewGuid():N}@test.com";
+        var response = await factory.CreateClient().PostAsJsonAsync("/api/auth/register", new RegisterRequest
+        {
+            Email = email,
+            Phone = $"09{Random.Shared.Next(10000000, 99999999)}",
+            Password = Password,
+            PasswordConfirmation = Password,
+            FullName = fullName
+        });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var user = (await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!;
+        return (user.Id, email);
+    }
+
+    private async Task<(Guid UserId, HttpClient Client)> CreateOrganizationMemberAsync(Guid organizationId, string roleSlug)
+    {
+        var (memberId, email) = await RegisterUserAsync("Organization Member");
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await RbacSeeder.SeedAsync(context);
+
+            var role = await context.Roles.SingleAsync(r => r.Slug == roleSlug);
+            context.OrganizationMembers.Add(OrganizationMember.Create(organizationId, memberId, role, SentinelActors.System));
+            await context.SaveChangesAsync();
+        }
+
+        var client = factory.CreateClient();
+        await LoginAsync(client, email);
+        return (memberId, client);
+    }
+
+    private async Task SyncAsync(DateOnly? today = null)
+    {
+        using var scope = factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<SyncTasksJob>().RunAsync(today ?? SyncDay);
+    }
+
+    private async Task<List<TaskItem>> TasksOfAsync(Guid organizationId)
+    {
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return await context.Tasks.AsNoTracking()
+            .Where(t => t.OrganizationId == organizationId)
+            .OrderBy(t => t.DueDate)
+            .ToListAsync();
+    }
+
+    private static async Task<T> ReadDataAsync<T>(HttpResponseMessage response) =>
+        (await response.Content.ReadFromJsonAsync<ApiResponse<T>>(JsonOptions))!.Data!;
+
+    [Fact]
+    public async Task Sync_MissingReadings_FollowsTheInvoiceRule()
+    {
+        await SyncAsync();
+
+        var tasks = (await TasksOfAsync(_organizationId))
+            .Where(t => t.Kind == TaskKinds.MissingUtilityReading)
+            .ToList();
+
+        Assert.Equal(
+            [$"missing-utility-reading:{_leaseBId}:2026-11", $"missing-utility-reading:{_leaseAId}:2026-12"],
+            tasks.Select(t => t.SourceKey));
+        var taskA = tasks[1];
+        Assert.Equal((new DateOnly(2026, 12, 5), _room101Id, TaskEntityTypes.Room),
+            (taskA.DueDate!.Value, taskA.RoomId!.Value, taskA.EntityType));
+        Assert.Equal("Electricity", taskA.Metadata["services"]);
+        Assert.Equal("2026-12-01", taskA.Metadata["readingMonth"]);
+        Assert.Equal(SentinelActors.System, taskA.CreatedBy);
+    }
+
+    [Fact]
+    public async Task Sync_MissingReading_MatchesInvoicePreview()
+    {
+        await SyncAsync();
+
+        var response = await _client.PostAsJsonAsync("/api/invoices/preview",
+            new CreateInvoiceRequest { LeaseId = _leaseBId, BillingMonth = November.FirstDay });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var preview = await ReadDataAsync<InvoicePreviewResponse>(response);
+        Assert.Contains(preview.Errors, e => e.Code == InvoiceIssueCode.MissingReading && e.ServiceId == _electricityId);
+    }
+
+    [Fact]
+    public async Task Sync_OtherOrganization_IsSeparate()
+    {
+        await SyncAsync();
+
+        // HD-X misses both November and December
+        var other = await TasksOfAsync(_otherOrganizationId);
+        Assert.Equal(2, other.Count);
+        Assert.All(other, t =>
+            Assert.Equal((TaskKinds.MissingUtilityReading, _otherPropertyId), (t.Kind, t.PropertyId!.Value)));
+    }
+
+    [Fact]
+    public async Task Sync_Twice_DoesNotDuplicate()
+    {
+        await SyncAsync();
+        var first = await TasksOfAsync(_organizationId);
+
+        await SyncAsync();
+
+        Assert.Equal(first.Select(t => t.Id), (await TasksOfAsync(_organizationId)).Select(t => t.Id));
+    }
+
+    [Fact]
+    public async Task Sync_LaterDay_ResolvesWhatNoLongerApplies()
+    {
+        await SyncAsync();
+
+        // In January the previous month is December: B's November task drops out, B's December one appears
+        await SyncAsync(new DateOnly(2027, 1, 10));
+
+        var tasks = await TasksOfAsync(_organizationId);
+        var november = tasks.Single(t => t.SourceKey == $"missing-utility-reading:{_leaseBId}:2026-11");
+        Assert.Equal(TaskItemStatus.Resolved, november.Status);
+        Assert.Null(november.ClosedBy);
+        Assert.Contains(tasks, t => t.SourceKey == $"missing-utility-reading:{_leaseBId}:2026-12" && t.IsOpen);
+    }
+
+    // An ACTIVE lease that started last month, billing day 1, with electricity and no reading: its task for the current
+    // (real) month is always open. RecordAsync syncs with the real date, so this test cannot use SyncDay.
+    private async Task<(Guid RoomId, Guid LeaseId)> SeedLeaseOfCurrentMonthAsync(BillingMonth month)
+    {
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var electricity = await context.UtilityServices.SingleAsync(s => s.Id == _electricityId);
+        var tenant = await context.Users.SingleAsync(u => u.Id == _tenantId);
+
+        var room = TestRooms.New(_propertyId, "201", createdBy: _staffId);
+        var lease = Lease.CreateDraft(
+            _organizationId, room, previousLeaseId: null, "HD-R", month.AddMonths(-1).FirstDay, endDate: null,
+            billingDay: 1, monthlyRent: 3_000_000, depositAmount: 0,
+            [new TenantChange { UserId = tenant.Id, IsRepresentative = true }],
+            new Dictionary<Guid, User> { [tenant.Id] = tenant },
+            [new LeaseUtilityServiceSelection(electricity, null, 1)], DateTimeOffset.UtcNow, _staffId);
+        TestEntities.Set(lease, new { Status = LeaseStatus.Active });
+        context.AddRange(room, lease);
+        await context.SaveChangesAsync();
+
+        return (room.Id, lease.Id);
+    }
+
+    [Fact]
+    public async Task RecordReading_ResolvesTheTaskRightAway()
+    {
+        var month = BillingMonth.Of(Today);
+        var (roomId, leaseId) = await SeedLeaseOfCurrentMonthAsync(month);
+        var sourceKey = $"missing-utility-reading:{leaseId}:{month}";
+        await SyncAsync(Today);
+        Assert.Contains(await TasksOfAsync(_organizationId), t => t.SourceKey == sourceKey && t.IsOpen);
+
+        var response = await _client.PostAsJsonAsync($"/api/rooms/{roomId}/utility-readings", new RecordRoomUtilityReadingsRequest
+        {
+            ReadingMonth = month.FirstDay,
+            Items = [new RecordRoomUtilityReadingItemRequest { ServiceId = _electricityId, PreviousValue = 0, CurrentValue = 50 }]
+        });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var task = (await TasksOfAsync(_organizationId)).Single(t => t.SourceKey == sourceKey);
+        Assert.Equal(TaskItemStatus.Resolved, task.Status);
+        Assert.Equal(SentinelActors.System, task.UpdatedBy);
+    }
+}
