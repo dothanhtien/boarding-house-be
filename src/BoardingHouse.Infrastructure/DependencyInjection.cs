@@ -94,6 +94,7 @@ public static class DependencyInjection
         services.AddScoped<ITenantQueries, TenantQueries>();
         services.AddScoped<IOrganizationQueries, OrganizationQueries>();
         services.AddScoped<IRoleQueries, RoleQueries>();
+        services.AddScoped<ITaskQueries, TaskQueries>();
 
         services.AddScoped<ITaskProvider, MissingUtilityReadingTaskProvider>();
         services.AddScoped<ITaskProvider, OverdueInvoiceTaskProvider>();

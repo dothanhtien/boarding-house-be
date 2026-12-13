@@ -44,6 +44,7 @@ public static class DependencyInjection
         services.AddScoped<IInvoiceGenerationService, InvoiceGenerationService>();
         services.AddScoped<IPaymentService, PaymentService>();
         services.AddScoped<IOnlinePaymentService, OnlinePaymentService>();
+        services.AddScoped<ITaskService, TaskService>();
 
         services.AddScoped<IDomainEventDispatcher, DomainEventDispatcher>();
         services.AddScoped<IDomainEventHandler<PaymentConfirmed>, InvoicePaymentHandler>();

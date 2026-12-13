@@ -7,8 +7,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using BoardingHouse.Api.Common;
 using BoardingHouse.Application.Common;
+using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Invoices;
+using BoardingHouse.Application.DTOs.Tasks;
 using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.DTOs.UtilityReadings;
 using BoardingHouse.Application.Jobs;
@@ -237,6 +239,13 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
     private static async Task<T> ReadDataAsync<T>(HttpResponseMessage response) =>
         (await response.Content.ReadFromJsonAsync<ApiResponse<T>>(JsonOptions))!.Data!;
 
+    private async Task<PagedResult<TaskResponse>> GetTasksOkAsync(string queryString, HttpClient? client = null)
+    {
+        var response = await (client ?? _client).GetAsync($"/api/tasks?organizationId={_organizationId}&{queryString}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return await ReadDataAsync<PagedResult<TaskResponse>>(response);
+    }
+
     [Fact]
     public async Task Sync_MissingReadings_FollowsTheInvoiceRule()
     {
@@ -385,5 +394,91 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
 
         var task = Assert.Single(await TasksOfAsync(_organizationId), t => t.Kind == TaskKinds.OverdueInvoice);
         Assert.Equal(TaskItemStatus.Resolved, task.Status);
+    }
+
+    [Fact]
+    public async Task List_DefaultsToOpenTasksByDueDate()
+    {
+        await SyncAsync();
+
+        var tasks = await GetTasksOkAsync("");
+
+        Assert.Equal(
+            [TaskKinds.OverdueInvoice, TaskKinds.MissingUtilityReading, TaskKinds.MissingUtilityReading, TaskKinds.ExpiringLease],
+            tasks.Items.Select(t => t.Kind));
+        var reading = tasks.Items[2];
+        Assert.Equal(("101", "Property A", TaskSource.System), (reading.RoomNumber, reading.PropertyName, reading.Source));
+        Assert.True(tasks.Items[0].IsOverdue);
+    }
+
+    [Fact]
+    public async Task List_FiltersByKind()
+    {
+        await SyncAsync();
+
+        var tasks = await GetTasksOkAsync($"kind={TaskKinds.MissingUtilityReading}");
+
+        Assert.Equal(2, tasks.TotalItems);
+        Assert.All(tasks.Items, t => Assert.Equal(TaskKinds.MissingUtilityReading, t.Kind));
+    }
+
+    [Fact]
+    public async Task List_UnknownKind_Returns400()
+    {
+        var response = await _client.GetAsync($"/api/tasks?organizationId={_organizationId}&kind=nope");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Summary_CountsOpenTasks()
+    {
+        await SyncAsync();
+        var dueDates = new[] { new DateOnly(2026, 11, 15), new DateOnly(2026, 11, 20), new DateOnly(2026, 12, 5), new DateOnly(2026, 12, 31) };
+
+        var response = await _client.GetAsync($"/api/tasks/summary?organizationId={_organizationId}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var summary = await ReadDataAsync<TaskSummaryResponse>(response);
+        Assert.Equal(4, summary.Open);
+        Assert.Equal(dueDates.Count(d => d < Today), summary.Overdue);
+        Assert.Equal(dueDates.Count(d => d == Today), summary.DueToday);
+        Assert.Equal(0, summary.AssignedToMe);
+        Assert.Equal(2, summary.ByKind[TaskKinds.MissingUtilityReading]);
+    }
+
+    [Fact]
+    public async Task Get_ReturnsHistory()
+    {
+        await SyncAsync();
+        var id = (await GetTasksOkAsync("")).Items[0].Id;
+
+        var response = await _client.GetAsync($"/api/tasks/{id}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var task = await ReadDataAsync<TaskDetailResponse>(response);
+        var history = Assert.Single(task.StatusHistories);
+        Assert.Equal((TaskItemStatus.Open, (Guid?)null), (history.NewStatus, history.ChangedBy));
+    }
+
+    [Fact]
+    public async Task OtherOrganizationMember_Returns404()
+    {
+        await SyncAsync();
+        var id = (await GetTasksOkAsync("")).Items[0].Id;
+        var (_, outsider) = await CreateOrganizationMemberAsync(_otherOrganizationId, RoleSlugs.OrganizationStaff);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await outsider.GetAsync($"/api/tasks/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await outsider.GetAsync($"/api/tasks?organizationId={_organizationId}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task OrganizationStaff_SeesTheOrganizationTasks()
+    {
+        await SyncAsync();
+        var (_, staff) = await CreateOrganizationMemberAsync(_organizationId, RoleSlugs.OrganizationStaff);
+
+        Assert.Equal(4, (await GetTasksOkAsync("", staff)).TotalItems);
     }
 }
