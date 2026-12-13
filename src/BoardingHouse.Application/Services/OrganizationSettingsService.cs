@@ -1,8 +1,8 @@
-using Mapster;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.CurrentUser;
 using BoardingHouse.Application.DTOs.Organizations;
 using BoardingHouse.Application.Exceptions;
+using BoardingHouse.Application.Mappings;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Domain.Organizations;
@@ -25,7 +25,7 @@ public class OrganizationSettingsService(
         var settings = await organizationSettingsRepository.GetByOrganizationIdAsync(organizationId, cancellationToken)
             ?? OrganizationSettings.DefaultsFor(organizationId);
 
-        return settings.Adapt<OrganizationSettingsResponse>();
+        return settings.ToResponse();
     }
 
     public async Task<OrganizationSettingsResponse> UpsertAsync(
@@ -50,7 +50,7 @@ public class OrganizationSettingsService(
                 await organizationSettingsRepository.AddAsync(settings, cancellationToken);
                 await unitOfWork.SaveChangesAsync(cancellationToken);
                 logger.LogInformation("Organization settings created ({OrganizationId})", organizationId);
-                return settings.Adapt<OrganizationSettingsResponse>();
+                return settings.ToResponse();
             }
             catch (UniqueConstraintViolationException)
             {
@@ -67,7 +67,7 @@ public class OrganizationSettingsService(
         await unitOfWork.SaveChangesAsync(cancellationToken);
         logger.LogInformation("Organization settings updated ({OrganizationId})", organizationId);
 
-        return settings.Adapt<OrganizationSettingsResponse>();
+        return settings.ToResponse();
     }
 
     private void Apply(UpdateOrganizationSettingsRequest request, OrganizationSettings settings)

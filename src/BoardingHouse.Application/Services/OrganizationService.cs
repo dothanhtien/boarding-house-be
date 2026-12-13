@@ -1,5 +1,3 @@
-using System.Linq.Expressions;
-using Mapster;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.CurrentUser;
 using BoardingHouse.Application.Common.Listing;
@@ -8,6 +6,7 @@ using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Mappings;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
+using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Services.Caching;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
@@ -19,42 +18,22 @@ public class OrganizationService(
     IOrganizationRepository organizationRepository,
     IUserRepository userRepository,
     IRoleRepository roleRepository,
+    IOrganizationQueries organizationQueries,
     IUnitOfWork unitOfWork,
     ICurrentUserAccessor currentUserAccessor,
     IOrganizationScopeAccessor organizationScopeAccessor,
     IOrganizationMembershipCache organizationMembershipCache,
     ILogger<OrganizationService> logger) : IOrganizationService
 {
-    private static readonly Dictionary<string, Expression<Func<Organization, object>>> SortableFields = new(StringComparer.OrdinalIgnoreCase)
-    {
-        [""] = o => o.Name,
-        ["name"] = o => o.Name,
-        ["createdAt"] = o => o.CreatedAt,
-        ["isActive"] = o => o.IsActive
-    };
-
-    public async Task<PagedResult<OrganizationResponse>> GetAllAsync(OrganizationListQuery query, CancellationToken cancellationToken = default)
-    {
-        var sortField = SortableFields.GetValueOrDefault(query.SortBy ?? "", SortableFields[""]);
-        var paged = await organizationRepository.SearchAsync(query.IsActive, query.Search, query, sortField, query.SortOrder, cancellationToken);
-
-        return new PagedResult<OrganizationResponse>
-        {
-            Items = paged.Items.Adapt<List<OrganizationResponse>>().Select(o => o with { Members = null }).ToList(),
-            Page = paged.Page,
-            PageSize = paged.PageSize,
-            TotalItems = paged.TotalItems
-        };
-    }
+    public Task<PagedResult<OrganizationResponse>> GetAllAsync(OrganizationListQuery query, CancellationToken cancellationToken = default) =>
+        organizationQueries.SearchAsync(query, cancellationToken);
 
     public async Task<OrganizationResponse> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         await organizationScopeAccessor.EnsureScopeAsync(id, PermissionResources.Organization, PermissionActions.Read, cancellationToken: cancellationToken);
 
-        var organization = await organizationRepository.GetByIdWithMembersAsync(id, cancellationToken)
+        return await organizationQueries.GetAsync(id, cancellationToken)
             ?? throw new AppNotFoundException(NotFoundMessages.Organization(id));
-
-        return organization.Adapt<OrganizationResponse>();
     }
 
     public async Task<OrganizationResponse> CreateAsync(CreateOrganizationRequest request, CancellationToken cancellationToken = default)
@@ -86,7 +65,7 @@ public class OrganizationService(
 
         logger.LogInformation("Organization created ({OrganizationId}) with owner ({OwnerId})", organization.Id, request.OwnerId);
 
-        return organization.Adapt<OrganizationResponse>() with
+        return organization.ToResponse() with
         {
             Members = [organization.Members.Single().ToResponse(owner, ownerRole)]
         };
@@ -140,10 +119,8 @@ public class OrganizationService(
 
         logger.LogInformation("Organization updated ({OrganizationId})", id);
 
-        var updated = await organizationRepository.GetByIdWithMembersAsync(id, cancellationToken)
+        return await organizationQueries.GetAsync(id, cancellationToken)
             ?? throw new AppNotFoundException(NotFoundMessages.Organization(id));
-
-        return updated.Adapt<OrganizationResponse>();
     }
 
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)

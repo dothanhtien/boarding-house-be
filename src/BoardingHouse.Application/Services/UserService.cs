@@ -1,8 +1,6 @@
-using Mapster;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.Common.CurrentUser;
-using BoardingHouse.Application.DTOs.Roles;
 using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
@@ -26,7 +24,6 @@ public class UserService(
     IUnitOfWork unitOfWork,
     IUserCache userCache,
     IMediaAttachmentService mediaAttachmentService,
-    IStorageProvider storageProvider,
     ICurrentUserAccessor currentUserAccessor,
     IPasswordHasher passwordHasher,
     ILogger<UserService> logger) : IUserService
@@ -34,13 +31,9 @@ public class UserService(
     public Task<PagedResult<UserResponse>> GetAllAsync(UserListQuery query, CancellationToken cancellationToken = default) =>
         userQueries.SearchAsync(query, Today, cancellationToken);
 
-    public async Task<UserResponse> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
-    {
-        var (user, avatar) = await userRepository.GetByIdWithRolesAndOrganizationsAsync(id, cancellationToken)
+    public async Task<UserResponse> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+        await userQueries.GetAsync(id, Today, cancellationToken)
             ?? throw new AppNotFoundException(NotFoundMessages.User(id));
-
-        return await ToResponseAsync(user, avatar, cancellationToken);
-    }
 
     public async Task<UserResponse> CreateAsync(CreateUserRequest request, CancellationToken cancellationToken = default)
     {
@@ -81,23 +74,14 @@ public class UserService(
             "User created ({UserId}, {Email}, {Phone}, {PlatformRole})",
             user.Id, maskedEmail, maskedPhone, platformRole?.Slug);
 
-        return user.Adapt<UserResponse>() with { PlatformRole = platformRole?.Adapt<RoleResponse>() };
+        return await GetSavedAsync(user.Id, cancellationToken);
     }
 
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
 
-    private async Task<UserResponse> ToResponseAsync(User user, MediaLocation? avatar, CancellationToken cancellationToken)
-    {
-        var tenantOrganizations = await userQueries.GetTenantOrganizationsAsync([user.Id], Today, cancellationToken);
-        return ToResponse(user, avatar, tenantOrganizations.GetValueOrDefault(user.Id, []));
-    }
-
-    private UserResponse ToResponse(User user, MediaLocation? avatar, List<UserTenantOrganizationResponse> tenantOrganizations) =>
-        user.Adapt<UserResponse>() with
-        {
-            AvatarUrl = avatar is null ? null : storageProvider.GetUrl(avatar.StorageKey, avatar.MimeType),
-            TenantOrganizations = tenantOrganizations
-        };
+    private async Task<UserResponse> GetSavedAsync(Guid id, CancellationToken cancellationToken) =>
+        await userQueries.GetAsync(id, Today, cancellationToken)
+            ?? throw new InvalidOperationException($"User {id} was not found after it was saved");
 
     private async Task<Role> GetAssignablePlatformRoleAsync(Guid roleId, CancellationToken cancellationToken)
     {
@@ -114,7 +98,7 @@ public class UserService(
 
     public async Task<UserResponse> UpdateAsync(Guid id, UpdateUserRequest request, CancellationToken cancellationToken = default)
     {
-        var (user, avatar) = await userRepository.GetByIdWithRolesAndOrganizationsAsync(id, cancellationToken)
+        var user = await userRepository.GetByIdAsync(id, cancellationToken)
             ?? throw new AppNotFoundException(NotFoundMessages.User(id));
 
         if (request.Email.IsSet)
@@ -164,19 +148,21 @@ public class UserService(
 
         logger.LogInformation("User updated ({UserId})", user.Id);
 
-        return await ToResponseAsync(user, avatar, cancellationToken);
+        return await GetSavedAsync(user.Id, cancellationToken);
     }
 
     public async Task<UserResponse> UpdateAvatarAsync(Guid id, IFileUpload file, CancellationToken cancellationToken = default)
     {
-        var (user, _) = await userRepository.GetByIdWithRolesAndOrganizationsAsync(id, cancellationToken)
-            ?? throw new AppNotFoundException(NotFoundMessages.User(id));
+        if (!await userRepository.ExistsAsync(id, cancellationToken))
+        {
+            throw new AppNotFoundException(NotFoundMessages.User(id));
+        }
 
         var change = await mediaAttachmentService.StageReplaceAsync(
             MediaAssetEntityType.UserAvatar,
-            user.Id,
+            id,
             file,
-            $"users/{user.Id}",
+            $"users/{id}",
             organizationId: null,
             cancellationToken);
 
@@ -187,7 +173,7 @@ public class UserService(
         catch (UniqueConstraintViolationException ex) when (ex.ConstraintName == UniqueIndexNames.MediaAssetEntityTypeEntityId)
         {
             await mediaAttachmentService.DiscardAsync(change);
-            logger.LogWarning("Update user avatar failed: avatar changed concurrently ({UserId})", user.Id);
+            logger.LogWarning("Update user avatar failed: avatar changed concurrently ({UserId})", id);
             throw new AppConflictException("Avatar was changed by another request, please try again");
         }
         catch
@@ -198,9 +184,9 @@ public class UserService(
 
         await mediaAttachmentService.CompleteAsync(change);
 
-        logger.LogInformation("User avatar updated ({UserId})", user.Id);
+        logger.LogInformation("User avatar updated ({UserId})", id);
 
-        return await ToResponseAsync(user, new MediaLocation(change.Added!.StorageKey, change.Added.MimeType), cancellationToken);
+        return await GetSavedAsync(id, cancellationToken);
     }
 
     public async Task DeleteAvatarAsync(Guid id, CancellationToken cancellationToken = default)

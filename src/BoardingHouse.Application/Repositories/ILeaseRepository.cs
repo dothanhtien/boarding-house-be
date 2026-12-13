@@ -26,8 +26,6 @@ public interface ILeaseRepository : IRepository<Lease>
     Task<bool> IsInRenewalChainAsync(Guid leaseId, Guid chainStartId, CancellationToken cancellationToken = default);
     Task<bool> ExistsTenantInOrganizationsAsync(
         Guid userId, IReadOnlySet<Guid> organizationIds, CancellationToken cancellationToken = default);
-    Task<List<Lease>> ListByTenantUserIdAsync(
-        Guid userId, IReadOnlySet<Guid>? allowedOrganizationIds, CancellationToken cancellationToken = default);
     Task<List<LeaseTenant>> ListTenantsAsync(Guid leaseId, CancellationToken cancellationToken = default);
     Task<List<LeaseUtilityService>> ListUtilityServicesAsync(Guid leaseId, CancellationToken cancellationToken = default);
     Task<bool> ExistsUtilityServiceUsageAsync(Guid serviceId, CancellationToken cancellationToken = default);

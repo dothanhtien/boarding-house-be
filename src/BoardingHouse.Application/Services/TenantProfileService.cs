@@ -1,7 +1,7 @@
-using Mapster;
 using BoardingHouse.Application.Common.CurrentUser;
 using BoardingHouse.Application.DTOs.TenantProfiles;
 using BoardingHouse.Application.Exceptions;
+using BoardingHouse.Application.Mappings;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services.Throttling;
@@ -23,7 +23,7 @@ public class TenantProfileService(
     public async Task<TenantProfileResponse?> GetByUserIdAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         var profile = await tenantProfileRepository.GetByUserIdAsync(userId, cancellationToken);
-        return profile?.Adapt<TenantProfileResponse>();
+        return profile?.ToResponse();
     }
 
     public async Task<TenantProfileResponse> UpsertAsync(Guid userId, UpdateTenantProfileRequest request, CancellationToken cancellationToken = default)
@@ -76,7 +76,7 @@ public class TenantProfileService(
 
         logger.LogInformation("Tenant profile {Action} ({UserId})", isNew ? "created" : "updated", userId);
 
-        return profile.Adapt<TenantProfileResponse>();
+        return profile.ToResponse();
     }
 
     private static TenantProfileDetails ToDetails(UpdateTenantProfileRequest request, TenantProfileDetails current)

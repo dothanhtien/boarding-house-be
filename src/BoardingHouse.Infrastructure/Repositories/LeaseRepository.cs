@@ -144,26 +144,6 @@ public class LeaseRepository(AppDbContext context) : Repository<Lease>(context),
                 && organizationIds.Contains(t.Lease.OrganizationId),
                 cancellationToken);
 
-    public Task<List<Lease>> ListByTenantUserIdAsync(
-        Guid userId, IReadOnlySet<Guid>? allowedOrganizationIds, CancellationToken cancellationToken = default)
-    {
-        var leases = Context.Leases
-            .AsNoTracking()
-            .IgnoreQueryFilters()
-            .Where(l => l.DeletedAt == null && l.Tenants.Any(t => t.UserId == userId && t.DeletedAt == null));
-
-        if (allowedOrganizationIds is not null)
-        {
-            leases = leases.Where(l => allowedOrganizationIds.Contains(l.OrganizationId));
-        }
-
-        return leases
-            .Include(l => l.Room)
-            .OrderByDescending(l => l.StartDate)
-            .ThenBy(l => l.Id)
-            .ToListAsync(cancellationToken);
-    }
-
     public Task<List<LeaseTenant>> ListTenantsAsync(Guid leaseId, CancellationToken cancellationToken = default) =>
         Context.LeaseTenants
             .AsNoTracking()
