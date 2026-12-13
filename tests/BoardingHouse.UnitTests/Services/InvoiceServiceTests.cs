@@ -50,7 +50,6 @@ public class InvoiceServiceTests
 
     public InvoiceServiceTests()
     {
-        MapsterTestSupport.EnsureUserMappingRegistered();
         _currentUserAccessor.SetupGet(a => a.RequiredUser).Returns(_actor);
         _paymentRepository
             .Setup(r => r.ListPendingForUpdateByInvoiceIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))

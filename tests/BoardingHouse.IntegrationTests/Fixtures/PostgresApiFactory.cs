@@ -18,7 +18,7 @@ namespace BoardingHouse.IntegrationTests.Fixtures;
 
 public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
-    // Building a host runs Program.Main, which swaps the static Serilog logger and registers Mapster's global config;
+    // Building a host runs Program.Main, which swaps the static Serilog logger;
     // hosts of test classes running in parallel are built one at a time.
     private static readonly SemaphoreSlim HostBuildLock = new(1, 1);
 

@@ -37,13 +37,14 @@ public class UtilityServiceService(
 
     public async Task<UtilityServiceResponse> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        var (service, organizationId) = await utilityServiceRepository.GetByIdWithOrganizationIdAsync(id, cancellationToken)
+        var organizationId = await utilityServiceRepository.GetOrganizationIdAsync(id, cancellationToken)
             ?? throw new AppNotFoundException(NotFoundMessages.UtilityService(id));
 
         await organizationScopeAccessor.EnsureScopeAsync(
             organizationId, PermissionResources.UtilityService, PermissionActions.Read, NotFoundMessages.UtilityService(id), cancellationToken);
 
-        return service.ToResponse();
+        return await utilityQueries.GetServiceAsync(id, cancellationToken)
+            ?? throw new AppNotFoundException(NotFoundMessages.UtilityService(id));
     }
 
     public async Task<UtilityServiceResponse> CreateAsync(CreateUtilityServiceRequest request, CancellationToken cancellationToken = default)

@@ -62,6 +62,12 @@ public class UtilityQueries(AppDbContext context, IStorageProvider storageProvid
         return services.OrderBy(s => s.Name).Select(UtilityServiceResponseMappings.Projection).ToListAsync(cancellationToken);
     }
 
+    public Task<UtilityServiceResponse?> GetServiceAsync(Guid id, CancellationToken cancellationToken = default) =>
+        context.UtilityServices
+            .Where(s => s.Id == id)
+            .Select(UtilityServiceResponseMappings.Projection)
+            .FirstOrDefaultAsync(cancellationToken);
+
     public async Task<PagedResult<UtilityReadingRoomListItemResponse>> SearchReadingRoomsAsync(
         Guid propertyId, UtilityReadingRoomListQuery query, CancellationToken cancellationToken = default)
     {
@@ -378,7 +384,6 @@ public class UtilityQueries(AppDbContext context, IStorageProvider storageProvid
                 && l.StartDate <= month.LastDay
                 && (l.EndDate == null || l.EndDate >= month.FirstDay));
 
-    // The lease the room's latest reading of the month was billed to
     private async Task<Dictionary<Guid, Lease>> ListLastBilledLeasesAsync(
         IReadOnlyCollection<Guid> roomIds, BillingMonth readingMonth, CancellationToken cancellationToken) =>
         (await Readings()

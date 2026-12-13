@@ -19,12 +19,10 @@ public class UtilityServiceRepository(AppDbContext context) : Repository<Utility
             .FromSql($"SELECT * FROM utility_services WHERE id = ANY({ids.ToArray()}) FOR SHARE")
             .ToListAsync(cancellationToken);
 
-    public Task<EntityWithOrganizationId<UtilityService>?> GetByIdWithOrganizationIdAsync(
-        Guid id, CancellationToken cancellationToken = default) =>
+    public Task<Guid?> GetOrganizationIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         Context.UtilityServices
-            .AsNoTracking()
             .Where(s => s.Id == id)
-            .Select(s => new EntityWithOrganizationId<UtilityService>(s, s.Property!.OrganizationId))
+            .Select(s => (Guid?)s.Property!.OrganizationId)
             .FirstOrDefaultAsync(cancellationToken);
 
     public Task<EntityWithOrganizationId<UtilityService>?> GetByIdWithOrganizationIdForUpdateAsync(
@@ -34,30 +32,10 @@ public class UtilityServiceRepository(AppDbContext context) : Repository<Utility
             .Select(s => new EntityWithOrganizationId<UtilityService>(s, s.Property!.OrganizationId))
             .FirstOrDefaultAsync(cancellationToken);
 
-    public Task<List<UtilityService>> ListByPropertyIdAsync(
-        Guid propertyId,
-        UtilityType? type,
-        bool? isActive,
-        bool forUpdate = false,
-        CancellationToken cancellationToken = default)
-    {
-        var source = forUpdate
-            ? Context.UtilityServices.FromSql($"SELECT * FROM utility_services WHERE property_id = {propertyId} FOR UPDATE")
-            : Context.UtilityServices;
-        var services = source.Where(s => s.PropertyId == propertyId);
-
-        if (type is not null)
-        {
-            services = services.Where(s => s.Type == type);
-        }
-
-        if (isActive is not null)
-        {
-            services = services.Where(s => s.IsActive == isActive);
-        }
-
-        return services.OrderBy(s => s.Name).ToListAsync(cancellationToken);
-    }
+    public Task<List<UtilityService>> ListByPropertyIdForUpdateAsync(Guid propertyId, CancellationToken cancellationToken = default) =>
+        Context.UtilityServices
+            .FromSql($"SELECT * FROM utility_services WHERE property_id = {propertyId} FOR UPDATE")
+            .ToListAsync(cancellationToken);
 
     public Task<List<UtilityService>> ListMeteredServicesByPropertyIdAsync(
         Guid propertyId, CancellationToken cancellationToken = default) =>

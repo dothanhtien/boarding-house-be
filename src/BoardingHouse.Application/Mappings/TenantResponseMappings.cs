@@ -5,7 +5,6 @@ using BoardingHouse.Domain.Identity;
 
 namespace BoardingHouse.Application.Mappings;
 
-// One profile mapping for both sides: ITenantQueries projects with it, a service maps the profile it just loaded or saved
 public static class TenantResponseMappings
 {
     public static readonly Expression<Func<TenantProfile, TenantProfileResponse>> ProfileProjection = p => new TenantProfileResponse
@@ -30,14 +29,18 @@ public static class TenantResponseMappings
 
     public static TenantProfileResponse ToResponse(this TenantProfile profile) => MapProfile(profile);
 
-    public static TenantResponse ToNewTenantResponse(this User user, TenantProfileResponse? profile) => new()
+    public static readonly Expression<Func<User, TenantResponse>> Projection = u => new TenantResponse
     {
-        Id = user.Id,
-        FullName = user.FullName,
-        Phone = user.Phone,
-        Email = user.Email,
-        IsActive = user.IsActive,
-        CreatedAt = user.CreatedAt,
-        Profile = profile
+        Id = u.Id,
+        FullName = u.FullName,
+        Phone = u.Phone,
+        Email = u.Email,
+        IsActive = u.IsActive,
+        CreatedAt = u.CreatedAt
     };
+
+    private static readonly Func<User, TenantResponse> Map = Projection.Compile();
+
+    public static TenantResponse ToNewTenantResponse(this User user, TenantProfileResponse? profile) =>
+        Map(user) with { Profile = profile };
 }

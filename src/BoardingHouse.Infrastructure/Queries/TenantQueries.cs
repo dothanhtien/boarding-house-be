@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using BoardingHouse.Application.DTOs.TenantProfiles;
 using BoardingHouse.Application.DTOs.Tenants;
 using BoardingHouse.Application.Mappings;
 using BoardingHouse.Application.Queries;
@@ -14,15 +15,7 @@ public class TenantQueries(AppDbContext context) : ITenantQueries
         var tenant = await context.Users
             .AsNoTracking()
             .Where(u => u.Id == userId)
-            .Select(u => new TenantResponse
-            {
-                Id = u.Id,
-                FullName = u.FullName,
-                Phone = u.Phone,
-                Email = u.Email,
-                IsActive = u.IsActive,
-                CreatedAt = u.CreatedAt
-            })
+            .Select(TenantResponseMappings.Projection)
             .FirstOrDefaultAsync(cancellationToken);
 
         if (tenant is null)
@@ -30,18 +23,18 @@ public class TenantQueries(AppDbContext context) : ITenantQueries
             return null;
         }
 
-        var profile = await context.TenantProfiles
-            .AsNoTracking()
-            .Where(p => p.UserId == userId)
-            .Select(TenantResponseMappings.ProfileProjection)
-            .FirstOrDefaultAsync(cancellationToken);
-
         return tenant with
         {
-            Profile = profile,
+            Profile = await GetProfileAsync(userId, cancellationToken),
             Leases = await ListLeasesAsync(userId, allowedOrganizationIds, cancellationToken)
         };
     }
+
+    public Task<TenantProfileResponse?> GetProfileAsync(Guid userId, CancellationToken cancellationToken = default) =>
+        context.TenantProfiles
+            .Where(p => p.UserId == userId)
+            .Select(TenantResponseMappings.ProfileProjection)
+            .FirstOrDefaultAsync(cancellationToken);
 
     private Task<List<TenantLeaseResponse>> ListLeasesAsync(
         Guid userId, IReadOnlySet<Guid>? allowedOrganizationIds, CancellationToken cancellationToken)

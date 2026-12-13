@@ -5,10 +5,10 @@ using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.DTOs.Properties;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
+using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Domain.Properties;
-using BoardingHouse.Application.Queries;
 
 namespace BoardingHouse.Application.Services;
 
@@ -169,8 +169,7 @@ public class PropertyService(
 
             // FOR UPDATE serializes with a concurrent UtilityServiceService.UpdateAsync so the soft-delete below
             // can't overwrite an update committed after our read
-            var utilityServices = await utilityServiceRepository.ListByPropertyIdAsync(
-                id, type: null, isActive: null, forUpdate: true, ct);
+            var utilityServices = await utilityServiceRepository.ListByPropertyIdForUpdateAsync(id, ct);
             foreach (var utilityService in utilityServices)
             {
                 utilityServiceRepository.SoftDelete(utilityService);

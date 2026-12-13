@@ -38,7 +38,6 @@ public class InvoiceGenerationServiceTests
 
     public InvoiceGenerationServiceTests()
     {
-        MapsterTestSupport.EnsureUserMappingRegistered();
         _currentUserAccessor.SetupGet(a => a.RequiredUser).Returns(_actor);
 
         _service = new InvoiceGenerationService(

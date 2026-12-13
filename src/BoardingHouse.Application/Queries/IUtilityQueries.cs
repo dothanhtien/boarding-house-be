@@ -10,6 +10,8 @@ public interface IUtilityQueries
     Task<List<UtilityServiceResponse>> ListServicesAsync(
         UtilityServiceListQuery query, CancellationToken cancellationToken = default);
 
+    Task<UtilityServiceResponse?> GetServiceAsync(Guid id, CancellationToken cancellationToken = default);
+
     Task<PagedResult<UtilityReadingRoomListItemResponse>> SearchReadingRoomsAsync(
         Guid propertyId, UtilityReadingRoomListQuery query, CancellationToken cancellationToken = default);
 

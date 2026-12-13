@@ -88,6 +88,28 @@ public class OrganizationQueries(AppDbContext context) : IOrganizationQueries
         return organization with { Members = members };
     }
 
+    // OrganizationSettings.LateFee is built from three private fields (see LateFeePolicyMapping): read the columns
+    public Task<OrganizationSettingsResponse?> GetSettingsAsync(Guid organizationId, CancellationToken cancellationToken = default) =>
+        context.OrganizationSettings
+            .Where(s => s.OrganizationId == organizationId)
+            .Select(s => new OrganizationSettingsResponse
+            {
+                OrganizationId = s.OrganizationId,
+                DefaultBillingDay = s.DefaultBillingDay,
+                LateFeeType = EF.Property<LateFeeType?>(s, "_lateFeeType"),
+                LateFeeValue = EF.Property<decimal?>(s, "_lateFeeValue"),
+                LateFeeGraceDays = EF.Property<int?>(s, "_lateFeeGraceDays"),
+                VatRate = s.VatRate,
+                Currency = s.Currency,
+                BankAccountNumber = s.BankAccountNumber,
+                BankName = s.BankName,
+                BankAccountName = s.BankAccountName,
+                BankBin = s.BankBin,
+                AutoGenerateInvoices = s.AutoGenerateInvoices,
+                UpdatedAt = s.UpdatedAt
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+
     public Task<PagedResult<OrganizationMemberResponse>> SearchMembersAsync(
         Guid organizationId, OrganizationMemberListQuery query, CancellationToken cancellationToken = default)
     {

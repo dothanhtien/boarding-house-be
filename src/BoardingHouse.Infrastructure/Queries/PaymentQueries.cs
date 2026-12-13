@@ -158,7 +158,7 @@ public class PaymentQueries(AppDbContext context) : IPaymentQueries
     private IQueryable<Payment> Payments() =>
         context.Payments
             .IgnoreQueryFilters()
-            .Where(p => p.Invoice!.DeletedAt == null);
+            .Where(p => p.InvoiceId != null && p.Invoice!.DeletedAt == null);
 
     private static DateTimeOffset StartOfUtcDay(DateOnly date) => new(date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
 }

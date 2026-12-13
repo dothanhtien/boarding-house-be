@@ -44,7 +44,6 @@ public class PaymentServiceTests
 
     public PaymentServiceTests()
     {
-        MapsterTestSupport.EnsureUserMappingRegistered();
         _currentUserAccessor.SetupGet(a => a.RequiredUser).Returns(_actor);
 
         // What UnitOfWork does when it saves: the events of the tracked payments reach InvoicePaymentHandler

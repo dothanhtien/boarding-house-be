@@ -72,7 +72,7 @@ public class LeaseUtilityServiceService(
             "Lease utility service upserted (lease {LeaseId}, service {UtilityServiceId})", leaseId, serviceId);
 
         return await leaseQueries.GetUtilityServiceAsync(leaseId, serviceId, cancellationToken)
-            ?? throw new AppNotFoundException(NotFoundMessages.UtilityService(serviceId));
+            ?? throw new InvalidOperationException($"Utility service '{serviceId}' of lease '{leaseId}' was not saved");
     }
 
     public async Task RemoveAsync(Guid leaseId, Guid serviceId, CancellationToken cancellationToken = default)

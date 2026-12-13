@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using BoardingHouse.Application.DTOs.RoomAssetConditionHistories;
 using BoardingHouse.Application.DTOs.RoomAssets;
 using BoardingHouse.Application.DTOs.Rooms;
@@ -8,22 +9,23 @@ namespace BoardingHouse.Application.Mappings;
 
 public static class RoomResponseMappings
 {
-    public static RoomDetailsResponse ToNewRoomResponse(this Room room) => new()
+    public static readonly Expression<Func<Room, RoomResponse>> Projection = r => new RoomResponse
     {
-        Id = room.Id,
-        PropertyId = room.PropertyId,
-        RoomNumber = room.RoomNumber,
-        RoomCategory = room.RoomCategory,
-        RoomStatus = room.RoomStatus,
-        FloorNumber = room.FloorNumber,
-        Area = room.Area,
-        Capacity = room.Capacity,
-        MonthlyRent = room.MonthlyRent,
-        DepositAmount = room.DepositAmount,
-        Note = room.Note,
-        CreatedAt = room.CreatedAt,
-        UpdatedAt = room.UpdatedAt,
-        Amenities = room.Amenities
+        Id = r.Id,
+        PropertyId = r.PropertyId,
+        RoomNumber = r.RoomNumber,
+        RoomCategory = r.RoomCategory,
+        RoomStatus = r.RoomStatus,
+        FloorNumber = r.FloorNumber,
+        Area = r.Area,
+        Capacity = r.Capacity,
+        MonthlyRent = r.MonthlyRent,
+        DepositAmount = r.DepositAmount,
+        Note = r.Note,
+        CreatedAt = r.CreatedAt,
+        UpdatedAt = r.UpdatedAt,
+        // The query filter hides removed amenities in SQL; the Where does it for the compiled mapping
+        Amenities = r.Amenities
             .Where(a => a.DeletedAt == null)
             .OrderBy(a => a.Name)
             .ThenBy(a => a.CreatedAt)
@@ -31,6 +33,10 @@ public static class RoomResponseMappings
             .Select(a => new RoomAmenityResponse { Id = a.Id, Name = a.Name, Quantity = a.Quantity, Icon = a.Icon })
             .ToList()
     };
+
+    private static readonly Func<Room, RoomResponse> Map = Projection.Compile();
+
+    public static RoomDetailsResponse ToNewRoomResponse(this Room room) => new(Map(room));
 
     public static RoomAssetResponse ToResponse(this RoomAsset asset) => new()
     {

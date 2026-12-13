@@ -24,29 +24,8 @@ public class RoomQueries(AppDbContext context, IStorageProvider storageProvider)
 
     private sealed record RoomRow(RoomResponse Room, string? CoverStorageKey, string? CoverMimeType);
 
-    private Expression<Func<Room, RoomRow>> ToRoomRow => r => new RoomRow(
-        new RoomResponse
-        {
-            Id = r.Id,
-            PropertyId = r.PropertyId,
-            RoomNumber = r.RoomNumber,
-            RoomCategory = r.RoomCategory,
-            RoomStatus = r.RoomStatus,
-            FloorNumber = r.FloorNumber,
-            Area = r.Area,
-            Capacity = r.Capacity,
-            MonthlyRent = r.MonthlyRent,
-            DepositAmount = r.DepositAmount,
-            Note = r.Note,
-            CreatedAt = r.CreatedAt,
-            UpdatedAt = r.UpdatedAt,
-            Amenities = r.Amenities
-                .OrderBy(a => a.Name)
-                .ThenBy(a => a.CreatedAt)
-                .ThenBy(a => a.Id)
-                .Select(a => new RoomAmenityResponse { Id = a.Id, Name = a.Name, Quantity = a.Quantity, Icon = a.Icon })
-                .ToList()
-        },
+    private Expression<Func<RoomResponse, RoomRow>> ToRoomRow => r => new RoomRow(
+        r,
         context.RoomMedia.Where(m => m.RoomId == r.Id && m.IsCover).Select(m => m.MediaAsset!.StorageKey).FirstOrDefault(),
         context.RoomMedia.Where(m => m.RoomId == r.Id && m.IsCover).Select(m => m.MediaAsset!.MimeType).FirstOrDefault());
 
@@ -90,7 +69,7 @@ public class RoomQueries(AppDbContext context, IStorageProvider storageProvider)
 
         var sortField = SortableFields.GetValueOrDefault(query.SortBy ?? "", SortableFields[""]);
         var paged = await rooms.ToPagedResultAsync(
-            query, sortField, query.SortOrder, page => page.Select(ToRoomRow), cancellationToken);
+            query, sortField, query.SortOrder, page => page.Select(RoomResponseMappings.Projection).Select(ToRoomRow), cancellationToken);
 
         return new PagedResult<RoomResponse>
         {
@@ -103,7 +82,7 @@ public class RoomQueries(AppDbContext context, IStorageProvider storageProvider)
 
     public async Task<RoomDetailsResponse?> GetAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        var row = await context.Rooms.Where(r => r.Id == id).Select(ToRoomRow).FirstOrDefaultAsync(cancellationToken);
+        var row = await context.Rooms.Where(r => r.Id == id).Select(RoomResponseMappings.Projection).Select(ToRoomRow).FirstOrDefaultAsync(cancellationToken);
         if (row is null)
         {
             return null;
@@ -152,7 +131,6 @@ public class RoomQueries(AppDbContext context, IStorageProvider storageProvider)
         return histories.Select(h => h.ToResponse(storageProvider)).ToList();
     }
 
-    // Per asset, the latest condition entry that has photos; IsLatest tells whether a newer entry without photos exists.
     // Loaded as entities: the photo URLs come from IStorageProvider
     private async Task<Dictionary<Guid, RoomAssetCurrentPhotosResponse>> ListCurrentPhotosAsync(
         IReadOnlyCollection<Guid> assetIds, CancellationToken cancellationToken)
