@@ -9,12 +9,12 @@ public class UpdateTaskRequestValidator : AbstractValidator<UpdateTaskRequest>
     {
         RuleFor(x => x.Title.Value)
             .NotEmpty().WithMessage(TaskItem.TitleRequiredMessage)
-            .MaximumLength(TaskItem.TitleMaxLength)
+            .MaximumLength(TaskItem.TitleMaxLength).WithMessage(TaskItem.TitleTooLongMessage)
             .When(x => x.Title.IsSet)
             .OverridePropertyName("Title");
 
         RuleFor(x => x.Description.Value)
-            .MaximumLength(TaskItem.DescriptionMaxLength)
+            .MaximumLength(TaskItem.DescriptionMaxLength).WithMessage(TaskItem.DescriptionTooLongMessage)
             .When(x => x.Description is { IsSet: true, Value: not null })
             .OverridePropertyName("Description");
 

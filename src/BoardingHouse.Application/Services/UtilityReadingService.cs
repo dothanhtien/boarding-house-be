@@ -165,7 +165,7 @@ public class UtilityReadingService(
             "Utility readings recorded (room {RoomId}, month {ReadingMonth}, {Count} readings)",
             roomId, readingMonth, request.Items.Count);
 
-        await taskSynchronizer.TrySyncAsync(organizationId, TaskKinds.MissingUtilityReading, cancellationToken);
+        await taskSynchronizer.TrySyncAsync(organizationId, TaskKinds.MissingUtilityReading);
 
         return await GetRoomMetersAsync(roomId, readingMonth, cancellationToken);
     }
@@ -207,7 +207,7 @@ public class UtilityReadingService(
 
         logger.LogInformation("Utility reading deleted (room {RoomId}, reading {UtilityReadingId})", roomId, readingId);
 
-        await taskSynchronizer.TrySyncAsync(organizationId, TaskKinds.MissingUtilityReading, cancellationToken);
+        await taskSynchronizer.TrySyncAsync(organizationId, TaskKinds.MissingUtilityReading);
     }
 
     private async Task<UtilityReadingRoomMetersResponse> GetRoomMetersAsync(

@@ -52,7 +52,7 @@ public class TaskSynchronizer(
         return new TaskSyncResult(created, resolved, failed);
     }
 
-    public async Task TrySyncAsync(Guid organizationId, string kind, CancellationToken cancellationToken = default)
+    public async Task TrySyncAsync(Guid organizationId, string kind)
     {
         var wasSystemActor = currentUserAccessor.IsSystemActor;
         // The tasks change because of the data, not because of the staff member whose request triggered the sync
@@ -60,9 +60,9 @@ public class TaskSynchronizer(
 
         try
         {
-            await SyncAsync(organizationId, kind, DateOnly.FromDateTime(DateTime.UtcNow), cancellationToken);
+            await SyncAsync(organizationId, kind, DateOnly.FromDateTime(DateTime.UtcNow), CancellationToken.None);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
             logger.LogWarning(ex, "Task sync after a write failed ({OrganizationId}, {Kind})", organizationId, kind);
         }

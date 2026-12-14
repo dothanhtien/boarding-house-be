@@ -640,4 +640,39 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
+
+    [Fact]
+    public async Task Sync_OverdueInvoiceOfADeletedRoom_StaysOpen()
+    {
+        using (var scope = factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var room = await context.Rooms.SingleAsync(r => r.Id == _room101Id);
+            TestEntities.Set(room, new { DeletedAt = DateTimeOffset.UtcNow, DeletedBy = _staffId });
+            await context.SaveChangesAsync();
+        }
+
+        await SyncAsync();
+
+        var task = Assert.Single(await TasksOfAsync(_organizationId), t => t.Kind == TaskKinds.OverdueInvoice);
+        Assert.Equal((_invoiceAId, TaskItemStatus.Open), (task.EntityId!.Value, task.Status));
+    }
+
+    [Fact]
+    public async Task Create_DeactivatedAssignee_Returns400()
+    {
+        var (memberId, _) = await CreateOrganizationMemberAsync(_organizationId, RoleSlugs.OrganizationStaff);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var member = await context.Users.SingleAsync(u => u.Id == memberId);
+            TestEntities.Set(member, new { IsActive = false });
+            await context.SaveChangesAsync();
+        }
+
+        var response = await _client.PostAsJsonAsync("/api/tasks",
+            new CreateTaskRequest { OrganizationId = _organizationId, Title = "Fix", AssigneeId = memberId });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
 }

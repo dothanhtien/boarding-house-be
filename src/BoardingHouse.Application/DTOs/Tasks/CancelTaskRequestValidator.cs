@@ -9,6 +9,6 @@ public class CancelTaskRequestValidator : AbstractValidator<CancelTaskRequest>
     {
         RuleFor(x => x.Reason)
             .NotEmpty().WithMessage(TaskItem.CancelReasonRequiredMessage)
-            .MaximumLength(TaskItem.CancelReasonMaxLength);
+            .MaximumLength(TaskItem.CancelReasonMaxLength).WithMessage(TaskItem.CancelReasonTooLongMessage);
     }
 }

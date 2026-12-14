@@ -15,7 +15,10 @@ public class OverdueInvoiceTaskProvider(AppDbContext context) : ITaskProvider
         Guid organizationId, DateOnly today, CancellationToken cancellationToken = default)
     {
         var invoices = await context.Invoices
-            .Where(i => i.OrganizationId == organizationId && i.Status == InvoiceStatus.Overdue)
+            .IgnoreQueryFilters()
+            .Where(i => i.DeletedAt == null
+                && i.OrganizationId == organizationId
+                && i.Status == InvoiceStatus.Overdue)
             .Select(i => new
             {
                 i.Id,

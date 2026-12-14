@@ -19,6 +19,9 @@ public class TaskItem : BaseEntity, IAggregateRoot
     public const string SystemFieldsMessage = "Title, description and due date of a system task are set by the system";
     public const string SystemCloseMessage = "A system task closes by itself once the work is done";
     public const string SnoozeInPastMessage = "SnoozedUntil must be after today";
+    public static readonly string TitleTooLongMessage = $"Title must be at most {TitleMaxLength} characters";
+    public static readonly string DescriptionTooLongMessage = $"Description must be at most {DescriptionMaxLength} characters";
+    public static readonly string CancelReasonTooLongMessage = $"Reason must be at most {CancelReasonMaxLength} characters";
 
     public Guid OrganizationId { get; private set; }
     public Organization? Organization { get; private set; }
@@ -159,6 +162,7 @@ public class TaskItem : BaseEntity, IAggregateRoot
             throw DomainException.Conflict($"Only an open task can be started (status: {Status})");
         }
 
+        SnoozedUntil = null;
         ChangeStatus(TaskItemStatus.InProgress, null, changedBy, now);
     }
 
@@ -183,7 +187,7 @@ public class TaskItem : BaseEntity, IAggregateRoot
         if (trimmed.Length > CancelReasonMaxLength)
         {
             throw new DomainException(
-                $"Reason must be at most {CancelReasonMaxLength} characters", DomainErrorKind.Validation, "Reason");
+                CancelReasonTooLongMessage, DomainErrorKind.Validation, "Reason");
         }
 
         ChangeStatus(TaskItemStatus.Cancelled, trimmed, changedBy, now);
@@ -240,7 +244,7 @@ public class TaskItem : BaseEntity, IAggregateRoot
         if (trimmed.Length > TitleMaxLength)
         {
             throw new DomainException(
-                $"Title must be at most {TitleMaxLength} characters", DomainErrorKind.Validation, nameof(Title));
+                TitleTooLongMessage, DomainErrorKind.Validation, nameof(Title));
         }
 
         Title = trimmed;
@@ -252,7 +256,7 @@ public class TaskItem : BaseEntity, IAggregateRoot
         if (trimmed?.Length > DescriptionMaxLength)
         {
             throw new DomainException(
-                $"Description must be at most {DescriptionMaxLength} characters", DomainErrorKind.Validation, nameof(Description));
+                DescriptionTooLongMessage, DomainErrorKind.Validation, nameof(Description));
         }
 
         Description = trimmed;

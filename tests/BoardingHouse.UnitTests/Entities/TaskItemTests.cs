@@ -131,6 +131,28 @@ public class TaskItemTests
     }
 
     [Fact]
+    public void Start_ClearsTheSnooze()
+    {
+        var task = Manual();
+        task.Update(EditOf(task) with { SnoozedUntil = Today.AddDays(7) }, Today);
+
+        task.Start(UserId, Now);
+
+        Assert.Null(task.SnoozedUntil);
+    }
+
+    [Fact]
+    public void Update_TitleTooLong_ThrowsTheValidatorMessage()
+    {
+        var task = Manual();
+
+        var ex = Assert.Throws<DomainException>(() =>
+            task.Update(EditOf(task) with { Title = new string('a', TaskItem.TitleMaxLength + 1) }, Today));
+
+        Assert.Equal(TaskItem.TitleTooLongMessage, ex.Message);
+    }
+
+    [Fact]
     public void Complete_Manual_ClosesWithActor()
     {
         var task = Manual();

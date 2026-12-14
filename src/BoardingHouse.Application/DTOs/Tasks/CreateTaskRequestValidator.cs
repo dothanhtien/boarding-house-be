@@ -9,9 +9,10 @@ public class CreateTaskRequestValidator : AbstractValidator<CreateTaskRequest>
     {
         RuleFor(x => x.Title)
             .NotEmpty().WithMessage(TaskItem.TitleRequiredMessage)
-            .MaximumLength(TaskItem.TitleMaxLength);
+            .MaximumLength(TaskItem.TitleMaxLength).WithMessage(TaskItem.TitleTooLongMessage);
 
-        RuleFor(x => x.Description).MaximumLength(TaskItem.DescriptionMaxLength);
+        RuleFor(x => x.Description)
+            .MaximumLength(TaskItem.DescriptionMaxLength).WithMessage(TaskItem.DescriptionTooLongMessage);
 
         RuleFor(x => x.PropertyId)
             .NotNull().WithMessage(TaskItem.RoomWithoutPropertyMessage)

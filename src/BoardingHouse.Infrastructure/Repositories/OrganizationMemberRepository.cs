@@ -14,5 +14,6 @@ public class OrganizationMemberRepository(AppDbContext context) : IOrganizationM
 
     public Task<bool> IsActiveMemberAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken = default) =>
         context.OrganizationMembers.AnyAsync(
-            m => m.OrganizationId == organizationId && m.UserId == userId && m.Role!.IsActive, cancellationToken);
+            m => m.OrganizationId == organizationId && m.UserId == userId && m.Role!.IsActive && m.User!.IsActive,
+            cancellationToken);
 }

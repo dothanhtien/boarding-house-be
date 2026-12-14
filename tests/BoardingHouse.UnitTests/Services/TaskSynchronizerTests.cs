@@ -110,4 +110,19 @@ public class TaskSynchronizerTests
         Assert.True(sawSystemActor);
         Assert.False(_currentUserAccessor.IsSystemActor);
     }
+
+    [Fact]
+    public async Task TrySyncAsync_RunsWithoutTheCallerToken_AndNeverThrows()
+    {
+        var token = new CancellationToken(canceled: true);
+        SetupExisting();
+        _provider
+            .Setup(p => p.ListOpenAsync(OrganizationId, It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
+            .Callback((Guid _, DateOnly _, CancellationToken ct) => token = ct)
+            .ThrowsAsync(new OperationCanceledException());
+
+        await _synchronizer.TrySyncAsync(OrganizationId, Kind);
+
+        Assert.False(token.CanBeCanceled);
+    }
 }
