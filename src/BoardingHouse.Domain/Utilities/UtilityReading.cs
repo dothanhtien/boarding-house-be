@@ -14,7 +14,10 @@ public class UtilityReading : Entity, ISoftDeletable, IAggregateRoot
 
     public DateOnly ReadOn { get; private set; }
 
-    public BillingMonth ReadingMonth { get; private set; }
+    public UtilityReadingType Type { get; private set; }
+
+    // Periodic only: the month whose invoice bills it
+    public BillingMonth? ReadingMonth { get; private set; }
 
     public Guid? BilledLeaseId { get; private set; }
     public Lease? BilledLease { get; private set; }
@@ -69,6 +72,7 @@ public class UtilityReading : Entity, ISoftDeletable, IAggregateRoot
         {
             RoomId = roomId,
             ServiceId = serviceId,
+            Type = UtilityReadingType.Periodic,
             ReadOn = readOn,
             ReadingMonth = readingMonth,
             BilledLeaseId = billedLeaseId,

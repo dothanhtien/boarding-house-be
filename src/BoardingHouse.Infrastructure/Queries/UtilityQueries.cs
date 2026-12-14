@@ -169,8 +169,9 @@ public class UtilityQueries(AppDbContext context, IStorageProvider storageProvid
                     Summary = new UtilityReadingSummaryResponse
                     {
                         Id = r.Id,
+                        Type = r.Type,
                         ReadOn = r.ReadOn,
-                        ReadingMonth = r.ReadingMonth.FirstDay,
+                        ReadingMonth = r.ReadingMonth == null ? null : r.ReadingMonth.Value.FirstDay,
                         CurrentValue = r.CurrentValue
                     }
                 })
@@ -192,7 +193,8 @@ public class UtilityQueries(AppDbContext context, IStorageProvider storageProvid
                             ServiceName = x.Reading.Service!.Name,
                             Unit = x.Reading.Service.Unit,
                             ReadOn = x.Reading.ReadOn,
-                            ReadingMonth = x.Reading.ReadingMonth.FirstDay,
+                            Type = x.Reading.Type,
+                            ReadingMonth = x.Reading.ReadingMonth == null ? null : x.Reading.ReadingMonth.Value.FirstDay,
                             BilledLeaseId = x.Reading.BilledLeaseId,
                             BilledLeaseCode = x.Reading.BilledLease == null ? null : x.Reading.BilledLease.LeaseCode,
                             PreviousValue = x.Reading.PreviousValue,
@@ -338,7 +340,8 @@ public class UtilityQueries(AppDbContext context, IStorageProvider storageProvid
                         ServiceName = x.Reading.Service!.Name,
                         Unit = x.Reading.Service.Unit,
                         ReadOn = x.Reading.ReadOn,
-                        ReadingMonth = x.Reading.ReadingMonth.FirstDay,
+                        Type = x.Reading.Type,
+                        ReadingMonth = x.Reading.ReadingMonth == null ? null : x.Reading.ReadingMonth.Value.FirstDay,
                         BilledLeaseId = x.Reading.BilledLeaseId,
                         BilledLeaseCode = x.Reading.BilledLease == null ? null : x.Reading.BilledLease.LeaseCode,
                         PreviousValue = x.Reading.PreviousValue,

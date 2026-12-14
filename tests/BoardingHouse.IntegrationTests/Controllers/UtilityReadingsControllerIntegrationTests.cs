@@ -1336,8 +1336,8 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
         Assert.Equal(second.Id, reading.BilledLeaseId);
         Assert.Equal(50, reading.Consumption);
         var history = await GetHistoryAsync();
-        Assert.Equal(first.Id, history.Single(r => r.ReadingMonth.FirstDay == CurrentMonth).BilledLeaseId);
-        Assert.Equal(second.Id, history.Single(r => r.ReadingMonth.FirstDay == CurrentMonth.AddMonths(1)).BilledLeaseId);
+        Assert.Equal(first.Id, history.Single(r => r.ReadingMonth!.Value.FirstDay == CurrentMonth).BilledLeaseId);
+        Assert.Equal(second.Id, history.Single(r => r.ReadingMonth!.Value.FirstDay == CurrentMonth.AddMonths(1)).BilledLeaseId);
     }
 
     [Fact]

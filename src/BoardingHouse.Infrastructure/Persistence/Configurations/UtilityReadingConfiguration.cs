@@ -12,12 +12,17 @@ public class UtilityReadingConfiguration : IEntityTypeConfiguration<UtilityReadi
     {
         builder.HasIndex(r => new { r.RoomId, r.ReadingMonth, r.ServiceId })
             .IsUnique()
-            .HasFilter("deleted_at IS NULL")
+            .HasFilter("deleted_at IS NULL AND type = 'PERIODIC'")
             .HasDatabaseName(UniqueIndexNames.UtilityReadingRoomIdReadingMonthServiceId);
 
         builder.HasIndex(r => new { r.RoomId, r.ServiceId, r.ReadOn });
 
         builder.HasIndex(r => r.BilledLeaseId);
+
+        builder.Property(r => r.Type)
+            .HasConversion(UtilityReadingTypeDbValueConverter.Instance)
+            .HasMaxLength(20)
+            .HasDefaultValue(UtilityReadingType.Periodic);
 
         builder.Property(r => r.ReadingMonth).HasConversion(BillingMonthDbValueConverter.Instance);
 
@@ -46,7 +51,12 @@ public class UtilityReadingConfiguration : IEntityTypeConfiguration<UtilityReadi
 
         builder.ToTable(t =>
         {
-            t.HasCheckConstraint("ck_utility_readings_reading_month", "EXTRACT(DAY FROM reading_month) = 1");
+            t.HasCheckConstraint(
+                "ck_utility_readings_reading_month",
+                "(type = 'PERIODIC') = (reading_month IS NOT NULL) AND (reading_month IS NULL OR EXTRACT(DAY FROM reading_month) = 1)");
+            t.HasCheckConstraint(
+                "ck_utility_readings_billed_lease_id",
+                "(type <> 'MOVE_IN' OR billed_lease_id IS NULL) AND (type <> 'MOVE_OUT' OR billed_lease_id IS NOT NULL)");
             t.HasCheckConstraint(
                 "ck_utility_readings_read_on",
                 "read_on >= reading_month - INTERVAL '1 month' AND read_on < reading_month + INTERVAL '1 month'");
