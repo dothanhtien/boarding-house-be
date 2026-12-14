@@ -23,4 +23,7 @@ public class OrganizationRepository(AppDbContext context)
 
         return organization;
     }
+
+    public Task<List<Guid>> ListIdsAsync(CancellationToken cancellationToken = default) =>
+        Context.Organizations.Select(o => o.Id).ToListAsync(cancellationToken);
 }

@@ -61,6 +61,9 @@ public class RbacSeeder
         (PermissionResources.Payment, PermissionActions.Confirm, "Confirm a payment (adds it to the invoice paid amount)"),
         (PermissionResources.Payment, PermissionActions.Void, "Void a payment (a confirmed one is taken off the invoice paid amount)"),
         (PermissionResources.Dashboard, PermissionActions.Read, "View the dashboard (rooms, leases, invoices, collections, receivables)"),
+        (PermissionResources.Task, PermissionActions.Read, "View tasks (each kind also needs read access to its source)"),
+        (PermissionResources.Task, PermissionActions.Create, "Create a manual task"),
+        (PermissionResources.Task, PermissionActions.Update, "Edit, assign, snooze, start, complete or cancel a task"),
     ];
 
     internal static readonly (string Slug, string Name, string Description, RoleScope Scope, string[] Permissions)[] RoleSeeds =
@@ -70,7 +73,7 @@ public class RbacSeeder
             [
                 "user:read", "role:read", "organization:read", "organization-setting:read",
                 "organization-member:read", "property:read", "room:read", "utility-service:read", "utility-reading:read", "lease:read", "tenant:read",
-                "invoice:read", "payment:read", "dashboard:read"]),
+                "invoice:read", "payment:read", "dashboard:read", "task:read"]),
         (RoleSlugs.OrganizationAdmin, "Organization Admin", "Full rights within the organization", RoleScope.Organization,
             [
                 "organization:read", "organization:update", "organization-setting:read", "organization-setting:update",
@@ -83,7 +86,8 @@ public class RbacSeeder
                 "invoice:read", "invoice:create", "invoice:update", "invoice:cancel",
                 "payment:read", "payment:create", "payment:confirm", "payment:void",
                 "tenant:read", "tenant:create", "tenant:update",
-                "dashboard:read"]),
+                "dashboard:read",
+                "task:read", "task:create", "task:update"]),
         (RoleSlugs.OrganizationStaff, "Organization staff", "Manage day-to-day operations within the organization", RoleScope.Organization,
             [
                 "organization:read", "organization-setting:read",
@@ -96,7 +100,8 @@ public class RbacSeeder
                 "invoice:read", "invoice:create", "invoice:update",
                 "payment:read", "payment:create", "payment:confirm",
                 "tenant:read", "tenant:create", "tenant:update",
-                "dashboard:read"]),
+                "dashboard:read",
+                "task:read", "task:create", "task:update"]),
     ];
 
     public static async Task SeedAsync(

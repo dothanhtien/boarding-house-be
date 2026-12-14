@@ -11,11 +11,13 @@ using BoardingHouse.Application.Services.Caching;
 using BoardingHouse.Application.Services.PaymentGateways;
 using BoardingHouse.Application.Services.Security;
 using BoardingHouse.Application.Services.Storage;
+using BoardingHouse.Application.Services.Tasks;
 using BoardingHouse.Application.Services.Throttling;
 using BoardingHouse.Infrastructure.BackgroundJobs;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Infrastructure.Persistence.Interceptors;
 using BoardingHouse.Infrastructure.Queries;
+using BoardingHouse.Infrastructure.Queries.Tasks;
 using BoardingHouse.Infrastructure.Repositories;
 using BoardingHouse.Infrastructure.Services;
 using BoardingHouse.Infrastructure.Services.Caching;
@@ -78,6 +80,7 @@ public static class DependencyInjection
         services.AddScoped<IPaymentRepository, PaymentRepository>();
         services.AddScoped<IOrganizationPaymentGatewayRepository, OrganizationPaymentGatewayRepository>();
         services.AddScoped<IPaymentTransactionRepository, PaymentTransactionRepository>();
+        services.AddScoped<ITaskRepository, TaskRepository>();
 
         services.AddScoped<ITenantPortalQueries, TenantPortalQueries>();
         services.AddScoped<IDashboardQueries, DashboardQueries>();
@@ -91,6 +94,11 @@ public static class DependencyInjection
         services.AddScoped<ITenantQueries, TenantQueries>();
         services.AddScoped<IOrganizationQueries, OrganizationQueries>();
         services.AddScoped<IRoleQueries, RoleQueries>();
+        services.AddScoped<ITaskQueries, TaskQueries>();
+
+        services.AddScoped<ITaskProvider, MissingUtilityReadingTaskProvider>();
+        services.AddScoped<ITaskProvider, OverdueInvoiceTaskProvider>();
+        services.AddScoped<ITaskProvider, ExpiringLeaseTaskProvider>();
 
         return services;
     }

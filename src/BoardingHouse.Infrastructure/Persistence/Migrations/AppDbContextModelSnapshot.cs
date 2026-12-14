@@ -17,7 +17,7 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -2271,6 +2271,205 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.ToTable("room_media", (string)null);
                 });
 
+            modelBuilder.Entity("BoardingHouse.Domain.Tasks.TaskItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<Guid?>("AssigneeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assignee_id");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
+                    b.Property<Guid?>("ClosedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("closed_by");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid?>("DeletedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("description");
+
+                    b.Property<DateOnly?>("DueDate")
+                        .HasColumnType("date")
+                        .HasColumnName("due_date");
+
+                    b.Property<Guid?>("EntityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("entity_id");
+
+                    b.Property<string>("EntityType")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("entity_type");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Metadata")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("metadata");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<string>("Priority")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("priority");
+
+                    b.Property<Guid?>("PropertyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("property_id");
+
+                    b.Property<Guid?>("RoomId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("room_id");
+
+                    b.Property<DateOnly?>("SnoozedUntil")
+                        .HasColumnType("date")
+                        .HasColumnName("snoozed_until");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("source");
+
+                    b.Property<string>("SourceKey")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("source_key");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("OPEN")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("title");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_tasks");
+
+                    b.HasIndex("AssigneeId")
+                        .HasDatabaseName("ix_tasks_assignee_id");
+
+                    b.HasIndex("ClosedBy")
+                        .HasDatabaseName("ix_tasks_closed_by");
+
+                    b.HasIndex("PropertyId")
+                        .HasDatabaseName("ix_tasks_property_id");
+
+                    b.HasIndex("RoomId")
+                        .HasDatabaseName("ix_tasks_room_id");
+
+                    b.HasIndex("OrganizationId", "SourceKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_tasks_organization_id_source_key")
+                        .HasFilter("deleted_at IS NULL AND status IN ('OPEN', 'IN_PROGRESS')");
+
+                    b.HasIndex("OrganizationId", "Status", "DueDate")
+                        .HasDatabaseName("ix_tasks_organization_id_status_due_date");
+
+                    b.ToTable("tasks", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_tasks_closed", "(status IN ('DONE', 'RESOLVED', 'CANCELLED')) = (closed_at IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_tasks_room_property", "room_id IS NULL OR property_id IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_tasks_source_key", "(source = 'SYSTEM') = (source_key IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Tasks.TaskStatusHistory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateTimeOffset>("ChangedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("changed_at");
+
+                    b.Property<Guid?>("ChangedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("changed_by");
+
+                    b.Property<string>("NewStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("new_status");
+
+                    b.Property<string>("OldStatus")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("old_status");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("TaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("task_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_task_status_histories");
+
+                    b.HasIndex("ChangedBy")
+                        .HasDatabaseName("ix_task_status_histories_changed_by");
+
+                    b.HasIndex("TaskId", "ChangedAt")
+                        .HasDatabaseName("ix_task_status_histories_task_id_changed_at");
+
+                    b.ToTable("task_status_histories", (string)null);
+                });
+
             modelBuilder.Entity("BoardingHouse.Domain.Utilities.UtilityReading", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2952,6 +3151,66 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.Navigation("Room");
                 });
 
+            modelBuilder.Entity("BoardingHouse.Domain.Tasks.TaskItem", b =>
+                {
+                    b.HasOne("BoardingHouse.Domain.Identity.User", "Assignee")
+                        .WithMany()
+                        .HasForeignKey("AssigneeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_tasks_users_assignee_id");
+
+                    b.HasOne("BoardingHouse.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("ClosedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_tasks_users_closed_by");
+
+                    b.HasOne("BoardingHouse.Domain.Organizations.Organization", "Organization")
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_tasks_organizations_organization_id");
+
+                    b.HasOne("BoardingHouse.Domain.Properties.Property", "Property")
+                        .WithMany()
+                        .HasForeignKey("PropertyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_tasks_properties_property_id");
+
+                    b.HasOne("BoardingHouse.Domain.Properties.Room", "Room")
+                        .WithMany()
+                        .HasForeignKey("RoomId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_tasks_rooms_room_id");
+
+                    b.Navigation("Assignee");
+
+                    b.Navigation("Organization");
+
+                    b.Navigation("Property");
+
+                    b.Navigation("Room");
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Tasks.TaskStatusHistory", b =>
+                {
+                    b.HasOne("BoardingHouse.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("ChangedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_task_status_histories_users_changed_by");
+
+                    b.HasOne("BoardingHouse.Domain.Tasks.TaskItem", "TaskItem")
+                        .WithMany("StatusHistories")
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_task_status_histories_tasks_task_id");
+
+                    b.Navigation("TaskItem");
+                });
+
             modelBuilder.Entity("BoardingHouse.Domain.Utilities.UtilityReading", b =>
                 {
                     b.HasOne("BoardingHouse.Domain.Leasing.Lease", "BilledLease")
@@ -3060,6 +3319,11 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("BoardingHouse.Domain.Properties.RoomAssetConditionHistory", b =>
                 {
                     b.Navigation("Media");
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Tasks.TaskItem", b =>
+                {
+                    b.Navigation("StatusHistories");
                 });
 #pragma warning restore 612, 618
         }

@@ -10,6 +10,7 @@ public class RecurringJobRegistry(IRecurringJobManager recurringJobManager) : IH
     public const string MarkOverdueInvoices = "mark-overdue-invoices";
     public const string GenerateDueInvoices = "generate-due-invoices";
     public const string VoidExpiredOnlinePayments = "void-expired-online-payments";
+    public const string SyncTasks = "sync-tasks";
 
     private static readonly RecurringJobOptions UtcOptions = new() { TimeZone = TimeZoneInfo.Utc };
 
@@ -37,6 +38,12 @@ public class RecurringJobRegistry(IRecurringJobManager recurringJobManager) : IH
             VoidExpiredOnlinePayments,
             job => job.RunAsync(CancellationToken.None),
             "*/10 * * * *",
+            UtcOptions);
+
+        recurringJobManager.AddOrUpdate<SyncTasksJob>(
+            SyncTasks,
+            job => job.RunAsync(CancellationToken.None),
+            "*/15 * * * *",
             UtcOptions);
 
         return Task.CompletedTask;

@@ -787,4 +787,26 @@ public class InvoiceCalculatorTests
     {
         Assert.Equal(LateFeePolicy.None, InvoiceCalculator.ResolveLateFee(null, null));
     }
+
+    [Theory]
+    [InlineData(5, 2026, 12, 5)]
+    [InlineData(31, 2026, 2, 28)]
+    [InlineData(31, 2026, 4, 30)]
+    public void BillingDateOf_ClampsToTheLastDayOfTheMonth(int billingDay, int year, int month, int expectedDay)
+    {
+        var date = InvoiceCalculator.BillingDateOf(BillingMonth.Of(new DateOnly(year, month, 1)), billingDay);
+
+        Assert.Equal(new DateOnly(year, month, expectedDay), date);
+    }
+
+    [Fact]
+    public void ResolveBillingDay_FallsBackFromLeaseToPropertyToOrganizationToStartDate()
+    {
+        var start = new DateOnly(2026, 9, 17);
+
+        Assert.Equal(3, InvoiceCalculator.ResolveBillingDay(3, 10, 20, start));
+        Assert.Equal(10, InvoiceCalculator.ResolveBillingDay(null, 10, 20, start));
+        Assert.Equal(20, InvoiceCalculator.ResolveBillingDay(null, null, 20, start));
+        Assert.Equal(17, InvoiceCalculator.ResolveBillingDay(null, null, null, start));
+    }
 }

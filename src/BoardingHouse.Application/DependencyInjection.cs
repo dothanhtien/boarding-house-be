@@ -4,6 +4,7 @@ using BoardingHouse.Application.Events;
 using BoardingHouse.Application.Jobs;
 using BoardingHouse.Application.Services;
 using BoardingHouse.Application.Services.Storage;
+using BoardingHouse.Application.Services.Tasks;
 using BoardingHouse.Domain.Leasing;
 using BoardingHouse.Domain.Payments;
 
@@ -43,6 +44,7 @@ public static class DependencyInjection
         services.AddScoped<IInvoiceGenerationService, InvoiceGenerationService>();
         services.AddScoped<IPaymentService, PaymentService>();
         services.AddScoped<IOnlinePaymentService, OnlinePaymentService>();
+        services.AddScoped<ITaskService, TaskService>();
 
         services.AddScoped<IDomainEventDispatcher, DomainEventDispatcher>();
         services.AddScoped<IDomainEventHandler<PaymentConfirmed>, InvoicePaymentHandler>();
@@ -53,11 +55,13 @@ public static class DependencyInjection
         services.AddScoped<IVietQrService, VietQrService>();
         services.AddScoped<ITenantPortalService, TenantPortalService>();
         services.AddScoped<IDashboardService, DashboardService>();
+        services.AddScoped<ITaskSynchronizer, TaskSynchronizer>();
 
         services.AddScoped<ExpireLeasesJob>();
         services.AddScoped<MarkOverdueInvoicesJob>();
         services.AddScoped<GenerateDueInvoicesJob>();
         services.AddScoped<VoidExpiredOnlinePaymentsJob>();
+        services.AddScoped<SyncTasksJob>();
 
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
 
