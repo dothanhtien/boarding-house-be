@@ -270,7 +270,8 @@ One to-do list per organization (`task:read`, from `organizationId` or the `X-Or
 
 System tasks (`missing-utility-reading`, `overdue-invoice`, `expiring-lease`) come from the data: the
 `sync-tasks` job (every 15 minutes, and right after a reading is recorded or deleted) opens them and resolves
-them once the work is done; they cannot be completed or cancelled by hand. Each kind is listed only to callers who
+them once the work is done or their source leaves the sync window (a missing reading is only tracked for the previous,
+current and next month); they cannot be completed or cancelled by hand. Each kind is listed only to callers who
 can read its source (`utility-reading:read`, `invoice:read`, `lease:read`).
 
 ## Online payments (VNPay)

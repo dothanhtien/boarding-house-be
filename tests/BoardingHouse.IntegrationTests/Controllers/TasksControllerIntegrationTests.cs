@@ -340,6 +340,19 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
         return (room.Id, lease.Id);
     }
 
+    [Theory]
+    [InlineData(27, false)]
+    [InlineData(28, true)]
+    public async Task Sync_BillingDayOne_ShowsNextMonthWithinTheLeadWindow(int day, bool expected)
+    {
+        var (_, leaseId) = await SeedLeaseOfCurrentMonthAsync(December);
+
+        await SyncAsync(new DateOnly(2026, 11, day));
+
+        Assert.Equal(expected, (await TasksOfAsync(_organizationId))
+            .Any(t => t.SourceKey == $"missing-utility-reading:{leaseId}:2026-12"));
+    }
+
     [Fact]
     public async Task RecordReading_ResolvesTheTaskRightAway()
     {
@@ -537,8 +550,27 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Create_RoomOfAnotherProperty_Returns404()
     {
+        Guid secondPropertyId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var secondProperty = TestEntities.New<Property>(new { OrganizationId = _organizationId, Name = "Property B", CreatedBy = _staffId });
+            context.Add(secondProperty);
+            await context.SaveChangesAsync();
+            secondPropertyId = secondProperty.Id;
+        }
+
         var response = await _client.PostAsJsonAsync("/api/tasks",
-            new CreateTaskRequest { OrganizationId = _organizationId, Title = "Fix", PropertyId = _otherPropertyId, RoomId = _room101Id });
+            new CreateTaskRequest { OrganizationId = _organizationId, Title = "Fix", PropertyId = secondPropertyId, RoomId = _room101Id });
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Create_PropertyOfAnotherOrganization_Returns404()
+    {
+        var response = await _client.PostAsJsonAsync("/api/tasks",
+            new CreateTaskRequest { OrganizationId = _organizationId, Title = "Fix", PropertyId = _otherPropertyId });
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }

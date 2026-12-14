@@ -28,7 +28,8 @@ public class MissingUtilityReadingTaskProvider(AppDbContext context) : ITaskProv
         var currentMonth = BillingMonth.Of(today);
         var tasks = new List<TaskSystemDetails>();
 
-        foreach (var month in new[] { currentMonth.AddMonths(-1), currentMonth })
+        // Next month too: with a billing day of 1–3 its lead window starts in the current month
+        foreach (var month in new[] { currentMonth.AddMonths(-1), currentMonth, currentMonth.AddMonths(1) })
         {
             foreach (var lease in await ListLeasesOfMonthAsync(organizationId, month, cancellationToken))
             {
