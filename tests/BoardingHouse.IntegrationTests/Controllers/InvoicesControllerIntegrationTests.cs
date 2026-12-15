@@ -204,6 +204,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     {
         var response = await _client.PostAsJsonAsync($"/api/rooms/{_roomId}/utility-readings", new RecordRoomUtilityReadingsRequest
         {
+            Type = UtilityReadingType.Periodic,
             ReadingMonth = readingMonth,
             ReadOn = readingMonth.AddMonths(-1),
             Items = [new RecordRoomUtilityReadingItemRequest { ServiceId = serviceId, CurrentValue = currentValue, PreviousValue = previousValue }]

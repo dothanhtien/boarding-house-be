@@ -365,6 +365,7 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
 
         var response = await _client.PostAsJsonAsync($"/api/rooms/{roomId}/utility-readings", new RecordRoomUtilityReadingsRequest
         {
+            Type = UtilityReadingType.Periodic,
             ReadingMonth = month.FirstDay,
             Items = [new RecordRoomUtilityReadingItemRequest { ServiceId = _electricityId, PreviousValue = 0, CurrentValue = 50 }]
         });
@@ -707,5 +708,23 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
             new CreateTaskRequest { OrganizationId = _organizationId, Title = "Fix", AssigneeId = memberId });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task RecordMoveInReading_LeavesTheMissingReadingTaskOpen()
+    {
+        var month = BillingMonth.Of(Today);
+        var (roomId, leaseId) = await SeedLeaseOfCurrentMonthAsync(month);
+        var sourceKey = $"missing-utility-reading:{leaseId}:{month}";
+        await SyncAsync(Today);
+
+        var response = await _client.PostAsJsonAsync($"/api/rooms/{roomId}/utility-readings", new RecordRoomUtilityReadingsRequest
+        {
+            Type = UtilityReadingType.MoveIn,
+            Items = [new RecordRoomUtilityReadingItemRequest { ServiceId = _electricityId, PreviousValue = 0, CurrentValue = 5 }]
+        });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Contains(await TasksOfAsync(_organizationId), t => t.SourceKey == sourceKey && t.IsOpen);
     }
 }

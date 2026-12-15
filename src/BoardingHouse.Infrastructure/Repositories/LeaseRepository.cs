@@ -22,6 +22,15 @@ public class LeaseRepository(AppDbContext context) : Repository<Lease>(context),
                 && (l.EndDate == null || l.EndDate >= month.FirstDay));
     }
 
+    public Task<Lease?> GetActiveByRoomIdAsync(Guid roomId, CancellationToken cancellationToken = default) =>
+        Context.Leases
+            .AsNoTracking()
+            .FirstOrDefaultAsync(l => l.RoomId == roomId && l.Status == LeaseStatus.Active, cancellationToken);
+
+    public Task<List<Lease>> ListClosedByRoomIdSinceAsync(
+        Guid roomId, DateOnly since, CancellationToken cancellationToken = default) =>
+        ClosedLeaseQueries.Since(Context, since).Where(l => l.RoomId == roomId).ToListAsync(cancellationToken);
+
     public async Task<Lease?> GetAggregateForUpdateAsync(Guid id, CancellationToken cancellationToken = default)
     {
         var lease = await Context.Leases
