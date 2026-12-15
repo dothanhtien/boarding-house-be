@@ -414,7 +414,8 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
             new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id },
             new CreateLeaseUtilityServiceRequest { ServiceId = water.Id }
         ]);
-        await PostReadingsOkAsync(Readings(CurrentMonth, Item(electricity.Id, 150, 100), Item(water.Id, 20, 10)));
+        // Read on different days: the lease history lists by ReadOn
+        await PostReadingsOkAsync(ReadYesterday(CurrentMonth, Item(electricity.Id, 150, 100), Item(water.Id, 20, 10)));
         await PostReadingsOkAsync(Readings(CurrentMonth.AddMonths(1), Item(electricity.Id, 200), Item(water.Id, 30)));
         return (lease, electricity.Id, water.Id);
     }
@@ -2000,5 +2001,26 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
         var response = await GetByLeaseAsync(Guid.NewGuid(), client: factory.CreateClient());
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetByLease_MoveOutReading_IsListedAndFilteredByItsReadOn()
+    {
+        var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
+        var lease = await CreateActiveLeaseAsync([new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id }]);
+        await PostReadingsOkAsync(ReadYesterday(CurrentMonth, Item(electricity.Id, 150, 100)));
+        await TerminateAsync(lease.Id);
+        await PostReadingsOkAsync(MoveOut(lease.Id, Item(electricity.Id, 170)));
+        var month = $"{CurrentMonth:yyyy-MM-dd}";
+
+        var all = await GetByLeaseOkAsync(lease.Id);
+        var thisMonth = await GetByLeaseOkAsync(lease.Id, $"?from={month}&to={month}");
+        var nextMonth = await GetByLeaseOkAsync(lease.Id, $"?from={CurrentMonth.AddMonths(1):yyyy-MM-dd}");
+
+        // Newest read first
+        Assert.Equal([UtilityReadingType.MoveOut, UtilityReadingType.Periodic], all.Items.Select(r => r.Type));
+        Assert.Equal([null, CurrentMonth], all.Items.Select(r => r.ReadingMonth));
+        Assert.Equal(2, thisMonth.TotalItems);
+        Assert.Empty(nextMonth.Items);
     }
 }

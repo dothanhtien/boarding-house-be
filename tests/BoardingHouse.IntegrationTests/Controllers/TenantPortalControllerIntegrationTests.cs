@@ -238,6 +238,19 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
         return reading.Id;
     }
 
+    private async Task<Guid> SeedMoveOutReadingAsync(Guid leaseId, Guid serviceId, DateOnly readOn)
+    {
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var reading = UtilityReading.Record(
+            _room.Id, serviceId, UtilityReadingType.MoveOut, readOn, readingMonth: null, latest: null,
+            latestPeriodicMonth: null, BilledLeaseResolution.Billed(leaseId), initialPreviousValue: 150, currentValue: 170,
+            DateTimeOffset.UtcNow, _staffId);
+        context.UtilityReadings.Add(reading);
+        await context.SaveChangesAsync();
+        return reading.Id;
+    }
+
     private async Task<string> AttachReadingImageAsync(Guid readingId)
     {
         var storageKey = $"test/utility-readings/{Guid.NewGuid():N}";
@@ -859,6 +872,28 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
             await client.GetAsync($"/api/me/leases/{leaseId}/utility-readings"));
 
         Assert.Equal([may, march], page.Items.Select(r => r.Id));
+    }
+
+    [Fact]
+    public async Task GetUtilityReadings_MoveOutReading_IsListedForTheMonthItWasTaken()
+    {
+        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
+        var (leftClient, tenantB) = await RegisterAndLoginAsync("Tenant B");
+        var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-AB", new DateOnly(2026, 1, 1), tenantA, tenantB);
+        await SetTenantDatesAsync(leaseId, tenantB, joinedDate: null, leftDate: new DateOnly(2026, 5, 20));
+        var electricity = await SeedElectricityServiceAsync();
+        var june = await SeedReadingAsync(leaseId, electricity, new DateOnly(2026, 6, 1));
+        var moveOut = await SeedMoveOutReadingAsync(leaseId, electricity, readOn: new DateOnly(2026, 6, 16));
+
+        var page = await ReadDataAsync<PagedResult<MyUtilityReadingResponse>>(
+            await client.GetAsync($"/api/me/leases/{leaseId}/utility-readings"));
+        var leftPage = await ReadDataAsync<PagedResult<MyUtilityReadingResponse>>(
+            await leftClient.GetAsync($"/api/me/leases/{leaseId}/utility-readings"));
+
+        Assert.Equal([moveOut, june], page.Items.Select(r => r.Id));
+        Assert.Equal((UtilityReadingType.MoveOut, (DateOnly?)null), (page.Items[0].Type, page.Items[0].ReadingMonth));
+        // Tenant B left in May: neither the June reading nor the move-out reading of June
+        Assert.Empty(leftPage.Items);
     }
 
     [Fact]

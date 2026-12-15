@@ -178,8 +178,11 @@ public class TenantPortalQueries(AppDbContext context, IStorageProvider storageP
             .IgnoreQueryFilters()
             .Where(r => r.BilledLeaseId == leaseId
                 && r.DeletedAt == null
-                && stays.Any(s => s.From < EF.Property<DateOnly>(r, nameof(UtilityReading.ReadingMonth)).AddMonths(1)
-                    && (s.To == null || s.To >= EF.Property<DateOnly>(r, nameof(UtilityReading.ReadingMonth)))));
+                && (r.Type == UtilityReadingType.Periodic
+                    ? stays.Any(s => s.From < EF.Property<DateOnly>(r, nameof(UtilityReading.ReadingMonth)).AddMonths(1)
+                        && (s.To == null || s.To >= EF.Property<DateOnly>(r, nameof(UtilityReading.ReadingMonth))))
+                    : stays.Any(s => s.From < r.ReadOn.AddDays(1 - r.ReadOn.Day).AddMonths(1)
+                        && (s.To == null || s.To >= r.ReadOn.AddDays(1 - r.ReadOn.Day)))));
 
         if (query.ServiceId is not null)
         {
@@ -189,18 +192,19 @@ public class TenantPortalQueries(AppDbContext context, IStorageProvider storageP
         if (query.From is { } from)
         {
             var fromMonth = BillingMonth.FromFirstDay(from);
-            readings = readings.Where(r => r.ReadingMonth >= fromMonth);
+            readings = readings.Where(r => r.Type == UtilityReadingType.Periodic ? r.ReadingMonth >= fromMonth : r.ReadOn >= from);
         }
 
         if (query.To is { } to)
         {
             var toMonth = BillingMonth.FromFirstDay(to);
-            readings = readings.Where(r => r.ReadingMonth <= toMonth);
+            var afterTo = to.AddMonths(1);
+            readings = readings.Where(r => r.Type == UtilityReadingType.Periodic ? r.ReadingMonth <= toMonth : r.ReadOn < afterTo);
         }
 
         var page = await readings.ToPagedResultAsync(
             query,
-            r => r.ReadingMonth,
+            r => r.ReadOn,
             SortOrder.Desc,
             q => q
                 .LeftJoin(images, r => r.Id, m => m.EntityId, (r, m) => new { Reading = r, Media = m })

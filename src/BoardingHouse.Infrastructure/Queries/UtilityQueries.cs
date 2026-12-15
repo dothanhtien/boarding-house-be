@@ -58,7 +58,7 @@ public class UtilityQueries(AppDbContext context, IStorageProvider storageProvid
     private static readonly Dictionary<string, Expression<Func<UtilityReading, object>>> LeaseReadingSortableFields =
         new(StringComparer.OrdinalIgnoreCase)
         {
-            [""] = r => r.ReadingMonth,
+            [""] = r => r.ReadOn,
             ["readingMonth"] = r => r.ReadingMonth,
             ["readOn"] = r => r.ReadOn
         };
@@ -295,13 +295,14 @@ public class UtilityQueries(AppDbContext context, IStorageProvider storageProvid
         if (query.From is { } from)
         {
             var fromMonth = BillingMonth.FromFirstDay(from);
-            readings = readings.Where(r => r.ReadingMonth >= fromMonth);
+            readings = readings.Where(r => r.Type == UtilityReadingType.Periodic ? r.ReadingMonth >= fromMonth : r.ReadOn >= from);
         }
 
         if (query.To is { } to)
         {
             var toMonth = BillingMonth.FromFirstDay(to);
-            readings = readings.Where(r => r.ReadingMonth <= toMonth);
+            var afterTo = to.AddMonths(1);
+            readings = readings.Where(r => r.Type == UtilityReadingType.Periodic ? r.ReadingMonth <= toMonth : r.ReadOn < afterTo);
         }
 
         if (query.Invoiced is not null)
