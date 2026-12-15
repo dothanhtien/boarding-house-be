@@ -59,7 +59,7 @@ public class UtilityQueries(AppDbContext context, IStorageProvider storageProvid
         new(StringComparer.OrdinalIgnoreCase)
         {
             [""] = r => r.ReadOn,
-            ["readingMonth"] = r => r.ReadingMonth,
+            ["readingMonth"] = r => r.ReadingMonth!,
             ["readOn"] = r => r.ReadOn
         };
 
@@ -164,7 +164,7 @@ public class UtilityQueries(AppDbContext context, IStorageProvider storageProvid
             return null;
         }
 
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var readOn = PreviewReadOn(readingMonth);
         var services = await MeterQueries.Of(context, context.Rooms.Where(r => r.Id == roomId))
             .Select(m => m.Service)
             .AsNoTracking()
@@ -174,7 +174,7 @@ public class UtilityQueries(AppDbContext context, IStorageProvider storageProvid
         var activeLeases = activeLease is null
             ? new Dictionary<Guid, Lease>()
             : new Dictionary<Guid, Lease> { [roomId] = activeLease };
-        var chains = await LoadMeterChainsAsync([roomId], activeLeases, today, cancellationToken);
+        var chains = await LoadMeterChainsAsync([roomId], activeLeases, readOn, cancellationToken);
 
         var monthReadings = readingMonth is { } month
             ? await ListMonthReadingsAsync(roomId, month, cancellationToken)
@@ -183,7 +183,7 @@ public class UtilityQueries(AppDbContext context, IStorageProvider storageProvid
             .Where(s => !monthReadings.ContainsKey(s.Id))
             .ToDictionary(
                 s => s.Id,
-                s => chains.Of(roomId, s.Id).Resolve(UtilityReadingType.Periodic, today, moveOutLeaseId: null));
+                s => chains.Of(roomId, s.Id).Resolve(UtilityReadingType.Periodic, readOn, moveOutLeaseId: null));
 
         var lease = readingMonth is { } shownMonth
             ? (await ListLastBilledLeasesAsync([roomId], shownMonth, cancellationToken)).GetValueOrDefault(roomId) ?? activeLease
@@ -459,7 +459,7 @@ public class UtilityQueries(AppDbContext context, IStorageProvider storageProvid
         IReadOnlyDictionary<Guid, Lease> activeLeases,
         CancellationToken cancellationToken)
     {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var readOn = PreviewReadOn(readingMonth);
         var recorded = (await Readings()
                 .Where(r => roomIds.Contains(r.RoomId) && r.ReadingMonth == readingMonth)
                 .Select(r => new { r.RoomId, r.ServiceId })
@@ -472,15 +472,21 @@ public class UtilityQueries(AppDbContext context, IStorageProvider storageProvid
                 .ToListAsync(cancellationToken))
             .Where(m => !recorded.Contains((m.RoomId, m.ServiceId)))
             .ToList();
-        var chains = await LoadMeterChainsAsync(roomIds, activeLeases, today, cancellationToken);
+        var chains = await LoadMeterChainsAsync(roomIds, activeLeases, readOn, cancellationToken);
 
         return unrecordedMeters
             .Select(m => (m.RoomId, chains.Of(m.RoomId, m.ServiceId)
-                .Resolve(UtilityReadingType.Periodic, today, moveOutLeaseId: null)
+                .Resolve(UtilityReadingType.Periodic, readOn, moveOutLeaseId: null)
                 .PendingMoveOutLease))
             .Where(m => m.PendingMoveOutLease is not null)
             .GroupBy(m => m.RoomId)
             .ToDictionary(g => g.Key, g => g.First().PendingMoveOutLease!);
+    }
+
+    private static DateOnly PreviewReadOn(BillingMonth? readingMonth)
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        return readingMonth is { } month && month.LastDay < today ? month.LastDay : today;
     }
 
     private static UtilityReadingSummaryResponse? ToSummary(UtilityReading? reading) =>

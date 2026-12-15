@@ -23,6 +23,10 @@ public class TenantPortalQueries(AppDbContext context, IStorageProvider storageP
         public LeaseStatus LeaseStatus { get; init; }
         public DateOnly From { get; init; }
         public DateOnly? To { get; init; }
+
+        // One month past To for a tenant who stayed to the end of a closed lease: its last invoice and move-out reading
+        // fall in the month after the stay
+        public DateOnly? BilledTo { get; init; }
     }
 
     public async Task<TenancyResponse> GetTenancyAsync(Guid userId, DateOnly today, CancellationToken cancellationToken = default)
@@ -180,9 +184,9 @@ public class TenantPortalQueries(AppDbContext context, IStorageProvider storageP
                 && r.DeletedAt == null
                 && (r.Type == UtilityReadingType.Periodic
                     ? stays.Any(s => s.From < EF.Property<DateOnly>(r, nameof(UtilityReading.ReadingMonth)).AddMonths(1)
-                        && (s.To == null || s.To >= EF.Property<DateOnly>(r, nameof(UtilityReading.ReadingMonth))))
+                        && (s.BilledTo == null || s.BilledTo >= EF.Property<DateOnly>(r, nameof(UtilityReading.ReadingMonth))))
                     : stays.Any(s => s.From < r.ReadOn.AddDays(1 - r.ReadOn.Day).AddMonths(1)
-                        && (s.To == null || s.To >= r.ReadOn.AddDays(1 - r.ReadOn.Day)))));
+                        && (s.BilledTo == null || s.BilledTo >= r.ReadOn.AddDays(1 - r.ReadOn.Day)))));
 
         if (query.ServiceId is not null)
         {
@@ -302,7 +306,11 @@ public class TenantPortalQueries(AppDbContext context, IStorageProvider storageP
                 LeaseId = t.LeaseId,
                 LeaseStatus = t.Lease!.Status,
                 From = t.JoinedDate ?? t.Lease.StartDate,
-                To = t.LeftDate
+                To = t.LeftDate,
+                BilledTo = (t.Lease.Status == LeaseStatus.Expired || t.Lease.Status == LeaseStatus.Terminated)
+                    && t.LeftDate == t.Lease.Tenants.Where(x => x.DeletedAt == null).Max(x => x.LeftDate)
+                        ? t.LeftDate!.Value.AddMonths(1)
+                        : t.LeftDate
             });
 
     private IQueryable<Lease> VisibleLeases(Guid userId)
@@ -346,7 +354,7 @@ public class TenantPortalQueries(AppDbContext context, IStorageProvider storageP
             .Where(i => i.DeletedAt == null
                 && stays.Any(s => s.LeaseId == i.LeaseId
                     && s.From < EF.Property<DateOnly>(i, nameof(Invoice.BillingMonth)).AddMonths(1)
-                    && (s.To == null || s.To >= EF.Property<DateOnly>(i, nameof(Invoice.BillingMonth)))));
+                    && (s.BilledTo == null || s.BilledTo >= EF.Property<DateOnly>(i, nameof(Invoice.BillingMonth)))));
     }
 
     private static readonly Expression<Func<Invoice, MyInvoiceResponse>> ToMyInvoice = i => new MyInvoiceResponse

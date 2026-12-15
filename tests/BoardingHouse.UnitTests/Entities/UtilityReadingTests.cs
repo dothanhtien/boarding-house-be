@@ -121,6 +121,19 @@ public class UtilityReadingTests
     }
 
     [Fact]
+    public void Record_MoveOutTooLate_NamesTheDeadline()
+    {
+        var lease = TestLeases.Active(new DateOnly(2026, 1, 1));
+        TestLeases.Terminate(lease, new DateOnly(2026, 10, 15));
+
+        var ex = Assert.Throws<DomainException>(() => RecordMove(
+            UtilityReadingType.MoveOut, new DateOnly(2026, 12, 1), 140, latest: null, latestPeriodicMonth: null,
+            BilledLeaseResolution.Fail(UtilityReadingIssue.MoveOutTooLate, lease)));
+
+        Assert.Equal(UtilityReading.MoveOutTooLateMessage(lease.LeaseCode, new DateOnly(2026, 11, 30)), ex.Message);
+    }
+
+    [Fact]
     public void Record_LeaseNotOpenOnMeter_Throws()
     {
         var ex = Assert.Throws<DomainException>(() => RecordMove(

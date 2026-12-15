@@ -43,6 +43,9 @@ public class UtilityReading : Entity, ISoftDeletable, IAggregateRoot
 
     public static string MoveOutMissingMessage(string leaseCode) => $"Record the move-out reading of lease {leaseCode} first";
 
+    public static string MoveOutTooLateMessage(string leaseCode, DateOnly deadline) =>
+        $"The move-out reading of lease {leaseCode} must be read on or before {deadline:yyyy-MM-dd}";
+
     public static UtilityReading Record(
         Guid roomId,
         Guid serviceId,
@@ -79,6 +82,8 @@ public class UtilityReading : Entity, ISoftDeletable, IAggregateRoot
             throw new DomainException(issue switch
             {
                 UtilityReadingIssue.MoveOutMissing => MoveOutMissingMessage(billing.PendingMoveOutLease!.LeaseCode),
+                UtilityReadingIssue.MoveOutTooLate => MoveOutTooLateMessage(
+                    billing.PendingMoveOutLease!.LeaseCode, MeterChain.MoveOutDeadline(billing.PendingMoveOutLease, latest)),
                 UtilityReadingIssue.LeaseNotOpenOnMeter => LeaseNotOpenOnMeterMessage,
                 _ => AlreadyMovedInMessage
             });

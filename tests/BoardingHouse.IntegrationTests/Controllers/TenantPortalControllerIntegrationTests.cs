@@ -897,6 +897,33 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
+    public async Task ClosedLease_MoveOutReadingAndInvoiceOfTheMonthAfter_AreShownToTenantsWhoStayedToTheEnd()
+    {
+        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
+        var (leftClient, tenantB) = await RegisterAndLoginAsync("Tenant B");
+        var leaseId = await SeedLeaseAsync(LeaseStatus.Terminated, "HD-END", new DateOnly(2026, 1, 1), tenantA, tenantB);
+        await SetTenantDatesAsync(leaseId, tenantA, joinedDate: null, leftDate: new DateOnly(2026, 6, 30));
+        await SetTenantDatesAsync(leaseId, tenantB, joinedDate: null, leftDate: new DateOnly(2026, 5, 20));
+        var electricity = await SeedElectricityServiceAsync();
+        var moveOut = await SeedMoveOutReadingAsync(leaseId, electricity, readOn: new DateOnly(2026, 7, 2));
+        var july = await SeedInvoiceAsync(leaseId, new DateOnly(2026, 7, 1));
+        var august = await SeedInvoiceAsync(leaseId, new DateOnly(2026, 8, 1));
+
+        var readings = await ReadDataAsync<PagedResult<MyUtilityReadingResponse>>(
+            await client.GetAsync($"/api/me/leases/{leaseId}/utility-readings"));
+        var invoices = await ReadDataAsync<PagedResult<MyInvoiceResponse>>(await client.GetAsync("/api/me/invoices"));
+        var leftReadings = await ReadDataAsync<PagedResult<MyUtilityReadingResponse>>(
+            await leftClient.GetAsync($"/api/me/leases/{leaseId}/utility-readings"));
+        var leftInvoices = await ReadDataAsync<PagedResult<MyInvoiceResponse>>(await leftClient.GetAsync("/api/me/invoices"));
+
+        Assert.Equal([moveOut], readings.Items.Select(r => r.Id));
+        Assert.Equal([july], invoices.Items.Select(i => i.Id));
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/me/invoices/{august}")).StatusCode);
+        Assert.Empty(leftReadings.Items);
+        Assert.Empty(leftInvoices.Items);
+    }
+
+    [Fact]
     public async Task GetUtilityReadings_WithImageAndInvoice_ReturnsUrlAndLiveInvoiceNumber()
     {
         var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");

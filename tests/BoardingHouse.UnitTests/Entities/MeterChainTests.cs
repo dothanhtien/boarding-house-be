@@ -1,3 +1,4 @@
+using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Leasing;
 using BoardingHouse.Domain.Utilities;
 using BoardingHouse.UnitTests.Common;
@@ -207,6 +208,118 @@ public class MeterChainTests
         Assert.Equal(
             BilledLeaseResolution.Fail(UtilityReadingIssue.AlreadyMovedIn),
             MoveIn(Chain(Reading(June1, active.Id), active), June20));
+    }
+
+    [Fact]
+    public void Periodic_ExpiredLeaseRenewedIntoTheActiveLease_BillsTheRenewal()
+    {
+        var expired = TestLeases.Active(new DateOnly(2026, 1, 1), endDate: June10);
+        TestLeases.Expire(expired);
+        var renewal = TestEntities.Set(ActiveLease(new DateOnly(2026, 6, 11)), new { PreviousLeaseId = (Guid?)expired.Id });
+
+        var resolution = Periodic(Chain(Reading(June1, expired.Id), renewal, [expired]), July1);
+
+        Assert.Equal(BilledLeaseResolution.Billed(renewal.Id), resolution);
+    }
+
+    [Fact]
+    public void MoveOut_RenewedLease_IsRejected()
+    {
+        var expired = TestLeases.Active(new DateOnly(2026, 1, 1), endDate: June10);
+        TestLeases.Expire(expired);
+        var renewal = TestEntities.Set(ActiveLease(new DateOnly(2026, 6, 11)), new { PreviousLeaseId = (Guid?)expired.Id });
+
+        Assert.Equal(
+            BilledLeaseResolution.Fail(UtilityReadingIssue.LeaseNotOpenOnMeter),
+            MoveOut(Chain(Reading(June1, expired.Id), renewal, [expired]), expired, June15));
+    }
+
+    [Fact]
+    public void MoveIn_RenewalOfTheLeaseOnTheMeter_IsRejected()
+    {
+        var expired = TestLeases.Active(new DateOnly(2026, 1, 1), endDate: June10);
+        TestLeases.Expire(expired);
+        var renewal = TestEntities.Set(ActiveLease(new DateOnly(2026, 6, 11)), new { PreviousLeaseId = (Guid?)expired.Id });
+
+        Assert.Equal(
+            BilledLeaseResolution.Fail(UtilityReadingIssue.AlreadyMovedIn),
+            MoveIn(Chain(Reading(June1, expired.Id), renewal, [expired]), June15));
+    }
+
+    [Fact]
+    public void MoveIn_RenewalAfterTheRenewedLeaseMovedOut_BillsNobody()
+    {
+        var expired = TestLeases.Active(new DateOnly(2026, 1, 1), endDate: June10);
+        TestLeases.Expire(expired);
+        var renewal = TestEntities.Set(ActiveLease(new DateOnly(2026, 6, 11)), new { PreviousLeaseId = (Guid?)expired.Id });
+        var moveOut = Reading(June10, expired.Id, UtilityReadingType.MoveOut);
+
+        Assert.Equal(
+            BilledLeaseResolution.Billed(null),
+            MoveIn(Chain(moveOut, renewal, [expired], [expired.Id]), June15));
+    }
+
+    [Fact]
+    public void Periodic_RenewalAfterAGap_AsksForTheMoveOut()
+    {
+        var expired = TestLeases.Active(new DateOnly(2026, 1, 1), endDate: June10);
+        TestLeases.Expire(expired);
+        var renewal = TestEntities.Set(ActiveLease(June20), new { PreviousLeaseId = (Guid?)expired.Id });
+
+        var resolution = Periodic(Chain(Reading(June1, expired.Id), renewal, [expired]), July1);
+
+        Assert.Equal(BilledLeaseResolution.Fail(UtilityReadingIssue.MoveOutMissing, expired), resolution);
+    }
+
+    [Fact]
+    public void MoveOut_TerminatedLaterThanTheTenantsLeft_IsDueByTheMonthAfterTheLastDayOfStay()
+    {
+        var lease = ActiveLease();
+        lease.Terminate(
+            new DateTimeOffset(2026, 8, 5, 0, 0, 0, TimeSpan.Zero), new DateOnly(2026, 8, 5), SentinelActors.System,
+            leftDate: June15, "reason");
+        var chain = Chain(Reading(June1, lease.Id), closed: [lease]);
+
+        Assert.Equal(BilledLeaseResolution.Billed(lease.Id), MoveOut(chain, lease, new DateOnly(2026, 7, 31)));
+        Assert.Equal(
+            BilledLeaseResolution.Fail(UtilityReadingIssue.MoveOutTooLate, lease),
+            MoveOut(chain, lease, new DateOnly(2026, 8, 1)));
+    }
+
+    [Fact]
+    public void MoveOut_LatestReadingAfterTheMonthAfterTheStay_CanBeReadOnThatDay()
+    {
+        var lease = ActiveLease();
+        lease.Terminate(
+            new DateTimeOffset(2026, 8, 20, 0, 0, 0, TimeSpan.Zero), new DateOnly(2026, 8, 20), SentinelActors.System,
+            leftDate: June15, "reason");
+        var latestOn = new DateOnly(2026, 8, 10);
+        var chain = Chain(Reading(latestOn, lease.Id), closed: [lease]);
+
+        Assert.Equal(BilledLeaseResolution.Billed(lease.Id), MoveOut(chain, lease, latestOn));
+        Assert.Equal(
+            BilledLeaseResolution.Fail(UtilityReadingIssue.MoveOutTooLate, lease),
+            MoveOut(chain, lease, latestOn.AddDays(1)));
+    }
+
+    [Fact]
+    public void MoveOut_OnTheLastDayOfTheMonthAfterTheLeaseClosed_BillsIt()
+    {
+        var lease = TerminatedOn(June15);
+
+        Assert.Equal(
+            BilledLeaseResolution.Billed(lease.Id),
+            MoveOut(Chain(Reading(June1, lease.Id), closed: [lease]), lease, new DateOnly(2026, 7, 31)));
+    }
+
+    [Fact]
+    public void MoveOut_AfterTheMonthAfterTheLeaseClosed_IsTooLate()
+    {
+        var lease = TerminatedOn(June15);
+
+        Assert.Equal(
+            BilledLeaseResolution.Fail(UtilityReadingIssue.MoveOutTooLate, lease),
+            MoveOut(Chain(Reading(June1, lease.Id), closed: [lease]), lease, new DateOnly(2026, 8, 1)));
     }
 
     [Fact]

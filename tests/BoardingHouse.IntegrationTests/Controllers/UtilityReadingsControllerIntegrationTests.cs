@@ -146,12 +146,14 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
         return (await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!.Id;
     }
 
-    private async Task<LeaseResponse> CreateActiveLeaseAsync(List<CreateLeaseUtilityServiceRequest> utilityServices)
+    private async Task<LeaseResponse> CreateActiveLeaseAsync(
+        List<CreateLeaseUtilityServiceRequest> utilityServices, Guid? previousLeaseId = null, DateOnly? startDate = null)
     {
         var createResponse = await _client.PostAsJsonAsync("/api/leases", new CreateLeaseRequest
         {
             RoomId = _roomId,
-            StartDate = Today,
+            PreviousLeaseId = previousLeaseId,
+            StartDate = startDate ?? Today,
             Tenants = [new CreateLeaseTenantRequest { UserId = await CreateTenantUserAsync(), IsRepresentative = true }],
             UtilityServices = utilityServices
         }, JsonOptions);
@@ -1515,6 +1517,54 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
 
         Assert.Null(movedOut.PendingMoveOutLease);
         Assert.Equal((second.Id, 20m), (reading.BilledLeaseId, reading.Consumption!.Value));
+    }
+
+    [Fact]
+    public async Task Record_RenewalOfTheClosedLease_BillsTheRenewalWithoutAMoveOut()
+    {
+        var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
+        var first = await CreateActiveLeaseAsync([new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id }]);
+        await PostReadingsOkAsync(ReadYesterday(CurrentMonth, Item(electricity.Id, 150, 100)));
+        await TerminateAsync(first.Id);
+        var renewal = await CreateActiveLeaseAsync(
+            [new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id }], previousLeaseId: first.Id);
+
+        var reading = Meter(await PostReadingsOkAsync(Readings(CurrentMonth.AddMonths(1), Item(electricity.Id, 200))), electricity.Id).Reading!;
+        var refusedMoveOut = await PostReadingsAsync(MoveOut(first.Id, Item(electricity.Id, 210)));
+
+        Assert.Equal((renewal.Id, 50m), (reading.BilledLeaseId, reading.Consumption!.Value));
+        Assert.Equal(HttpStatusCode.BadRequest, refusedMoveOut.StatusCode);
+        Assert.Equal(UtilityReading.LeaseNotOpenOnMeterMessage, await ReadItemErrorAsync(refusedMoveOut));
+    }
+
+    [Fact]
+    public async Task MoveOut_ReadAfterTheMonthAfterTheLeaseClosed_ReturnsBadRequest()
+    {
+        var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
+        var readOn = CurrentMonth.AddMonths(-3);
+        var lease = await CreateActiveLeaseAsync(
+            [new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id }], startDate: readOn.AddMonths(-1));
+        await PostReadingsOkAsync(Readings(CurrentMonth.AddMonths(-2), Item(electricity.Id, 150, 100)) with { ReadOn = readOn });
+        await TerminateAsync(lease.Id);
+        // Closed (and left) the day after that reading, and nothing read since
+        using (var scope = factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var closed = await context.Leases.SingleAsync(l => l.Id == lease.Id);
+            TestEntities.Set(closed, new { TerminatedAt = (DateTimeOffset?)new DateTimeOffset(readOn.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero) });
+            foreach (var tenant in await context.LeaseTenants.Where(t => t.LeaseId == lease.Id).ToListAsync())
+            {
+                TestEntities.Set(tenant, new { LeftDate = (DateOnly?)readOn.AddDays(1) });
+            }
+            await context.SaveChangesAsync();
+        }
+
+        var response = await PostReadingsAsync(MoveOut(lease.Id, Item(electricity.Id, 170)));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(
+            UtilityReading.MoveOutTooLateMessage(lease.LeaseCode, BillingMonth.Of(readOn).AddMonths(1).LastDay),
+            await ReadItemErrorAsync(response));
     }
 
     [Fact]

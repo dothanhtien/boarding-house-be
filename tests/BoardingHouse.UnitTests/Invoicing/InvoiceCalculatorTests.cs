@@ -809,4 +809,29 @@ public class InvoiceCalculatorTests
         Assert.Equal(20, InvoiceCalculator.ResolveBillingDay(null, null, 20, start));
         Assert.Equal(17, InvoiceCalculator.ResolveBillingDay(null, null, null, start));
     }
+
+    [Fact]
+    public void Calculate_MonthAfterTheStay_BillsOnlyTheMoveOutReadingWithItsDay()
+    {
+        var electricity = Service("Electricity", UtilityBillingMethod.Metered, 3_500);
+        var lease = TestLeases.Active(May.FirstDay, room: _room, utilityServices: [new(electricity, null, 1)]);
+        TestLeases.Terminate(lease, new DateOnly(2026, 6, 15));
+        _readings.Add(TestEntities.New<UtilityReading>(new
+        {
+            RoomId = lease.RoomId,
+            ServiceId = electricity.Id,
+            Service = electricity,
+            Type = UtilityReadingType.MoveOut,
+            ReadOn = new DateOnly(2026, 6, 16),
+            BilledLeaseId = lease.Id,
+            PreviousValue = 150m,
+            CurrentValue = 180m,
+            CreatedBy = SentinelActors.System
+        }));
+
+        var calculation = Calculate(lease, July, today: July.FirstDay);
+
+        Assert.Empty(calculation.Errors);
+        Assert.Equal(["Electricity: 150 → 180 (30 kWh) (move-out 16/06/2026)"], Descriptions(calculation));
+    }
 }

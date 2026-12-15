@@ -12,6 +12,14 @@ public sealed record MeterChain(
     public static DateOnly ClosedLeasesSince(IEnumerable<UtilityReading> latestReadings, DateOnly readOn) =>
         latestReadings.Select(r => r.ReadOn).Append(FirstSegmentStart(readOn)).Min();
 
+    // InvoiceCalculator (MonthAfterEnd) invoices a lease up to the month after its last day of stay. Never before the
+    // latest reading, or a lease closed after it could never be moved out
+    public static DateOnly MoveOutDeadline(Lease lease, UtilityReading? latest)
+    {
+        var lastBillable = BillingMonth.Of(lease.LastDayOfStay!.Value).AddMonths(1).LastDay;
+        return latest is not null && latest.ReadOn > lastBillable ? latest.ReadOn : lastBillable;
+    }
+
     public BilledLeaseResolution Resolve(UtilityReadingType type, DateOnly readOn, Guid? moveOutLeaseId)
     {
         var segmentStart = Latest?.ReadOn ?? FirstSegmentStart(readOn);
@@ -20,7 +28,8 @@ public sealed record MeterChain(
             .Where(l => l.ClosedOn is { } closedOn
                 && l.StartDate <= readOn
                 && (closedOn > segmentStart || (closedOn == segmentStart && Latest?.BilledLeaseId != l.Id))
-                && !MovedOutLeaseIds.Contains(l.Id))
+                && !MovedOutLeaseIds.Contains(l.Id)
+                && !IsRenewedWithoutGap(l))
             .OrderBy(l => l.ClosedOn)
             .ThenBy(l => l.Id)
             .ToList();
@@ -33,9 +42,14 @@ public sealed record MeterChain(
                     return BilledLeaseResolution.Fail(UtilityReadingIssue.LeaseNotOpenOnMeter);
                 }
 
-                return unsettled[0].Id == moveOutLeaseId
-                    ? BilledLeaseResolution.Billed(moveOutLeaseId)
-                    : BilledLeaseResolution.Fail(UtilityReadingIssue.MoveOutMissing, unsettled[0]);
+                if (unsettled[0].Id != moveOutLeaseId)
+                {
+                    return BilledLeaseResolution.Fail(UtilityReadingIssue.MoveOutMissing, unsettled[0]);
+                }
+
+                return readOn > MoveOutDeadline(unsettled[0], Latest)
+                    ? BilledLeaseResolution.Fail(UtilityReadingIssue.MoveOutTooLate, unsettled[0])
+                    : BilledLeaseResolution.Billed(moveOutLeaseId);
 
             case UtilityReadingType.MoveIn:
                 if (unsettled.Count > 0)
@@ -43,7 +57,7 @@ public sealed record MeterChain(
                     return BilledLeaseResolution.Fail(UtilityReadingIssue.MoveOutMissing, unsettled[0]);
                 }
 
-                return ActiveLease is not null && Latest?.BilledLeaseId == ActiveLease.Id
+                return ActiveLease is not null && IsBilledOnMeter(ActiveLease)
                     ? BilledLeaseResolution.Fail(UtilityReadingIssue.AlreadyMovedIn)
                     : BilledLeaseResolution.Billed(null);
 
@@ -57,6 +71,19 @@ public sealed record MeterChain(
                 };
         }
     }
+
+    // After a gap the room may have stood empty: that segment is not the renewal's to pay
+    private bool IsRenewedWithoutGap(Lease closed) =>
+        ClosedLeases.Append(ActiveLease)
+            .OfType<Lease>()
+            .Any(r => r.PreviousLeaseId == closed.Id && r.StartDate <= closed.ClosedOn!.Value.AddDays(1));
+
+    private bool IsBilledOnMeter(Lease lease) =>
+        Latest?.BilledLeaseId is { } billedLeaseId
+        && (billedLeaseId == lease.Id
+            || (billedLeaseId == lease.PreviousLeaseId
+                && Latest.Type != UtilityReadingType.MoveOut
+                && ClosedLeases.Any(l => l.Id == billedLeaseId && IsRenewedWithoutGap(l))));
 
     private static DateOnly FirstSegmentStart(DateOnly readOn) => BillingMonth.Of(readOn).AddMonths(-1).FirstDay;
 }
