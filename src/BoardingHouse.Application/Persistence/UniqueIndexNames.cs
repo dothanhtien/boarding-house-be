@@ -7,6 +7,7 @@ namespace BoardingHouse.Application.Persistence;
 /// </summary>
 public static class UniqueIndexNames
 {
+    public const string DepositReturnLeaseIdLive = "ix_deposit_returns_lease_id_live";
     public const string InvoiceLeaseIdBillingMonth = "ix_invoices_lease_id_billing_month";
     public const string InvoiceOrganizationIdInvoiceNumber = "ix_invoices_organization_id_invoice_number";
     public const string LeaseOrganizationIdLeaseCode = "ix_leases_organization_id_lease_code";
