@@ -29,6 +29,25 @@ public class UtilityQueries(AppDbContext context, IStorageProvider storageProvid
 
     private sealed record ReadingRow(UtilityReadingResponse Reading, string? ImageStorageKey, string? ImageMimeType);
 
+    private sealed record MonthReading(ReadingRow Row, UtilityService Service);
+
+    private sealed class MeterChains(
+        Dictionary<(Guid RoomId, Guid ServiceId), UtilityReading> latest,
+        IReadOnlyDictionary<Guid, Lease> activeLeases,
+        ILookup<Guid, Lease> closedLeases,
+        HashSet<(Guid RoomId, Guid ServiceId, Guid LeaseId)> movedOut)
+    {
+        public UtilityReading? LatestOf(Guid roomId, Guid serviceId) => latest.GetValueOrDefault((roomId, serviceId));
+
+        public IEnumerable<Lease> ClosedLeasesOf(Guid roomId) => closedLeases[roomId];
+
+        public MeterChain Of(Guid roomId, Guid serviceId) => new(
+            LatestOf(roomId, serviceId),
+            activeLeases.GetValueOrDefault(roomId),
+            closedLeases[roomId].ToList(),
+            movedOut.Where(m => m.RoomId == roomId && m.ServiceId == serviceId).Select(m => m.LeaseId).ToHashSet());
+    }
+
     private static readonly Dictionary<string, Expression<Func<ReadingRoomRow, object>>> ReadingRoomSortableFields =
         new(StringComparer.OrdinalIgnoreCase)
         {
@@ -80,31 +99,18 @@ public class UtilityQueries(AppDbContext context, IStorageProvider storageProvid
             rooms = rooms.Where(r => EF.Functions.ILike(r.RoomNumber, pattern, LikePattern.EscapeCharacter));
         }
 
-        var meteredServices = MeteredServices(propertyId);
-        var meterCount = await meteredServices.CountAsync(cancellationToken);
+        var meters = MeterQueries.Of(context, rooms);
+        var monthReadings = context.UtilityReadings
+            .Where(u => u.ReadingMonth == readingMonth && u.Room!.PropertyId == propertyId);
 
-        var recordedCounts = context.UtilityReadings
-            .Where(u => u.ReadingMonth == readingMonth && u.Room!.PropertyId == propertyId)
-            .LeftJoin(meteredServices, u => u.ServiceId, s => s.Id, (u, s) => new { u.RoomId, IsMetered = s != null })
-            .GroupBy(u => u.RoomId)
-            .Select(g => new
-            {
-                RoomId = g.Key,
-                Count = g.Count(),
-                MeteredCount = g.Count(u => u.IsMetered)
-            });
-
-        // A reading on a service that is no longer metered still counts as a meter of the room for that month
-        var counted = rooms.LeftJoin(
-            recordedCounts,
-            r => r.Id,
-            c => c.RoomId,
-            (r, c) => new ReadingRoomRow
-            {
-                Room = r,
-                MeterCount = meterCount + ((int?)c!.Count ?? 0) - ((int?)c.MeteredCount ?? 0),
-                RecordedCount = (int?)c.Count ?? 0
-            });
+        var counted = rooms.Select(r => new ReadingRoomRow
+        {
+            Room = r,
+            MeterCount = meters.Count(m => m.RoomId == r.Id)
+                + monthReadings.Count(u => u.RoomId == r.Id
+                    && !meters.Any(m => m.RoomId == r.Id && m.Service.Id == u.ServiceId)),
+            RecordedCount = monthReadings.Count(u => u.RoomId == r.Id)
+        });
 
         if (query.Recorded is bool isRecorded)
         {
@@ -121,6 +127,7 @@ public class UtilityQueries(AppDbContext context, IStorageProvider storageProvid
                 .ToListAsync(cancellationToken))
             .ToDictionary(l => l.RoomId);
         var lastBilledLeases = await ListLastBilledLeasesAsync(roomIds, readingMonth, cancellationToken);
+        var pendingMoveOuts = await ListPendingMoveOutsAsync(roomIds, readingMonth, activeLeases, cancellationToken);
 
         return new PagedResult<UtilityReadingRoomListItemResponse>
         {
@@ -132,10 +139,12 @@ public class UtilityQueries(AppDbContext context, IStorageProvider storageProvid
                     RoomStatus = r.Room.RoomStatus,
                     Lease = ToLeaseResponse(
                         lastBilledLeases.GetValueOrDefault(r.Room.Id) ?? activeLeases.GetValueOrDefault(r.Room.Id)),
+                    PendingMoveOutLease = ToLeaseResponse(pendingMoveOuts.GetValueOrDefault(r.Room.Id)),
                     MeterCount = r.MeterCount,
                     RecordedCount = r.RecordedCount,
                     Status = r.MeterCount == 0 ? UtilityReadingRoomStatus.NoMeters
                         : r.RecordedCount == r.MeterCount ? UtilityReadingRoomStatus.Recorded
+                        : pendingMoveOuts.ContainsKey(r.Room.Id) ? UtilityReadingRoomStatus.Blocked
                         : r.RecordedCount == 0 ? UtilityReadingRoomStatus.Pending
                         : UtilityReadingRoomStatus.Partial
                 })
@@ -146,9 +155,8 @@ public class UtilityQueries(AppDbContext context, IStorageProvider storageProvid
         };
     }
 
-    // Loaded as entities: which charges apply and how much they are is LeaseUtilityService's rule (IsBillable, EffectiveUnitPrice, ChargeFor), not rewritten here
     public async Task<UtilityReadingRoomMetersResponse?> GetRoomMetersAsync(
-        Guid roomId, BillingMonth readingMonth, CancellationToken cancellationToken = default)
+        Guid roomId, BillingMonth? readingMonth, CancellationToken cancellationToken = default)
     {
         var room = await context.Rooms.AsNoTracking().FirstOrDefaultAsync(r => r.Id == roomId, cancellationToken);
         if (room is null)
@@ -156,65 +164,37 @@ public class UtilityQueries(AppDbContext context, IStorageProvider storageProvid
             return null;
         }
 
-        var services = await MeteredServices(room.PropertyId).AsNoTracking().OrderBy(s => s.Name).ToListAsync(cancellationToken);
-        var latestByService = await context.UtilityReadings
-            .Where(r => r.RoomId == roomId)
-            .GroupBy(r => r.ServiceId)
-            .Select(g => g
-                .OrderByDescending(r => r.ReadOn)
-                .ThenByDescending(r => r.CreatedAt)
-                .Select(r => new
-                {
-                    r.ServiceId,
-                    Summary = new UtilityReadingSummaryResponse
-                    {
-                        Id = r.Id,
-                        Type = r.Type,
-                        ReadOn = r.ReadOn,
-                        ReadingMonth = r.ReadingMonth == null ? null : r.ReadingMonth.Value.FirstDay,
-                        CurrentValue = r.CurrentValue
-                    }
-                })
-                .First())
-            .ToDictionaryAsync(x => x.ServiceId, x => x.Summary, cancellationToken);
-        var activeLease = await ActiveLeasesOfMonth(readingMonth).FirstOrDefaultAsync(l => l.RoomId == roomId, cancellationToken);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var services = await MeterQueries.Of(context, context.Rooms.Where(r => r.Id == roomId))
+            .Select(m => m.Service)
+            .AsNoTracking()
+            .OrderBy(s => s.Name)
+            .ToListAsync(cancellationToken);
+        var activeLease = await ActiveLeasesOf(readingMonth).FirstOrDefaultAsync(l => l.RoomId == roomId, cancellationToken);
+        var activeLeases = activeLease is null
+            ? new Dictionary<Guid, Lease>()
+            : new Dictionary<Guid, Lease> { [roomId] = activeLease };
+        var chains = await LoadMeterChainsAsync([roomId], activeLeases, today, cancellationToken);
 
-        var monthReadings = (await Readings()
-                .Where(r => r.RoomId == roomId && r.ReadingMonth == readingMonth)
-                .LeftJoin(Images(), r => r.Id, m => m.EntityId, (r, m) => new { Reading = r, Image = m })
-                .Select(x => new
-                {
-                    Row = new ReadingRow(
-                        new UtilityReadingResponse
-                        {
-                            Id = x.Reading.Id,
-                            RoomId = x.Reading.RoomId,
-                            ServiceId = x.Reading.ServiceId,
-                            ServiceName = x.Reading.Service!.Name,
-                            Unit = x.Reading.Service.Unit,
-                            ReadOn = x.Reading.ReadOn,
-                            Type = x.Reading.Type,
-                            ReadingMonth = x.Reading.ReadingMonth == null ? null : x.Reading.ReadingMonth.Value.FirstDay,
-                            BilledLeaseId = x.Reading.BilledLeaseId,
-                            BilledLeaseCode = x.Reading.BilledLease == null ? null : x.Reading.BilledLease.LeaseCode,
-                            PreviousValue = x.Reading.PreviousValue,
-                            CurrentValue = x.Reading.CurrentValue,
-                            Consumption = x.Reading.Consumption,
-                            CreatedAt = x.Reading.CreatedAt,
-                            CreatedBy = x.Reading.CreatedBy
-                        },
-                        x.Image == null ? null : x.Image.StorageKey,
-                        x.Image == null ? null : x.Image.MimeType),
-                    x.Reading.Service
-                })
-                .ToListAsync(cancellationToken))
-            .ToDictionary(x => x.Row.Reading.ServiceId);
-        var lease = (await ListLastBilledLeasesAsync([roomId], readingMonth, cancellationToken)).GetValueOrDefault(roomId)
-            ?? activeLease;
+        var monthReadings = readingMonth is { } month
+            ? await ListMonthReadingsAsync(roomId, month, cancellationToken)
+            : new Dictionary<Guid, MonthReading>();
+        var resolutions = services
+            .Where(s => !monthReadings.ContainsKey(s.Id))
+            .ToDictionary(
+                s => s.Id,
+                s => chains.Of(roomId, s.Id).Resolve(UtilityReadingType.Periodic, today, moveOutLeaseId: null));
+
+        var lease = readingMonth is { } shownMonth
+            ? (await ListLastBilledLeasesAsync([roomId], shownMonth, cancellationToken)).GetValueOrDefault(roomId) ?? activeLease
+            : activeLease ?? chains.ClosedLeasesOf(roomId).FirstOrDefault(l => resolutions.Values.Any(r => r.BilledLeaseId == l.Id));
+        var pendingMoveOutLease = services
+            .Select(s => resolutions.GetValueOrDefault(s.Id)?.PendingMoveOutLease)
+            .FirstOrDefault(l => l is not null);
 
         var leaseIds = monthReadings.Values
             .Select(r => r.Row.Reading.BilledLeaseId)
-            .Append(activeLease?.Id)
+            .Concat(resolutions.Values.Select(r => r.BilledLeaseId))
             .Append(lease?.Id)
             .OfType<Guid>()
             .Distinct()
@@ -227,17 +207,19 @@ public class UtilityQueries(AppDbContext context, IStorageProvider storageProvid
                 .ToListAsync(cancellationToken))
             .ToDictionary(s => (s.LeaseId, s.ServiceId));
 
-        var tenantCount = lease is null
-            ? 0
-            : await context.LeaseTenants.CountAsync(
+        var tenantCount = 0;
+        if (lease is not null && readingMonth is { } chargedMonth)
+        {
+            tenantCount = await context.LeaseTenants.CountAsync(
                 t => t.LeaseId == lease.Id
-                    && (t.JoinedDate ?? t.Lease!.StartDate) <= readingMonth.LastDay
-                    && (t.LeftDate == null || t.LeftDate >= readingMonth.FirstDay),
+                    && (t.JoinedDate ?? t.Lease!.StartDate) <= chargedMonth.LastDay
+                    && (t.LeftDate == null || t.LeftDate >= chargedMonth.FirstDay),
                 cancellationToken);
+        }
 
         var meteredIds = services.Select(s => s.Id).ToHashSet();
         var meterServices = services
-            .Concat(monthReadings.Values.Select(r => r.Service!).Where(s => !meteredIds.Contains(s.Id)))
+            .Concat(monthReadings.Values.Select(r => r.Service).Where(s => !meteredIds.Contains(s.Id)))
             .OrderBy(s => s.Name)
             .ToList();
         var meterIds = meterServices.Select(s => s.Id).ToHashSet();
@@ -247,13 +229,15 @@ public class UtilityQueries(AppDbContext context, IStorageProvider storageProvid
             RoomId = room.Id,
             RoomNumber = room.RoomNumber,
             RoomStatus = room.RoomStatus,
-            ReadingMonth = readingMonth.FirstDay,
+            ReadingMonth = readingMonth?.FirstDay,
             Lease = ToLeaseResponse(lease),
+            PendingMoveOutLease = ToLeaseResponse(pendingMoveOutLease),
             Meters = meterServices
                 .Select(service =>
                 {
                     var reading = monthReadings.GetValueOrDefault(service.Id)?.Row;
-                    var billedLeaseId = reading is null ? activeLease?.Id : reading.Reading.BilledLeaseId;
+                    var resolution = resolutions.GetValueOrDefault(service.Id);
+                    var billedLeaseId = reading is null ? resolution?.BilledLeaseId : reading.Reading.BilledLeaseId;
                     var leaseService = billedLeaseId is null
                         ? null
                         : leaseServices.GetValueOrDefault((billedLeaseId.Value, service.Id));
@@ -267,14 +251,15 @@ public class UtilityQueries(AppDbContext context, IStorageProvider storageProvid
                         ServiceId = service.Id,
                         ServiceName = service.Name,
                         Unit = service.Unit,
-                        Latest = latestByService.GetValueOrDefault(service.Id),
+                        Latest = ToSummary(chains.LatestOf(roomId, service.Id)),
                         Reading = reading is null ? null : WithImageUrl(reading),
                         BilledLeaseId = billedLeaseId,
+                        PendingMoveOutLeaseId = resolution?.PendingMoveOutLease?.Id,
                         EffectiveUnitPrice = leaseService?.EffectiveUnitPrice(leaseService.Service!)
                     };
                 })
                 .ToList(),
-            OtherCharges = lease is null
+            OtherCharges = lease is null || readingMonth is null
                 ? []
                 : leaseServices.Values
                     .Where(s => s.LeaseId == lease.Id
@@ -375,11 +360,6 @@ public class UtilityQueries(AppDbContext context, IStorageProvider storageProvid
     private IQueryable<InvoiceItem> LiveUtilityItems() =>
         InvoiceItemQueries.Live(context).Where(i => i.SourceType == InvoiceItemSourceType.Utility);
 
-    private IQueryable<UtilityService> MeteredServices(Guid propertyId) =>
-        context.UtilityServices.Where(s => s.PropertyId == propertyId
-            && s.IsActive
-            && s.BillingMethod == UtilityBillingMethod.Metered);
-
     private IQueryable<Lease> ActiveLeasesOfMonth(BillingMonth month) =>
         context.Leases
             .AsNoTracking()
@@ -407,4 +387,110 @@ public class UtilityQueries(AppDbContext context, IStorageProvider storageProvid
         row.ImageStorageKey is null
             ? row.Reading
             : row.Reading with { ImageUrl = storageProvider.GetUrl(row.ImageStorageKey, row.ImageMimeType!) };
+
+    private IQueryable<Lease> ActiveLeasesOf(BillingMonth? month) =>
+        month is { } periodicMonth
+            ? ActiveLeasesOfMonth(periodicMonth)
+            : context.Leases.AsNoTracking().Where(l => l.Status == LeaseStatus.Active);
+
+    private async Task<Dictionary<Guid, MonthReading>> ListMonthReadingsAsync(
+        Guid roomId, BillingMonth month, CancellationToken cancellationToken) =>
+        (await Readings()
+            .Where(r => r.RoomId == roomId && r.ReadingMonth == month)
+            .LeftJoin(Images(), r => r.Id, m => m.EntityId, (r, m) => new { Reading = r, Image = m })
+            .Select(x => new MonthReading(
+                new ReadingRow(
+                    new UtilityReadingResponse
+                    {
+                        Id = x.Reading.Id,
+                        RoomId = x.Reading.RoomId,
+                        ServiceId = x.Reading.ServiceId,
+                        ServiceName = x.Reading.Service!.Name,
+                        Unit = x.Reading.Service.Unit,
+                        ReadOn = x.Reading.ReadOn,
+                        Type = x.Reading.Type,
+                        ReadingMonth = x.Reading.ReadingMonth == null ? null : x.Reading.ReadingMonth.Value.FirstDay,
+                        BilledLeaseId = x.Reading.BilledLeaseId,
+                        BilledLeaseCode = x.Reading.BilledLease == null ? null : x.Reading.BilledLease.LeaseCode,
+                        PreviousValue = x.Reading.PreviousValue,
+                        CurrentValue = x.Reading.CurrentValue,
+                        Consumption = x.Reading.Consumption,
+                        CreatedAt = x.Reading.CreatedAt,
+                        CreatedBy = x.Reading.CreatedBy
+                    },
+                    x.Image == null ? null : x.Image.StorageKey,
+                    x.Image == null ? null : x.Image.MimeType),
+                x.Reading.Service))
+            .ToListAsync(cancellationToken))
+        .ToDictionary(x => x.Row.Reading.ServiceId);
+
+    private async Task<MeterChains> LoadMeterChainsAsync(
+        IReadOnlyCollection<Guid> roomIds,
+        IReadOnlyDictionary<Guid, Lease> activeLeases,
+        DateOnly readOn,
+        CancellationToken cancellationToken)
+    {
+        var latest = (await Readings()
+                .Where(r => roomIds.Contains(r.RoomId))
+                .GroupBy(r => new { r.RoomId, r.ServiceId })
+                .Select(g => g.OrderByDescending(r => r.ReadOn).ThenByDescending(r => r.CreatedAt).First())
+                .ToListAsync(cancellationToken))
+            .ToDictionary(r => (r.RoomId, r.ServiceId));
+
+        var closedLeases = await ClosedLeaseQueries.Since(context, MeterChain.ClosedLeasesSince(latest.Values, readOn))
+            .Where(l => roomIds.Contains(l.RoomId))
+            .ToListAsync(cancellationToken);
+        var closedLeaseIds = closedLeases.Select(l => (Guid?)l.Id).ToList();
+
+        var movedOut = (await Readings()
+                .Where(r => r.Type == UtilityReadingType.MoveOut && closedLeaseIds.Contains(r.BilledLeaseId))
+                .Select(r => new { r.RoomId, r.ServiceId, LeaseId = r.BilledLeaseId!.Value })
+                .ToListAsync(cancellationToken))
+            .Select(r => (r.RoomId, r.ServiceId, r.LeaseId))
+            .ToHashSet();
+
+        return new MeterChains(latest, activeLeases, closedLeases.ToLookup(l => l.RoomId), movedOut);
+    }
+
+    private async Task<Dictionary<Guid, Lease>> ListPendingMoveOutsAsync(
+        List<Guid> roomIds,
+        BillingMonth readingMonth,
+        IReadOnlyDictionary<Guid, Lease> activeLeases,
+        CancellationToken cancellationToken)
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var recorded = (await Readings()
+                .Where(r => roomIds.Contains(r.RoomId) && r.ReadingMonth == readingMonth)
+                .Select(r => new { r.RoomId, r.ServiceId })
+                .ToListAsync(cancellationToken))
+            .Select(r => (r.RoomId, r.ServiceId))
+            .ToHashSet();
+        var unrecordedMeters = (await MeterQueries.Of(context, context.Rooms.Where(r => roomIds.Contains(r.Id)))
+                .OrderBy(m => m.Service.Name)
+                .Select(m => new { m.RoomId, ServiceId = m.Service.Id })
+                .ToListAsync(cancellationToken))
+            .Where(m => !recorded.Contains((m.RoomId, m.ServiceId)))
+            .ToList();
+        var chains = await LoadMeterChainsAsync(roomIds, activeLeases, today, cancellationToken);
+
+        return unrecordedMeters
+            .Select(m => (m.RoomId, chains.Of(m.RoomId, m.ServiceId)
+                .Resolve(UtilityReadingType.Periodic, today, moveOutLeaseId: null)
+                .PendingMoveOutLease))
+            .Where(m => m.PendingMoveOutLease is not null)
+            .GroupBy(m => m.RoomId)
+            .ToDictionary(g => g.Key, g => g.First().PendingMoveOutLease!);
+    }
+
+    private static UtilityReadingSummaryResponse? ToSummary(UtilityReading? reading) =>
+        reading is null
+            ? null
+            : new UtilityReadingSummaryResponse
+            {
+                Id = reading.Id,
+                Type = reading.Type,
+                ReadOn = reading.ReadOn,
+                ReadingMonth = reading.ReadingMonth?.FirstDay,
+                CurrentValue = reading.CurrentValue
+            };
 }

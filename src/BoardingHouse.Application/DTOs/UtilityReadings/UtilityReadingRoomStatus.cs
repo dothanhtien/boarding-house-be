@@ -5,5 +5,6 @@ public enum UtilityReadingRoomStatus
     Pending,
     Partial,
     Recorded,
-    NoMeters
+    NoMeters,
+    Blocked
 }

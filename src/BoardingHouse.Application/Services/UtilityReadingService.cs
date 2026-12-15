@@ -57,7 +57,9 @@ public class UtilityReadingService(
             NotFoundMessages.Room(roomId),
             cancellationToken);
 
-        return await GetRoomMetersAsync(roomId, BillingMonth.FromFirstDay(query.ReadingMonth!.Value), cancellationToken);
+        var readingMonth = query.ReadingMonth is { } month ? BillingMonth.FromFirstDay(month) : (BillingMonth?)null;
+
+        return await GetRoomMetersAsync(roomId, readingMonth, cancellationToken);
     }
 
     public async Task<PagedResult<UtilityReadingResponse>> GetByLeaseAsync(
@@ -214,7 +216,7 @@ public class UtilityReadingService(
     }
 
     private async Task<UtilityReadingRoomMetersResponse> GetRoomMetersAsync(
-        Guid roomId, BillingMonth readingMonth, CancellationToken cancellationToken) =>
+        Guid roomId, BillingMonth? readingMonth, CancellationToken cancellationToken) =>
         await utilityQueries.GetRoomMetersAsync(roomId, readingMonth, cancellationToken)
             ?? throw new AppNotFoundException(NotFoundMessages.Room(roomId));
 }

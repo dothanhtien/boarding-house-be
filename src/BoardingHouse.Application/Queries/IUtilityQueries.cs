@@ -16,7 +16,7 @@ public interface IUtilityQueries
         Guid propertyId, UtilityReadingRoomListQuery query, CancellationToken cancellationToken = default);
 
     Task<UtilityReadingRoomMetersResponse?> GetRoomMetersAsync(
-        Guid roomId, BillingMonth readingMonth, CancellationToken cancellationToken = default);
+        Guid roomId, BillingMonth? readingMonth, CancellationToken cancellationToken = default);
 
     Task<PagedResult<UtilityReadingResponse>> SearchReadingsByLeaseAsync(
         Guid leaseId, LeaseUtilityReadingListQuery query, CancellationToken cancellationToken = default);
