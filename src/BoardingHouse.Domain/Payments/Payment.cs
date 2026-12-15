@@ -74,6 +74,29 @@ public class Payment : AuditableEntity, IAggregateRoot
         };
     }
 
+    public static Payment ForDepositReturn(Guid depositReturnId, PaymentDetails details, Guid createdBy, DateTimeOffset now)
+    {
+        if (IsGatewayMethod(details.Method))
+        {
+            throw new DomainException(DepositReturn.MethodMessage);
+        }
+
+        EnsureDetailsValid(details, now);
+
+        return new Payment
+        {
+            DepositReturnId = depositReturnId,
+            PayerUserId = details.PayerUserId,
+            PayerNameOverride = TrimToNull(details.PayerNameOverride),
+            Amount = details.Amount,
+            Method = details.Method,
+            TransactionReference = TrimToNull(details.TransactionReference),
+            PaymentDate = details.PaymentDate,
+            Note = string.IsNullOrWhiteSpace(details.Note) ? null : details.Note,
+            CreatedBy = createdBy
+        };
+    }
+
     public void ConfirmByStaff(Guid staffId, DateTimeOffset now)
     {
         if (IsGatewayMethod(Method))
