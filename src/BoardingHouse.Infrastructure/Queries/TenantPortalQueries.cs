@@ -202,8 +202,8 @@ public class TenantPortalQueries(AppDbContext context, IStorageProvider storageP
         if (query.To is { } to)
         {
             var toMonth = BillingMonth.FromFirstDay(to);
-            var afterTo = to.AddMonths(1);
-            readings = readings.Where(r => r.Type == UtilityReadingType.Periodic ? r.ReadingMonth <= toMonth : r.ReadOn < afterTo);
+            var lastDay = toMonth.LastDay;
+            readings = readings.Where(r => r.Type == UtilityReadingType.Periodic ? r.ReadingMonth <= toMonth : r.ReadOn <= lastDay);
         }
 
         var page = await readings.ToPagedResultAsync(

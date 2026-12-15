@@ -244,7 +244,8 @@ public class LeaseRepository(AppDbContext context) : Repository<Lease>(context),
                                 ? l.Tenants.Any(t => t.LeftDate >= previousFirstDay)
                                 : l.TerminatedAt >= previousFirstMoment))
                         && Context.UtilityReadings.Any(r => r.BilledLeaseId == l.Id
-                            && r.Type == UtilityReadingType.MoveOut
+                            && (r.Type == UtilityReadingType.MoveOut
+                                || (r.Type == UtilityReadingType.Periodic && r.ReadingMonth <= month))
                             && !liveUtilityItems.Any(i => i.SourceId == r.Id)))));
     }
 }

@@ -2733,6 +2733,32 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
+    public async Task GenerateForProperty_TenantsLeftLastMonthWithAPeriodicFinalReading_BillsItTheMonthAfter()
+    {
+        var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
+        var lease = await CreateActiveLeaseAsync([electricity.Id]);
+        var terminate = await _client.PostAsJsonAsync(
+            $"/api/leases/{lease.Id}/terminate",
+            new TerminateLeaseRequest { Reason = "Moving out", LeftDate = CurrentMonth.AddDays(-1) },
+            JsonOptions);
+        Assert.Equal(HttpStatusCode.OK, terminate.StatusCode);
+        var reading = await _client.PostAsJsonAsync($"/api/rooms/{_roomId}/utility-readings", new RecordRoomUtilityReadingsRequest
+        {
+            Type = UtilityReadingType.Periodic,
+            ReadingMonth = CurrentMonth,
+            ReadOn = Today,
+            Items = [new RecordRoomUtilityReadingItemRequest { ServiceId = electricity.Id, PreviousValue = 100, CurrentValue = 130 }]
+        }, JsonOptions);
+        Assert.Equal(HttpStatusCode.Created, reading.StatusCode);
+
+        var run = await GenerateForPropertyOkAsync();
+
+        Assert.Equal(1, run.CreatedCount);
+        var invoice = Assert.Single(await GetInvoicesOfLeaseAsync(lease.Id));
+        Assert.Equal(BillingMonth.FromFirstDay(CurrentMonth), invoice.BillingMonth);
+    }
+
+    [Fact]
     public async Task GenerateDueInvoicesJob_LeaseWithAMoveOutReading_BillsItTheMonthAfterTheStay()
     {
         await EnableAutoGenerateInvoicesAsync();

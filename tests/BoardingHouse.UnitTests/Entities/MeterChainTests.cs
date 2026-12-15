@@ -140,6 +140,38 @@ public class MeterChainTests
     }
 
     [Fact]
+    public void Periodic_AfterFinalReadingAndMoveInOnTheSameDay_BillsTheNewLease()
+    {
+        var closed = TerminatedOn(June15);
+        var active = ActiveLease(June15);
+        var moveIn = Reading(June15, null, UtilityReadingType.MoveIn);
+
+        var resolution = Periodic(Chain(moveIn, active, [closed]), July1);
+
+        Assert.Equal(BilledLeaseResolution.Billed(active.Id), resolution);
+    }
+
+    [Fact]
+    public void MoveIn_Twice_IsRejected()
+    {
+        var active = ActiveLease(June10);
+        var moveIn = Reading(June10, null, UtilityReadingType.MoveIn);
+
+        Assert.Equal(
+            BilledLeaseResolution.Fail(UtilityReadingIssue.AlreadyMovedIn),
+            MoveIn(Chain(moveIn, active), June20));
+    }
+
+    [Fact]
+    public void MoveIn_AfterAMoveInBeforeTheLeaseStarted_BillsNobody()
+    {
+        var active = ActiveLease(June15);
+        var moveIn = Reading(June10, null, UtilityReadingType.MoveIn);
+
+        Assert.Equal(BilledLeaseResolution.Billed(null), MoveIn(Chain(moveIn, active), June15));
+    }
+
+    [Fact]
     public void MoveOut_ClosedLease_BillsIt()
     {
         var lease = TerminatedOn(June15);

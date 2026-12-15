@@ -92,6 +92,21 @@ public class RecordRoomUtilityReadingsRequestValidatorTests
         result.ShouldHaveValidationErrorFor(x => x.ReadOn);
     }
 
+    [Theory]
+    [InlineData("0001-01-01")]
+    [InlineData("0001-01-31")]
+    public void Validate_MoveInReadOnWithoutAPreviousMonth_HasError(string readOn)
+    {
+        var request = new RecordRoomUtilityReadingsRequest
+        {
+            Type = UtilityReadingType.MoveIn,
+            ReadOn = DateOnly.Parse(readOn),
+            Items = [new RecordRoomUtilityReadingItemRequest { ServiceId = Guid.NewGuid(), CurrentValue = 1m }]
+        };
+
+        _validator.TestValidate(request).ShouldHaveValidationErrorFor(x => x.ReadOn);
+    }
+
     [Fact]
     public void Validate_DuplicateService_HasError()
     {

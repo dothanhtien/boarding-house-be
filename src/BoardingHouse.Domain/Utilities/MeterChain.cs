@@ -24,10 +24,14 @@ public sealed record MeterChain(
     {
         var segmentStart = Latest?.ReadOn ?? FirstSegmentStart(readOn);
 
+        // A move-in is only recorded once every closed lease is settled: one closed on its day is not asked for again
         var unsettled = ClosedLeases
             .Where(l => l.ClosedOn is { } closedOn
                 && l.StartDate <= readOn
-                && (closedOn > segmentStart || (closedOn == segmentStart && Latest?.BilledLeaseId != l.Id))
+                && (closedOn > segmentStart
+                    || (closedOn == segmentStart
+                        && Latest?.Type != UtilityReadingType.MoveIn
+                        && Latest?.BilledLeaseId != l.Id))
                 && !MovedOutLeaseIds.Contains(l.Id)
                 && !IsRenewedWithoutGap(l))
             .OrderBy(l => l.ClosedOn)
@@ -57,7 +61,7 @@ public sealed record MeterChain(
                     return BilledLeaseResolution.Fail(UtilityReadingIssue.MoveOutMissing, unsettled[0]);
                 }
 
-                return ActiveLease is not null && IsBilledOnMeter(ActiveLease)
+                return ActiveLease is not null && (IsBilledOnMeter(ActiveLease) || HasMoveInBaseline(ActiveLease))
                     ? BilledLeaseResolution.Fail(UtilityReadingIssue.AlreadyMovedIn)
                     : BilledLeaseResolution.Billed(null);
 
@@ -84,6 +88,14 @@ public sealed record MeterChain(
             || (billedLeaseId == lease.PreviousLeaseId
                 && Latest.Type != UtilityReadingType.MoveOut
                 && ClosedLeases.Any(l => l.Id == billedLeaseId && IsRenewedWithoutGap(l))));
+
+    // A second move-in would bill the units since the first to nobody
+    private bool HasMoveInBaseline(Lease lease) =>
+        Latest is { Type: UtilityReadingType.MoveIn } moveIn
+        && (moveIn.ReadOn >= lease.StartDate
+            || ClosedLeases.Any(l => l.Id == lease.PreviousLeaseId
+                && IsRenewedWithoutGap(l)
+                && moveIn.ReadOn >= l.StartDate));
 
     private static DateOnly FirstSegmentStart(DateOnly readOn) => BillingMonth.Of(readOn).AddMonths(-1).FirstDay;
 }

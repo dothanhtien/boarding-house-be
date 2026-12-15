@@ -7,13 +7,17 @@ namespace BoardingHouse.Application.DTOs.UtilityReadings;
 
 public class RecordRoomUtilityReadingsRequestValidator : AbstractValidator<RecordRoomUtilityReadingsRequest>
 {
+    private static readonly DateOnly MinReadOn = new(1, 2, 1);
+
     public RecordRoomUtilityReadingsRequestValidator()
     {
         RuleFor(x => x.Type).IsInEnum().WithMessage("Type must be periodic, moveIn or moveOut");
 
         RuleFor(x => x.ReadOn)
             .LessThanOrEqualTo(_ => DateOnly.FromDateTime(DateTime.UtcNow))
-            .WithMessage("ReadOn must not be in the future");
+            .WithMessage("ReadOn must not be in the future")
+            .GreaterThanOrEqualTo(MinReadOn)
+            .WithMessage($"ReadOn must not be before {MinReadOn:yyyy-MM-dd}");
 
         RuleFor(x => x.ReadingMonth)
             .NotNull().WithMessage("ReadingMonth is required")
