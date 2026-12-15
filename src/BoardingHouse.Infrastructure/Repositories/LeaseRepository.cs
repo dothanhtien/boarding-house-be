@@ -3,6 +3,7 @@ using BoardingHouse.Application.Repositories;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Invoicing;
 using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Utilities;
 using BoardingHouse.Infrastructure.Persistence;
 
 namespace BoardingHouse.Infrastructure.Repositories;
@@ -21,6 +22,15 @@ public class LeaseRepository(AppDbContext context) : Repository<Lease>(context),
                 && l.StartDate <= month.LastDay
                 && (l.EndDate == null || l.EndDate >= month.FirstDay));
     }
+
+    public Task<Lease?> GetActiveByRoomIdAsync(Guid roomId, CancellationToken cancellationToken = default) =>
+        Context.Leases
+            .AsNoTracking()
+            .FirstOrDefaultAsync(l => l.RoomId == roomId && l.Status == LeaseStatus.Active, cancellationToken);
+
+    public Task<List<Lease>> ListClosedByRoomIdSinceAsync(
+        Guid roomId, DateOnly since, CancellationToken cancellationToken = default) =>
+        ClosedLeaseQueries.Since(Context, since).Where(l => l.RoomId == roomId).ToListAsync(cancellationToken);
 
     public async Task<Lease?> GetAggregateForUpdateAsync(Guid id, CancellationToken cancellationToken = default)
     {
@@ -209,18 +219,33 @@ public class LeaseRepository(AppDbContext context) : Repository<Lease>(context),
         var firstDay = month.FirstDay;
         var lastDay = month.LastDay;
         var firstMoment = new DateTimeOffset(firstDay.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var previousFirstDay = month.AddMonths(-1).FirstDay;
+        var previousLastDay = month.AddMonths(-1).LastDay;
+        var previousFirstMoment = new DateTimeOffset(previousFirstDay.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var liveUtilityItems = InvoiceItemQueries.Live(Context).Where(i => i.SourceType == InvoiceItemSourceType.Utility);
 
         return Context.Leases
             .AsNoTracking()
             .Include(l => l.Room)
             .Where(l => l.Status != LeaseStatus.Draft
-                && l.StartDate <= lastDay
-                && (l.EndDate == null || l.EndDate >= firstDay)
-                && (l.Status != LeaseStatus.Terminated
-                    || (l.Tenants.Any(t => t.LeftDate != null)
-                        ? l.Tenants.Any(t => t.LeftDate >= firstDay)
-                        : l.TerminatedAt >= firstMoment))
                 && !Context.Invoices.Any(i =>
-                    i.LeaseId == l.Id && i.BillingMonth == month && i.Status != InvoiceStatus.Cancelled));
+                    i.LeaseId == l.Id && i.BillingMonth == month && i.Status != InvoiceStatus.Cancelled)
+                && ((l.StartDate <= lastDay
+                        && (l.EndDate == null || l.EndDate >= firstDay)
+                        && (l.Status != LeaseStatus.Terminated
+                            || (l.Tenants.Any(t => t.LeftDate != null)
+                                ? l.Tenants.Any(t => t.LeftDate >= firstDay)
+                                : l.TerminatedAt >= firstMoment)))
+                    || ((l.Status == LeaseStatus.Expired || l.Status == LeaseStatus.Terminated)
+                        && l.StartDate <= previousLastDay
+                        && (l.EndDate == null || l.EndDate >= previousFirstDay)
+                        && (l.Status != LeaseStatus.Terminated
+                            || (l.Tenants.Any(t => t.LeftDate != null)
+                                ? l.Tenants.Any(t => t.LeftDate >= previousFirstDay)
+                                : l.TerminatedAt >= previousFirstMoment))
+                        && Context.UtilityReadings.Any(r => r.BilledLeaseId == l.Id
+                            && (r.Type == UtilityReadingType.MoveOut
+                                || (r.Type == UtilityReadingType.Periodic && r.ReadingMonth <= month))
+                            && !liveUtilityItems.Any(i => i.SourceId == r.Id)))));
     }
 }

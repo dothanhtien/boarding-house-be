@@ -11,6 +11,8 @@ public interface ILeaseRepository : IRepository<Lease>
     Task<Lease?> GetByIdForShareAsync(Guid id, CancellationToken cancellationToken = default);
     Task<Lease?> GetActiveOfMonthByRoomIdAsync(
         Guid roomId, BillingMonth month, CancellationToken cancellationToken = default);
+    Task<Lease?> GetActiveByRoomIdAsync(Guid roomId, CancellationToken cancellationToken = default);
+    Task<List<Lease>> ListClosedByRoomIdSinceAsync(Guid roomId, DateOnly since, CancellationToken cancellationToken = default);
     Task<Guid?> GetRoomIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<Guid?> GetOrganizationIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<bool> ExistsActiveByRoomIdAsync(Guid roomId, CancellationToken cancellationToken = default);

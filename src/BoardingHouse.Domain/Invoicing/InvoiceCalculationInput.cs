@@ -22,7 +22,7 @@ public sealed record InvoiceCalculationInput
     // The price-list entries of LeaseServices and UninvoicedReadings by id, soft-deleted ones included
     public required IReadOnlyDictionary<Guid, UtilityService> Services { get; init; }
 
-    // Readings billed to the lease, ReadingMonth <= BillingMonth, not on a live invoice
+    // Readings billed to the lease, not on a live invoice: periodic ones with ReadingMonth <= BillingMonth, and move-out ones
     public required IReadOnlyList<UtilityReading> UninvoicedReadings { get; init; }
 
     // Every live reading of the lease's room for BillingMonth (any billed lease)

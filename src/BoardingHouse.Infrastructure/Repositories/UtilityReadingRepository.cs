@@ -58,16 +58,44 @@ public class UtilityReadingRepository(AppDbContext context) : IUtilityReadingRep
         var liveUtilityItems = InvoiceItemQueries.Live(context)
             .Where(i => i.SourceType == InvoiceItemSourceType.Utility);
 
-        return context.UtilityReadings
-            .AsNoTracking()
+        var uninvoiced = context.UtilityReadings
             .IgnoreQueryFilters()
-            .Include(r => r.Service)
             .Where(r => r.BilledLeaseId == leaseId
-                && r.ReadingMonth <= upToMonth
                 && r.DeletedAt == null
-                && !liveUtilityItems.Any(i => i.SourceId == r.Id))
-            .OrderBy(r => r.ReadingMonth)
+                && !liveUtilityItems.Any(i => i.SourceId == r.Id));
+
+        // A move-out reading is the lease's last on its meter: it waits until the periodic readings before it are billed,
+        // so a meter's consumption is never invoiced out of order
+        return uninvoiced
+            .AsNoTracking()
+            .Include(r => r.Service)
+            .Where(r => r.ReadingMonth <= upToMonth
+                || (r.Type == UtilityReadingType.MoveOut
+                    && !uninvoiced.Any(p => p.ServiceId == r.ServiceId
+                        && p.Type == UtilityReadingType.Periodic
+                        && p.ReadingMonth > upToMonth)))
+            .OrderBy(r => r.ReadOn)
+            .ThenBy(r => r.CreatedAt)
             .ThenBy(r => r.ServiceId)
             .ToListAsync(cancellationToken);
     }
+
+    public async Task<Dictionary<Guid, BillingMonth>> ListLatestPeriodicMonthsAsync(
+        Guid roomId, CancellationToken cancellationToken = default) =>
+        (await context.UtilityReadings
+            .AsNoTracking()
+            .Where(r => r.RoomId == roomId && r.Type == UtilityReadingType.Periodic)
+            .GroupBy(r => r.ServiceId)
+            .Select(g => g.OrderByDescending(r => r.ReadOn).ThenByDescending(r => r.CreatedAt).First())
+            .ToListAsync(cancellationToken))
+        .ToDictionary(r => r.ServiceId, r => r.ReadingMonth!.Value);
+
+    public async Task<HashSet<(Guid ServiceId, Guid LeaseId)>> ListMoveOutsAsync(
+        Guid roomId, CancellationToken cancellationToken = default) =>
+        (await context.UtilityReadings
+            .Where(r => r.RoomId == roomId && r.Type == UtilityReadingType.MoveOut)
+            .Select(r => new { r.ServiceId, LeaseId = r.BilledLeaseId!.Value })
+            .ToListAsync(cancellationToken))
+        .Select(r => (r.ServiceId, r.LeaseId))
+        .ToHashSet();
 }

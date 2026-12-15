@@ -1,6 +1,7 @@
 using FluentValidation.TestHelper;
 using BoardingHouse.Application.DTOs.UtilityReadings;
 using BoardingHouse.Domain.Common;
+using BoardingHouse.Domain.Utilities;
 
 namespace BoardingHouse.UnitTests.DTOs;
 
@@ -14,6 +15,7 @@ public class RecordRoomUtilityReadingsRequestValidatorTests
 
     private static RecordRoomUtilityReadingsRequest Request(DateOnly? readingMonth) => new()
     {
+        Type = UtilityReadingType.Periodic,
         ReadingMonth = readingMonth,
         Items = [new RecordRoomUtilityReadingItemRequest { ServiceId = Guid.NewGuid(), CurrentValue = 120m }]
     };
@@ -90,6 +92,21 @@ public class RecordRoomUtilityReadingsRequestValidatorTests
         result.ShouldHaveValidationErrorFor(x => x.ReadOn);
     }
 
+    [Theory]
+    [InlineData("0001-01-01")]
+    [InlineData("0001-01-31")]
+    public void Validate_MoveInReadOnWithoutAPreviousMonth_HasError(string readOn)
+    {
+        var request = new RecordRoomUtilityReadingsRequest
+        {
+            Type = UtilityReadingType.MoveIn,
+            ReadOn = DateOnly.Parse(readOn),
+            Items = [new RecordRoomUtilityReadingItemRequest { ServiceId = Guid.NewGuid(), CurrentValue = 1m }]
+        };
+
+        _validator.TestValidate(request).ShouldHaveValidationErrorFor(x => x.ReadOn);
+    }
+
     [Fact]
     public void Validate_DuplicateService_HasError()
     {
@@ -135,5 +152,40 @@ public class RecordRoomUtilityReadingsRequestValidatorTests
         var result = _validator.TestValidate(Request(ThisMonth) with { Items = [item] });
 
         result.ShouldHaveValidationErrorFor("Items[0].CurrentValue");
+    }
+
+    [Fact]
+    public void Validate_MoveOutWithLeaseAndWithoutMonth_HasNoErrors()
+    {
+        _validator.TestValidate(Request(null) with { Type = UtilityReadingType.MoveOut, LeaseId = Guid.NewGuid() })
+            .ShouldNotHaveAnyValidationErrors();
+    }
+
+    [Fact]
+    public void Validate_MoveOutWithoutLeaseId_HasError()
+    {
+        _validator.TestValidate(Request(null) with { Type = UtilityReadingType.MoveOut })
+            .ShouldHaveValidationErrorFor(x => x.LeaseId);
+    }
+
+    [Fact]
+    public void Validate_MoveInWithReadingMonth_HasError()
+    {
+        _validator.TestValidate(Request(ThisMonth) with { Type = UtilityReadingType.MoveIn })
+            .ShouldHaveValidationErrorFor(x => x.ReadingMonth);
+    }
+
+    [Fact]
+    public void Validate_PeriodicWithLeaseId_HasError()
+    {
+        _validator.TestValidate(Request(ThisMonth) with { LeaseId = Guid.NewGuid() })
+            .ShouldHaveValidationErrorFor(x => x.LeaseId);
+    }
+
+    [Fact]
+    public void Validate_UnknownType_HasError()
+    {
+        _validator.TestValidate(Request(ThisMonth) with { Type = (UtilityReadingType)99 })
+            .ShouldHaveValidationErrorFor(x => x.Type);
     }
 }

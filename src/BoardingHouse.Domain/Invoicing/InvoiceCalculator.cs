@@ -145,14 +145,15 @@ public static class InvoiceCalculator
 
         foreach (var reading in input.UninvoicedReadings
             .OrderBy(r => input.Services[r.ServiceId].Name)
-            .ThenBy(r => r.ReadingMonth.FirstDay))
+            .ThenBy(r => r.ReadOn)
+            .ThenBy(r => r.CreatedAt))
         {
             var service = input.Services[reading.ServiceId];
 
             if (!activeLeaseServices.TryGetValue(reading.ServiceId, out var leaseService))
             {
                 warnings.Add(new(InvoiceIssueCode.ServiceNotOnLease,
-                    $"The {service.Name} reading of {reading.ReadingMonth} is not billed: the lease does not pay for {service.Name}",
+                    $"The {service.Name} reading of {Describe(reading)} is not billed: the lease does not pay for {service.Name}",
                     service.Id));
                 continue;
             }
@@ -160,14 +161,16 @@ public static class InvoiceCalculator
             if (reading.PreviousValue is not { } previous)
             {
                 warnings.Add(new(InvoiceIssueCode.ReadingWithoutConsumption,
-                    $"The first {service.Name} reading ({reading.ReadingMonth}) has no previous value and is not billed",
+                    $"The first {service.Name} reading ({Describe(reading)}) has no previous value and is not billed",
                     service.Id));
                 continue;
             }
 
             var consumption = reading.CurrentValue - previous;
             var unitPrice = leaseService.EffectiveUnitPrice(service);
-            var period = reading.ReadingMonth == input.BillingMonth ? "" : $" (period {Month(reading.ReadingMonth)})";
+            var period = reading.ReadingMonth is not { } readingMonth ? $" (move-out {Day(reading.ReadOn)})"
+                : readingMonth == input.BillingMonth ? ""
+                : $" (period {Month(readingMonth)})";
 
             lines.Add(new(
                 $"{service.Name}: {Number(previous)} → {Number(reading.CurrentValue)} ({Number(consumption)} {service.Unit}){period}",
@@ -245,4 +248,10 @@ public static class InvoiceCalculator
     private static string Month(BillingMonth month) => month.FirstDay.ToString("MM/yyyy", CultureInfo.InvariantCulture);
 
     private static string Number(decimal value) => value.ToString("#,0.##", CultureInfo.InvariantCulture);
+
+    private static string Day(DateOnly day) => day.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+
+    // Only periodic and move-out readings are billed to a lease (a move-in reading bills nobody)
+    private static string Describe(UtilityReading reading) =>
+        reading.ReadingMonth is { } month ? month.ToString() : $"move-out {Day(reading.ReadOn)}";
 }

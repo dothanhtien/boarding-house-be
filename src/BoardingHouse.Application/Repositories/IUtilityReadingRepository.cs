@@ -10,6 +10,8 @@ public interface IUtilityReadingRepository
     Task<bool> ExistsByServiceIdAsync(Guid serviceId, CancellationToken cancellationToken = default);
     Task<Guid> GetLatestIdOfMeterAsync(Guid roomId, Guid serviceId, CancellationToken cancellationToken = default);
     Task<List<UtilityReading>> ListLatestByRoomIdAsync(Guid roomId, CancellationToken cancellationToken = default);
+    Task<Dictionary<Guid, BillingMonth>> ListLatestPeriodicMonthsAsync(Guid roomId, CancellationToken cancellationToken = default);
+    Task<HashSet<(Guid ServiceId, Guid LeaseId)>> ListMoveOutsAsync(Guid roomId, CancellationToken cancellationToken = default);
     Task<List<EntityWithMedia<UtilityReading>>> ListByRoomAndMonthWithImageAsync(
         Guid roomId, BillingMonth readingMonth, CancellationToken cancellationToken = default);
     Task<List<UtilityReading>> ListUninvoicedByBilledLeaseIdAsync(

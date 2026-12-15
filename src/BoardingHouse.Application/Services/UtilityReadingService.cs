@@ -57,7 +57,9 @@ public class UtilityReadingService(
             NotFoundMessages.Room(roomId),
             cancellationToken);
 
-        return await GetRoomMetersAsync(roomId, BillingMonth.FromFirstDay(query.ReadingMonth!.Value), cancellationToken);
+        var readingMonth = query.ReadingMonth is { } month ? BillingMonth.FromFirstDay(month) : (BillingMonth?)null;
+
+        return await GetRoomMetersAsync(roomId, readingMonth, cancellationToken);
     }
 
     public async Task<PagedResult<UtilityReadingResponse>> GetByLeaseAsync(
@@ -80,7 +82,7 @@ public class UtilityReadingService(
         Guid roomId, RecordRoomUtilityReadingsRequest request, CancellationToken cancellationToken = default)
     {
         var readOn = request.ReadOn ?? DateOnly.FromDateTime(DateTime.UtcNow);
-        var readingMonth = BillingMonth.FromFirstDay(request.ReadingMonth!.Value);
+        var readingMonth = request.ReadingMonth is { } month ? BillingMonth.FromFirstDay(month) : (BillingMonth?)null;
         Guid organizationId;
 
         try
@@ -99,13 +101,18 @@ public class UtilityReadingService(
                     NotFoundMessages.Room(roomId),
                     ct);
 
-                var meteredServices = await utilityServiceRepository.ListMeteredServicesByPropertyIdAsync(lockedRoom.PropertyId, ct);
-                var serviceIds = meteredServices.Select(s => s.Id).ToHashSet();
-
+                var meterServiceIds = (await utilityServiceRepository.ListMeterServicesOfRoomAsync(lockedRoom.Id, ct))
+                    .Select(s => s.Id)
+                    .ToHashSet();
                 var latestByService = (await utilityReadingRepository.ListLatestByRoomIdAsync(lockedRoom.Id, ct))
                     .ToDictionary(r => r.ServiceId);
-
-                var activeLease = await leaseRepository.GetActiveOfMonthByRoomIdAsync(lockedRoom.Id, readingMonth, ct);
+                var latestPeriodicMonths = await utilityReadingRepository.ListLatestPeriodicMonthsAsync(lockedRoom.Id, ct);
+                var moveOuts = await utilityReadingRepository.ListMoveOutsAsync(lockedRoom.Id, ct);
+                var activeLease = readingMonth is { } periodicMonth
+                    ? await leaseRepository.GetActiveOfMonthByRoomIdAsync(lockedRoom.Id, periodicMonth, ct)
+                    : await leaseRepository.GetActiveByRoomIdAsync(lockedRoom.Id, ct);
+                var closedLeases = await leaseRepository.ListClosedByRoomIdSinceAsync(
+                    lockedRoom.Id, MeterChain.ClosedLeasesSince(latestByService.Values, readOn), ct);
 
                 var errors = new Dictionary<string, string[]>();
                 var readings = new List<UtilityReading>();
@@ -116,23 +123,32 @@ public class UtilityReadingService(
                 {
                     var itemKey = $"items[{index}]";
 
-                    if (!serviceIds.Contains(item.ServiceId))
+                    if (!meterServiceIds.Contains(item.ServiceId))
                     {
                         errors[itemKey] = ["The room has no metered utility service with this id"];
                         continue;
                     }
+
+                    var latest = latestByService.GetValueOrDefault(item.ServiceId);
+                    var chain = new MeterChain(
+                        latest,
+                        activeLease,
+                        closedLeases,
+                        moveOuts.Where(m => m.ServiceId == item.ServiceId).Select(m => m.LeaseId).ToHashSet());
 
                     try
                     {
                         readings.Add(UtilityReading.Record(
                             lockedRoom.Id,
                             item.ServiceId,
+                            request.Type,
                             readOn,
                             readingMonth,
-                            latestByService.GetValueOrDefault(item.ServiceId),
+                            latest,
+                            latestPeriodicMonths.TryGetValue(item.ServiceId, out var latestPeriodicMonth) ? latestPeriodicMonth : null,
+                            chain.Resolve(request.Type, readOn, request.LeaseId),
                             item.PreviousValue,
                             item.CurrentValue,
-                            activeLease?.Id,
                             now,
                             createdBy));
                     }
@@ -162,8 +178,8 @@ public class UtilityReadingService(
         }
 
         logger.LogInformation(
-            "Utility readings recorded (room {RoomId}, month {ReadingMonth}, {Count} readings)",
-            roomId, readingMonth, request.Items.Count);
+            "Utility readings recorded (room {RoomId}, {Type}, month {ReadingMonth}, {Count} readings)",
+            roomId, request.Type, readingMonth, request.Items.Count);
 
         await taskSynchronizer.TrySyncAsync(organizationId, TaskKinds.MissingUtilityReading);
 
@@ -211,7 +227,7 @@ public class UtilityReadingService(
     }
 
     private async Task<UtilityReadingRoomMetersResponse> GetRoomMetersAsync(
-        Guid roomId, BillingMonth readingMonth, CancellationToken cancellationToken) =>
+        Guid roomId, BillingMonth? readingMonth, CancellationToken cancellationToken) =>
         await utilityQueries.GetRoomMetersAsync(roomId, readingMonth, cancellationToken)
             ?? throw new AppNotFoundException(NotFoundMessages.Room(roomId));
 }

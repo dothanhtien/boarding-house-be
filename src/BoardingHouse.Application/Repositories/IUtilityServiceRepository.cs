@@ -12,6 +12,5 @@ public interface IUtilityServiceRepository : IRepository<UtilityService>
     Task<EntityWithOrganizationId<UtilityService>?> GetByIdWithOrganizationIdForUpdateAsync(
         Guid id, CancellationToken cancellationToken = default);
     Task<List<UtilityService>> ListByPropertyIdForUpdateAsync(Guid propertyId, CancellationToken cancellationToken = default);
-    Task<List<UtilityService>> ListMeteredServicesByPropertyIdAsync(
-        Guid propertyId, CancellationToken cancellationToken);
+    Task<List<UtilityService>> ListMeterServicesOfRoomAsync(Guid roomId, CancellationToken cancellationToken = default);
 }

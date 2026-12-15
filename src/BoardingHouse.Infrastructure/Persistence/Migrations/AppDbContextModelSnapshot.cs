@@ -2515,7 +2515,7 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         .HasColumnType("date")
                         .HasColumnName("read_on");
 
-                    b.Property<DateOnly>("ReadingMonth")
+                    b.Property<DateOnly?>("ReadingMonth")
                         .HasColumnType("date")
                         .HasColumnName("reading_month");
 
@@ -2526,6 +2526,14 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("ServiceId")
                         .HasColumnType("uuid")
                         .HasColumnName("service_id");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("PERIODIC")
+                        .HasColumnName("type");
 
                     b.HasKey("Id")
                         .HasName("pk_utility_readings");
@@ -2539,20 +2547,22 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.HasIndex("RoomId", "ReadingMonth", "ServiceId")
                         .IsUnique()
                         .HasDatabaseName("ix_utility_readings_room_id_reading_month_service_id")
-                        .HasFilter("deleted_at IS NULL");
+                        .HasFilter("deleted_at IS NULL AND type = 'PERIODIC'");
 
                     b.HasIndex("RoomId", "ServiceId", "ReadOn")
                         .HasDatabaseName("ix_utility_readings_room_id_service_id_read_on");
 
                     b.ToTable("utility_readings", null, t =>
                         {
+                            t.HasCheckConstraint("ck_utility_readings_billed_lease_id", "(type <> 'MOVE_IN' OR billed_lease_id IS NULL) AND (type <> 'MOVE_OUT' OR billed_lease_id IS NOT NULL)");
+
                             t.HasCheckConstraint("ck_utility_readings_current_value", "current_value >= 0");
 
                             t.HasCheckConstraint("ck_utility_readings_previous_value", "previous_value IS NULL OR (previous_value >= 0 AND previous_value <= current_value)");
 
                             t.HasCheckConstraint("ck_utility_readings_read_on", "read_on >= reading_month - INTERVAL '1 month' AND read_on < reading_month + INTERVAL '1 month'");
 
-                            t.HasCheckConstraint("ck_utility_readings_reading_month", "EXTRACT(DAY FROM reading_month) = 1");
+                            t.HasCheckConstraint("ck_utility_readings_reading_month", "(type = 'PERIODIC') = (reading_month IS NOT NULL) AND (reading_month IS NULL OR EXTRACT(DAY FROM reading_month) = 1)");
                         });
                 });
 

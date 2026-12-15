@@ -233,7 +233,7 @@ except starting an online payment):
 | --- | --- |
 | `GET /api/me/tenancy` | `activeLeaseCount`, `totalLeaseCount`: call it after login to decide whether to show the tenant space |
 | `GET /api/me/leases`, `GET /api/me/leases/{id}` | the caller's leases (never drafts), with their stays and roommates' names |
-| `GET /api/me/leases/{id}/utility-readings` | meter readings of the months the caller lived there |
+| `GET /api/me/leases/{id}/utility-readings` | meter readings of the months the caller lived there (a move-out reading counts for the month it was taken) |
 | `GET /api/me/invoices`, `GET /api/me/invoices/{id}` | invoices of those months (cancelled ones only with `status=cancelled`) |
 | `GET /api/me/invoices/{id}/payment-qr` | the VietQR code for the amount left to pay |
 | `GET /api/me/invoices/{id}/online-payment-gateways` | gateways the organization accepts online (e.g. `[{ "gateway": "momo" }, { "gateway": "vnPay" }]`) |

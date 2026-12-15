@@ -100,7 +100,7 @@ public class UtilityQueriesIntegrationTests(PostgresContainerFixture fixture)
 
     private static void AddReading(AppDbContext context, Room room, UtilityService service, DateOnly readingMonth) =>
         context.UtilityReadings.Add(UtilityReading.Record(
-            room.Id, service.Id, readOn: readingMonth, BillingMonth.FromFirstDay(readingMonth),
-            latest: null, initialPreviousValue: null, currentValue: 10, billedLeaseId: null,
-            DateTimeOffset.UtcNow, SentinelActors.System));
+            room.Id, service.Id, UtilityReadingType.Periodic, readOn: readingMonth, BillingMonth.FromFirstDay(readingMonth),
+            latest: null, latestPeriodicMonth: null, BilledLeaseResolution.Billed(null), initialPreviousValue: null,
+            currentValue: 10, DateTimeOffset.UtcNow, SentinelActors.System));
 }

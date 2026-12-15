@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -204,11 +205,33 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     {
         var response = await _client.PostAsJsonAsync($"/api/rooms/{_roomId}/utility-readings", new RecordRoomUtilityReadingsRequest
         {
+            Type = UtilityReadingType.Periodic,
             ReadingMonth = readingMonth,
             ReadOn = readingMonth.AddMonths(-1),
             Items = [new RecordRoomUtilityReadingItemRequest { ServiceId = serviceId, CurrentValue = currentValue, PreviousValue = previousValue }]
         }, JsonOptions);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+    }
+
+    // Terminated with the tenants gone since the last day of last month; the move-out reading is taken today
+    private async Task<LeaseResponse> CreateLeaseMovedOutLastMonthAsync(int? billingDay = null)
+    {
+        var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
+        var lease = await CreateActiveLeaseAsync([electricity.Id], billingDay: billingDay);
+        var terminate = await _client.PostAsJsonAsync(
+            $"/api/leases/{lease.Id}/terminate",
+            new TerminateLeaseRequest { Reason = "Moving out", LeftDate = CurrentMonth.AddDays(-1) },
+            JsonOptions);
+        Assert.Equal(HttpStatusCode.OK, terminate.StatusCode);
+
+        var moveOut = await _client.PostAsJsonAsync($"/api/rooms/{_roomId}/utility-readings", new RecordRoomUtilityReadingsRequest
+        {
+            Type = UtilityReadingType.MoveOut,
+            LeaseId = lease.Id,
+            Items = [new RecordRoomUtilityReadingItemRequest { ServiceId = electricity.Id, PreviousValue = 100, CurrentValue = 130 }]
+        }, JsonOptions);
+        Assert.Equal(HttpStatusCode.Created, moveOut.StatusCode);
+        return lease;
     }
 
     private static CreateInvoiceRequest Request(Guid leaseId, DateOnly? billingMonth = null) => new()
@@ -2655,6 +2678,97 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
         Assert.Equal((0, 0), (current.CreatedCount, current.SkippedCount));
         Assert.Equal(1, previous.CreatedCount);
         Assert.Equal(BillingMonth.FromFirstDay(PreviousMonth), Assert.Single(await GetInvoicesOfLeaseAsync(lease.Id)).BillingMonth);
+    }
+
+    [Fact]
+    public async Task Create_MonthAfterTheStay_BillsOnlyTheMoveOutReading()
+    {
+        var lease = await CreateLeaseMovedOutLastMonthAsync();
+
+        var invoice = await CreateOkAsync(Request(lease.Id, CurrentMonth));
+
+        var line = Assert.Single(invoice.Items);
+        Assert.Equal(InvoiceItemSourceType.Utility, line.SourceType);
+        Assert.Equal(
+            $"Electricity: 100 → 130 (30 kWh) (move-out {Today.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)})",
+            line.Description);
+    }
+
+    [Fact]
+    public async Task Create_EarlierMonthThanAnUninvoicedPeriodicReading_LeavesTheMoveOutReadingForLater()
+    {
+        var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
+        var lease = await CreateActiveLeaseAsync([electricity.Id], startDate: PreviousMonth.AddMonths(-1));
+        await RecordAsync(electricity.Id, CurrentMonth, previousValue: 100, currentValue: 120);
+        await TerminateAsync(lease.Id);
+        var moveOut = await _client.PostAsJsonAsync($"/api/rooms/{_roomId}/utility-readings", new RecordRoomUtilityReadingsRequest
+        {
+            Type = UtilityReadingType.MoveOut,
+            LeaseId = lease.Id,
+            Items = [new RecordRoomUtilityReadingItemRequest { ServiceId = electricity.Id, CurrentValue = 130 }]
+        }, JsonOptions);
+        Assert.Equal(HttpStatusCode.Created, moveOut.StatusCode);
+
+        var earlier = await CreateOkAsync(Request(lease.Id, PreviousMonth));
+        var current = await CreateOkAsync(Request(lease.Id, CurrentMonth));
+
+        Assert.Empty(ItemsOf(earlier, InvoiceItemSourceType.Utility));
+        Assert.Equal(
+            ["Electricity: 100 → 120 (20 kWh)", $"Electricity: 120 → 130 (10 kWh) (move-out {Today.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)})"],
+            ItemsOf(current, InvoiceItemSourceType.Utility).Select(i => i.Description));
+    }
+
+    [Fact]
+    public async Task GenerateForProperty_TenantsLeftLastMonthWithAMoveOutReading_BillsItTheMonthAfter()
+    {
+        var lease = await CreateLeaseMovedOutLastMonthAsync();
+
+        var run = await GenerateForPropertyOkAsync();
+        var monthAfter = await GenerateForPropertyOkAsync(CurrentMonth.AddMonths(1));
+
+        Assert.Equal(1, run.CreatedCount);
+        Assert.Equal(BillingMonth.FromFirstDay(CurrentMonth), Assert.Single(await GetInvoicesOfLeaseAsync(lease.Id)).BillingMonth);
+        // Its only reading is on that invoice: nothing is left for the month after
+        Assert.Equal((0, 0), (monthAfter.CreatedCount, monthAfter.SkippedCount));
+    }
+
+    [Fact]
+    public async Task GenerateForProperty_TenantsLeftLastMonthWithAPeriodicFinalReading_BillsItTheMonthAfter()
+    {
+        var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
+        var lease = await CreateActiveLeaseAsync([electricity.Id]);
+        var terminate = await _client.PostAsJsonAsync(
+            $"/api/leases/{lease.Id}/terminate",
+            new TerminateLeaseRequest { Reason = "Moving out", LeftDate = CurrentMonth.AddDays(-1) },
+            JsonOptions);
+        Assert.Equal(HttpStatusCode.OK, terminate.StatusCode);
+        var reading = await _client.PostAsJsonAsync($"/api/rooms/{_roomId}/utility-readings", new RecordRoomUtilityReadingsRequest
+        {
+            Type = UtilityReadingType.Periodic,
+            ReadingMonth = CurrentMonth,
+            ReadOn = Today,
+            Items = [new RecordRoomUtilityReadingItemRequest { ServiceId = electricity.Id, PreviousValue = 100, CurrentValue = 130 }]
+        }, JsonOptions);
+        Assert.Equal(HttpStatusCode.Created, reading.StatusCode);
+
+        var run = await GenerateForPropertyOkAsync();
+
+        Assert.Equal(1, run.CreatedCount);
+        var invoice = Assert.Single(await GetInvoicesOfLeaseAsync(lease.Id));
+        Assert.Equal(BillingMonth.FromFirstDay(CurrentMonth), invoice.BillingMonth);
+    }
+
+    [Fact]
+    public async Task GenerateDueInvoicesJob_LeaseWithAMoveOutReading_BillsItTheMonthAfterTheStay()
+    {
+        await EnableAutoGenerateInvoicesAsync();
+        var lease = await CreateLeaseMovedOutLastMonthAsync(billingDay: 1);
+
+        await RunGenerateDueInvoicesJobAsync(DayOfCurrentMonth(1));
+
+        var invoice = Assert.Single(await GetInvoicesOfLeaseAsync(lease.Id));
+        Assert.Equal(BillingMonth.FromFirstDay(CurrentMonth), invoice.BillingMonth);
+        Assert.Equal(SentinelActors.System, invoice.CreatedBy);
     }
 
     [Fact]

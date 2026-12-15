@@ -37,13 +37,10 @@ public class UtilityServiceRepository(AppDbContext context) : Repository<Utility
             .FromSql($"SELECT * FROM utility_services WHERE property_id = {propertyId} FOR UPDATE")
             .ToListAsync(cancellationToken);
 
-    public Task<List<UtilityService>> ListMeteredServicesByPropertyIdAsync(
-        Guid propertyId, CancellationToken cancellationToken = default) =>
-        Context.UtilityServices
+    public Task<List<UtilityService>> ListMeterServicesOfRoomAsync(Guid roomId, CancellationToken cancellationToken = default) =>
+        MeterQueries.Of(Context, Context.Rooms.Where(r => r.Id == roomId))
+            .Select(m => m.Service)
             .AsNoTracking()
-            .Where(s => s.PropertyId == propertyId
-                && s.IsActive
-                && s.BillingMethod == UtilityBillingMethod.Metered)
             .OrderBy(s => s.Name)
             .ToListAsync(cancellationToken);
 }
