@@ -137,8 +137,9 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
             services: [otherElectricity]);
 
         context.Add(UtilityReading.Record(
-            leaseA.RoomId, electricity.Id, new DateOnly(2026, 11, 5), November, latest: null, initialPreviousValue: 100,
-            currentValue: 150, leaseA.Id, now, staff.Id));
+            leaseA.RoomId, electricity.Id, UtilityReadingType.Periodic, new DateOnly(2026, 11, 5), November, latest: null,
+            latestPeriodicMonth: null, BilledLeaseResolution.Billed(leaseA.Id), initialPreviousValue: 100, currentValue: 150,
+            now, staff.Id));
 
         var invoiceA = TestEntities.New<Invoice>(new
         {

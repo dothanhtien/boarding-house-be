@@ -980,6 +980,36 @@ public class LeaseTests
         Assert.Equal(new DateOnly(2026, 6, 10), lease.LastDayOfStay);
     }
 
+    [Fact]
+    public void ClosedOn_ExpiredLease_IsTheEndDate()
+    {
+        var lease = TestLeases.Active(May1, endDate: new DateOnly(2026, 6, 10));
+        TestLeases.Expire(lease);
+
+        Assert.Equal(new DateOnly(2026, 6, 10), lease.ClosedOn);
+    }
+
+    [Fact]
+    public void ClosedOn_TerminatedLease_IsTheUtcDayOfTheTerminationNotTheLeftDate()
+    {
+        var lease = TestLeases.Active(May1, endDate: new DateOnly(2027, 1, 1));
+        lease.Terminate(
+            new DateTimeOffset(2026, 6, 10, 23, 30, 0, TimeSpan.FromHours(-2)),
+            new DateOnly(2026, 6, 10),
+            SentinelActors.System,
+            leftDate: new DateOnly(2026, 6, 5),
+            "reason");
+
+        Assert.Equal(new DateOnly(2026, 6, 11), lease.ClosedOn);
+    }
+
+    [Fact]
+    public void ClosedOn_DraftOrActiveLease_IsNull()
+    {
+        Assert.Null(TestLeases.Draft(May1).ClosedOn);
+        Assert.Null(TestLeases.Active(May1).ClosedOn);
+    }
+
     [Theory]
     [InlineData("2026-06-20", null, true)]
     [InlineData("2026-07-01", null, false)]

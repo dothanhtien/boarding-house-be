@@ -124,15 +124,18 @@ public class UtilityReadingService(
 
                     try
                     {
+                        var latest = latestByService.GetValueOrDefault(item.ServiceId);
                         readings.Add(UtilityReading.Record(
                             lockedRoom.Id,
                             item.ServiceId,
+                            UtilityReadingType.Periodic,
                             readOn,
                             readingMonth,
-                            latestByService.GetValueOrDefault(item.ServiceId),
+                            latest,
+                            latest?.ReadingMonth,
+                            BilledLeaseResolution.Billed(activeLease?.Id),
                             item.PreviousValue,
                             item.CurrentValue,
-                            activeLease?.Id,
                             now,
                             createdBy));
                     }

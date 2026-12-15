@@ -230,8 +230,9 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
         using var scope = factory.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var reading = UtilityReading.Record(
-            _room.Id, serviceId, readOn: month, BillingMonth.FromFirstDay(month), latest: null,
-            initialPreviousValue: 100, currentValue: 150, billedLeaseId: leaseId, DateTimeOffset.UtcNow, _staffId);
+            _room.Id, serviceId, UtilityReadingType.Periodic, readOn: month, BillingMonth.FromFirstDay(month), latest: null,
+            latestPeriodicMonth: null, BilledLeaseResolution.Billed(leaseId), initialPreviousValue: 100, currentValue: 150,
+            DateTimeOffset.UtcNow, _staffId);
         context.UtilityReadings.Add(reading);
         await context.SaveChangesAsync();
         return reading.Id;
