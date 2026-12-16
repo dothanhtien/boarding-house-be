@@ -132,6 +132,9 @@ public class LeaseRepository(AppDbContext context) : Repository<Lease>(context),
         Guid previousLeaseId, Guid? excludingLeaseId = null, CancellationToken cancellationToken = default) =>
         Context.Leases.AnyAsync(l => l.PreviousLeaseId == previousLeaseId && l.Id != excludingLeaseId, cancellationToken);
 
+    public Task<List<Guid>> ListRenewalChainIdsAsync(Guid leaseId, CancellationToken cancellationToken = default) =>
+        RenewalChainQueries.ListIdsUpToAsync(Context, leaseId, cancellationToken);
+
     public Task<bool> IsInRenewalChainAsync(Guid leaseId, Guid chainStartId, CancellationToken cancellationToken = default) =>
         Context.Database
             .SqlQuery<bool>($"""

@@ -5,6 +5,7 @@ public static class PermissionActions
     public const string Activate = "activate";
     public const string Assign = "assign";
     public const string Cancel = "cancel";
+    public const string Complete = "complete";
     public const string Confirm = "confirm";
     public const string Create = "create";
     public const string Delete = "delete";

@@ -3,6 +3,7 @@ using BoardingHouse.Application.Repositories;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Invoicing;
 using BoardingHouse.Infrastructure.Persistence;
+using BoardingHouse.Domain.Payments;
 
 namespace BoardingHouse.Infrastructure.Repositories;
 
@@ -18,6 +19,20 @@ public class InvoiceRepository(AppDbContext context) : Repository<Invoice>(conte
         InvoiceItemQueries.Live(Context).AnyAsync(
             i => i.SourceType == InvoiceItemSourceType.Deposit && i.SourceId == leaseId,
             cancellationToken);
+
+    public async Task<DepositCollection> GetDepositCollectionAsync(
+        IReadOnlyCollection<Guid> leaseIds, CancellationToken cancellationToken = default)
+    {
+        var lines = await InvoiceItemQueries.Live(Context)
+            .Where(i => i.SourceType == InvoiceItemSourceType.Deposit && leaseIds.Contains(i.SourceId!.Value))
+            .OrderBy(i => i.Invoice!.BillingMonth)
+            .Select(i => new { i.Amount, i.Invoice!.Status, i.Invoice.InvoiceNumber })
+            .ToListAsync(cancellationToken);
+
+        return new DepositCollection(
+            lines.Where(l => l.Status == InvoiceStatus.Paid).Sum(l => l.Amount),
+            lines.FirstOrDefault(l => l.Status != InvoiceStatus.Paid)?.InvoiceNumber);
+    }
 
     public async Task<Invoice?> GetAggregateForUpdateAsync(Guid id, CancellationToken cancellationToken = default)
     {
