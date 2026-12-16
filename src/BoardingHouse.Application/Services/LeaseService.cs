@@ -10,6 +10,7 @@ using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Domain.Identity;
 using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Payments;
 
 namespace BoardingHouse.Application.Services;
 
@@ -19,6 +20,7 @@ public class LeaseService(
     ILeaseRepository leaseRepository,
     ILeaseQueries leaseQueries,
     IUtilityServiceRepository utilityServiceRepository,
+    IDepositReturnRepository depositReturnRepository,
     IUnitOfWork unitOfWork,
     IOrganizationScopeAccessor organizationScopeAccessor,
     ICurrentUserAccessor currentUserAccessor,
@@ -387,6 +389,11 @@ public class LeaseService(
 
         previous.EnsureCanBeRenewedFor(
             roomId, await leaseRepository.ExistsByPreviousLeaseIdAsync(previousLeaseId, leaseId, cancellationToken));
+
+        if (await depositReturnRepository.ExistsLiveByLeaseIdAsync(previousLeaseId, cancellationToken))
+        {
+            throw new AppConflictException(DepositReturn.RenewedAfterReturnMessage);
+        }
     }
 
     private async Task<LeaseResponse> GetDetailAsync(Guid id, CancellationToken cancellationToken) =>

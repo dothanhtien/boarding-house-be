@@ -14,4 +14,8 @@ public class DepositReturnRepository(AppDbContext context) : IDepositReturnRepos
         context.DepositReturns
             .FromSql($"SELECT * FROM deposit_returns WHERE id = {id} FOR UPDATE")
             .FirstOrDefaultAsync(cancellationToken);
+
+    public Task<bool> ExistsLiveByLeaseIdAsync(Guid leaseId, CancellationToken cancellationToken = default) =>
+        context.DepositReturns
+            .AnyAsync(d => d.LeaseId == leaseId && d.Status != DepositReturnStatus.Cancelled, cancellationToken);
 }
