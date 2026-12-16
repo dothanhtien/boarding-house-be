@@ -16,6 +16,7 @@ public class PaymentService(
     IPaymentQueries paymentQueries,
     IInvoiceRepository invoiceRepository,
     ILeaseRepository leaseRepository,
+    IDepositReturnRepository depositReturnRepository,
     InvoiceLateFeeResolver lateFeeResolver,
     IUnitOfWork unitOfWork,
     IOrganizationScopeAccessor organizationScopeAccessor,
@@ -148,6 +149,12 @@ public class PaymentService(
             var actorId = currentUserAccessor.RequiredUser.Id;
             var now = DateTimeOffset.UtcNow;
             var payment = await LockAsync(id, PermissionActions.Void, ct);
+
+            if (await depositReturnRepository.ExistsLiveForDepositInvoiceAsync(payment.InvoiceId!.Value, ct))
+            {
+                throw new AppConflictException(DepositReturn.DepositReturnedMessage);
+            }
+
             payment.VoidByStaff(request.Reason, actorId, now);
         }, cancellationToken);
 

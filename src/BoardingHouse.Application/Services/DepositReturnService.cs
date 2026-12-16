@@ -72,13 +72,13 @@ public class DepositReturnService(
                     NotFoundMessages.Lease(leaseId),
                     ct);
 
-                var isRenewed = await leaseRepository.ExistsByPreviousLeaseIdAsync(leaseId, cancellationToken: ct);
+                var renewalStatus = await leaseRepository.GetRenewalStatusAsync(leaseId, ct);
                 var chainIds = await leaseRepository.ListRenewalChainIdsAsync(leaseId, ct);
-                var deposit = await invoiceRepository.GetDepositCollectionAsync(chainIds, ct);
+                var deposit = await invoiceRepository.GetDepositCollectionForShareAsync(chainIds, ct);
 
                 var depositReturn = DepositReturn.Open(
                     lease,
-                    isRenewed,
+                    renewalStatus,
                     deposit,
                     new DepositReturnDetails(request.DeductionAmount, request.DeductionReason, request.Note),
                     currentUserAccessor.RequiredUser.Id);
@@ -126,7 +126,7 @@ public class DepositReturnService(
             var depositReturn = await LockAsync(id, PermissionActions.Complete, ct);
 
             var payment = depositReturn.Complete(
-                request.Method!.Value,
+                request.Method,
                 request.ReturnedAt!.Value,
                 request.TransactionReference,
                 currentUserAccessor.RequiredUser.Id,

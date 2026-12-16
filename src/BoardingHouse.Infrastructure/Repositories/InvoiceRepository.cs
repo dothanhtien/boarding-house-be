@@ -20,9 +20,21 @@ public class InvoiceRepository(AppDbContext context) : Repository<Invoice>(conte
             i => i.SourceType == InvoiceItemSourceType.Deposit && i.SourceId == leaseId,
             cancellationToken);
 
-    public async Task<DepositCollection> GetDepositCollectionAsync(
+    // FOR SHARE: voiding a payment locks its invoice FOR UPDATE, so it waits for the deposit return to commit and then
+    // sees it (PaymentService.VoidAsync), or the deposit is read after the void
+    public async Task<DepositCollection> GetDepositCollectionForShareAsync(
         IReadOnlyCollection<Guid> leaseIds, CancellationToken cancellationToken = default)
     {
+        var ids = leaseIds.ToArray();
+        await Context.Database
+            .SqlQuery<Guid>($"""
+                SELECT id AS "Value" FROM invoices
+                WHERE id IN (SELECT invoice_id FROM invoice_items WHERE source_type = 'DEPOSIT' AND source_id = ANY({ids}))
+                ORDER BY id
+                FOR SHARE
+                """)
+            .ToListAsync(cancellationToken);
+
         var lines = await InvoiceItemQueries.Live(Context)
             .Where(i => i.SourceType == InvoiceItemSourceType.Deposit && leaseIds.Contains(i.SourceId!.Value))
             .OrderBy(i => i.Invoice!.BillingMonth)

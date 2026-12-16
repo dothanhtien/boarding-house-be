@@ -74,7 +74,7 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
     }
 
     [Fact]
-    public async Task Create_DepositInvoiceNotPaid_Returns400()
+    public async Task Create_DepositInvoiceNotPaid_Returns409()
     {
         var lease = await CreateActiveLeaseAsync();
         var invoice = await CreateInvoiceAsync(lease.Id, PreviousMonth);
@@ -82,12 +82,12 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
 
         var response = await CreateAsync(lease.Id);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Equal(DepositReturn.DepositUnpaidMessage(invoice.InvoiceNumber), await ReadTitleAsync(response));
     }
 
     [Fact]
-    public async Task Create_NoDepositOnTheLease_Returns400()
+    public async Task Create_NoDepositOnTheLease_Returns409()
     {
         var lease = await CreateActiveLeaseAsync(deposit: 0);
         await PayAsync(await CreateInvoiceAsync(lease.Id, PreviousMonth));
@@ -95,7 +95,7 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
 
         var response = await CreateAsync(lease.Id);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Equal(DepositReturn.DepositNotCollectedMessage, await ReadTitleAsync(response));
     }
 
@@ -148,6 +148,51 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
 
         var onRenewal = await CreateOkAsync(renewal.Id);
         Assert.Equal(Deposit, onRenewal.DepositOriginal);
+    }
+
+    [Fact]
+    public async Task Create_LeaseWithADraftRenewal_Returns409()
+    {
+        var leaseId = await CreateEndedLeaseWithPaidDepositAsync();
+        Assert.Equal(HttpStatusCode.Created, (await CreateRenewalAsync(leaseId)).StatusCode);
+
+        var response = await CreateAsync(leaseId);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal(DepositReturn.DraftRenewalMessage, await ReadTitleAsync(response));
+    }
+
+    [Fact]
+    public async Task DeletedRoom_ReturnStaysVisibleAndCanBeCompleted()
+    {
+        var leaseId = await CreateEndedLeaseWithPaidDepositAsync();
+        var created = await CreateOkAsync(leaseId);
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.DeleteAsync($"/api/rooms/{created.RoomId}")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await _client.GetAsync($"/api/deposit-returns/{created.Id}")).StatusCode);
+        var page = await ReadDataAsync<PagedResult<DepositReturnResponse>>(
+            await _client.GetAsync($"/api/deposit-returns?organizationId={_organizationId}&propertyId={created.PropertyId}"));
+        Assert.Equal(created.Id, Assert.Single(page.Items).Id);
+
+        var response = await CompleteAsync(created.Id, CashNow());
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(DepositReturnStatus.Completed, (await ReadDataAsync<DepositReturnDetailResponse>(response)).Status);
+    }
+
+    [Fact]
+    public async Task VoidDepositPayment_WhileTheDepositIsReturned_Returns409_ButAfterCancelVoids()
+    {
+        var lease = await CreateActiveLeaseAsync();
+        var paymentId = await PayAsync(await CreateInvoiceAsync(lease.Id, PreviousMonth));
+        await TerminateAsync(lease.Id);
+        var created = await CreateOkAsync(lease.Id);
+
+        var voided = await VoidAsync(paymentId);
+        Assert.Equal(HttpStatusCode.Conflict, voided.StatusCode);
+        Assert.Equal(DepositReturn.DepositReturnedMessage, await ReadTitleAsync(voided));
+
+        Assert.Equal(HttpStatusCode.OK, (await _client.PostAsync($"/api/deposit-returns/{created.Id}/cancel", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await VoidAsync(paymentId)).StatusCode);
     }
 
     [Fact]
@@ -274,7 +319,10 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
             DeductionReason = "Unpaid rent"
         });
 
-        var response = await CompleteAsync(created.Id, CashNow());
+        var response = await CompleteAsync(created.Id, new CompleteDepositReturnRequest
+        {
+            ReturnedAt = DateTimeOffset.UtcNow.AddMinutes(-1)
+        });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var completed = await ReadDataAsync<DepositReturnDetailResponse>(response);
@@ -332,17 +380,8 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
     {
         var leaseId = await CreateEndedLeaseWithPaidDepositAsync();
         await CreateOkAsync(leaseId);
-        var roomId = (await GetLeaseAsync(leaseId)).RoomId;
 
-        var response = await _client.PostAsJsonAsync("/api/leases", new CreateLeaseRequest
-        {
-            RoomId = roomId,
-            PreviousLeaseId = leaseId,
-            StartDate = Today,
-            MonthlyRent = Rent,
-            DepositAmount = 0,
-            Tenants = [new CreateLeaseTenantRequest { UserId = (await RegisterUserAsync("Renewal Tenant")).UserId, IsRepresentative = true }]
-        }, JsonOptions);
+        var response = await CreateRenewalAsync(leaseId);
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Equal(DepositReturn.RenewedAfterReturnMessage, await ReadTitleAsync(response));
@@ -407,7 +446,7 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
         return invoice;
     }
 
-    private async Task PayAsync(InvoiceDetailResponse invoice)
+    private async Task<Guid> PayAsync(InvoiceDetailResponse invoice)
     {
         var response = await _client.PostAsJsonAsync($"/api/invoices/{invoice.Id}/payments", new RecordPaymentRequest
         {
@@ -417,7 +456,11 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
             Confirm = true
         }, JsonOptions);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await ReadDataAsync<PaymentResponse>(response)).Id;
     }
+
+    private Task<HttpResponseMessage> VoidAsync(Guid paymentId) =>
+        _client.PostAsJsonAsync($"/api/payments/{paymentId}/void", new VoidPaymentRequest { Reason = "Bounced" }, JsonOptions);
 
     private async Task TerminateAsync(Guid leaseId, DateOnly? leftDate = null)
     {
@@ -567,6 +610,19 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
         return await LoginAsync(email);
     }
 
-    private async Task<LeaseResponse> GetLeaseAsync(Guid leaseId) =>
-        await ReadDataAsync<LeaseResponse>(await _client.GetAsync($"/api/leases/{leaseId}"));
+    private async Task<HttpResponseMessage> CreateRenewalAsync(Guid leaseId)
+    {
+        var roomId = (await ReadDataAsync<LeaseResponse>(await _client.GetAsync($"/api/leases/{leaseId}"))).RoomId;
+        var tenantId = (await RegisterUserAsync("Renewal Tenant")).UserId;
+
+        return await _client.PostAsJsonAsync("/api/leases", new CreateLeaseRequest
+        {
+            RoomId = roomId,
+            PreviousLeaseId = leaseId,
+            StartDate = Today,
+            MonthlyRent = Rent,
+            DepositAmount = 0,
+            Tenants = [new CreateLeaseTenantRequest { UserId = tenantId, IsRepresentative = true }]
+        }, JsonOptions);
+    }
 }

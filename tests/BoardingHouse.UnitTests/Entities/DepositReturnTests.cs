@@ -20,7 +20,7 @@ public class DepositReturnTests
         new(deduction, reason, note);
 
     private static DepositReturn Open(DepositReturnDetails? details = null, DepositCollection? deposit = null) =>
-        DepositReturn.Open(EndedLease(), isRenewed: false, deposit ?? Collected(), details ?? Details(), ActorId);
+        DepositReturn.Open(EndedLease(), renewalStatus: null, deposit ?? Collected(), details ?? Details(), ActorId);
 
     [Theory]
     [InlineData(LeaseStatus.Expired)]
@@ -30,7 +30,7 @@ public class DepositReturnTests
         var lease = EndedLease(status);
 
         var depositReturn = DepositReturn.Open(
-            lease, isRenewed: false, Collected(), Details(500_000, "  Broken window  ", "Keys returned"), ActorId);
+            lease, renewalStatus: null, Collected(), Details(500_000, "  Broken window  ", "Keys returned"), ActorId);
 
         Assert.Equal(lease.OrganizationId, depositReturn.OrganizationId);
         Assert.Equal(lease.Id, depositReturn.LeaseId);
@@ -49,36 +49,40 @@ public class DepositReturnTests
     public void Open_LeaseNotEnded_ThrowsConflict(LeaseStatus status)
     {
         var ex = Assert.Throws<DomainException>(() =>
-            DepositReturn.Open(EndedLease(status), isRenewed: false, Collected(), Details(), ActorId));
+            DepositReturn.Open(EndedLease(status), renewalStatus: null, Collected(), Details(), ActorId));
 
         Assert.Equal(DomainErrorKind.Conflict, ex.Kind);
         Assert.Equal(DepositReturn.LeaseNotEndedMessage, ex.Message);
     }
 
-    [Fact]
-    public void Open_RenewedLease_ThrowsConflict()
+    [Theory]
+    [InlineData(LeaseStatus.Active, DepositReturn.LeaseRenewedMessage)]
+    [InlineData(LeaseStatus.Expired, DepositReturn.LeaseRenewedMessage)]
+    [InlineData(LeaseStatus.Draft, DepositReturn.DraftRenewalMessage)]
+    public void Open_RenewedLease_ThrowsConflict(LeaseStatus renewalStatus, string message)
     {
         var ex = Assert.Throws<DomainException>(() =>
-            DepositReturn.Open(EndedLease(LeaseStatus.Expired), isRenewed: true, Collected(), Details(), ActorId));
+            DepositReturn.Open(EndedLease(LeaseStatus.Expired), renewalStatus, Collected(), Details(), ActorId));
 
         Assert.Equal(DomainErrorKind.Conflict, ex.Kind);
-        Assert.Equal(DepositReturn.LeaseRenewedMessage, ex.Message);
+        Assert.Equal(message, ex.Message);
     }
 
     [Fact]
-    public void Open_DepositInvoiceNotPaid_Throws()
+    public void Open_DepositInvoiceNotPaid_ThrowsConflict()
     {
         var ex = Assert.Throws<DomainException>(() => Open(deposit: Collected(0, "INV-2606-0001")));
 
-        Assert.Equal(DomainErrorKind.Validation, ex.Kind);
+        Assert.Equal(DomainErrorKind.Conflict, ex.Kind);
         Assert.Equal(DepositReturn.DepositUnpaidMessage("INV-2606-0001"), ex.Message);
     }
 
     [Fact]
-    public void Open_NoDepositCollected_Throws()
+    public void Open_NoDepositCollected_ThrowsConflict()
     {
         var ex = Assert.Throws<DomainException>(() => Open(deposit: Collected(0)));
 
+        Assert.Equal(DomainErrorKind.Conflict, ex.Kind);
         Assert.Equal(DepositReturn.DepositNotCollectedMessage, ex.Message);
     }
 
@@ -170,11 +174,36 @@ public class DepositReturnTests
     {
         var depositReturn = Open(Details(5_000_000, "Three months unpaid"));
 
-        var payment = depositReturn.Complete(PaymentMethod.Cash, Now, null, ActorId, Now);
+        var payment = depositReturn.Complete(null, Now, null, ActorId, Now);
 
         Assert.Null(payment);
         Assert.Equal(DepositReturnStatus.Completed, depositReturn.Status);
         Assert.Equal(0, depositReturn.ReturnedAmount);
+    }
+
+    [Theory]
+    [InlineData(PaymentMethod.Cash, null)]
+    [InlineData(null, "FT2607050001")]
+    public void Complete_NothingReturnedButMethodSent_Throws(PaymentMethod? method, string? transactionReference)
+    {
+        var depositReturn = Open(Details(5_000_000, "Three months unpaid"));
+
+        var ex = Assert.Throws<DomainException>(() =>
+            depositReturn.Complete(method, Now, transactionReference, ActorId, Now));
+
+        Assert.Equal(DepositReturn.NothingReturnedMessage, ex.Message);
+        Assert.Equal(DepositReturnStatus.Pending, depositReturn.Status);
+    }
+
+    [Fact]
+    public void Complete_MoneyReturnedWithoutMethod_Throws()
+    {
+        var depositReturn = Open();
+
+        var ex = Assert.Throws<DomainException>(() => depositReturn.Complete(null, Now, null, ActorId, Now));
+
+        Assert.Equal(DepositReturn.MethodRequiredMessage, ex.Message);
+        Assert.Equal(DepositReturnStatus.Pending, depositReturn.Status);
     }
 
     [Theory]

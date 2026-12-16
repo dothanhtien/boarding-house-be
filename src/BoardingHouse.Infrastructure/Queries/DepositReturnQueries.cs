@@ -26,7 +26,7 @@ public class DepositReturnQueries(AppDbContext context) : IDepositReturnQueries
         IReadOnlySet<Guid>? allowedOrganizationIds,
         CancellationToken cancellationToken = default)
     {
-        var depositReturns = context.DepositReturns.AsNoTracking();
+        var depositReturns = DepositReturns();
 
         if (organizationId is not null)
         {
@@ -68,7 +68,7 @@ public class DepositReturnQueries(AppDbContext context) : IDepositReturnQueries
 
     public async Task<DepositReturnDetailResponse?> GetAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        var depositReturn = await Project(context.DepositReturns.AsNoTracking().Where(d => d.Id == id))
+        var depositReturn = await Project(DepositReturns().Where(d => d.Id == id))
             .FirstOrDefaultAsync(cancellationToken);
 
         if (depositReturn is null)
@@ -112,6 +112,10 @@ public class DepositReturnQueries(AppDbContext context) : IDepositReturnQueries
             UninvoicedReadingCount = uninvoicedReadingCount
         };
     }
+
+    // A return stays visible after its room or property is deleted: deleting a room only needs its leases to be closed,
+    // which is when a deposit is returned
+    private IQueryable<DepositReturn> DepositReturns() => context.DepositReturns.IgnoreQueryFilters().AsNoTracking();
 
     // At most one payment per deposit return: it is created confirmed on completion and /api/payments cannot void it
     private IQueryable<DepositReturnResponse> Project(IQueryable<DepositReturn> depositReturns) =>

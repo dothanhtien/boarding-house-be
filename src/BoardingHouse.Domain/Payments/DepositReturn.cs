@@ -11,15 +11,22 @@ public class DepositReturn : AuditableEntity, IAggregateRoot
     public const string LeaseNotEndedMessage = "The deposit is returned once the lease has ended";
     public const string LeaseRenewedMessage =
         "The lease was renewed: its deposit moved to the renewal and is returned when the last lease of the chain ends";
+    public const string DraftRenewalMessage =
+        "The lease has a draft renewal: delete it, or activate it and return the deposit when the renewal ends";
     public const string RenewedAfterReturnMessage =
-        "The deposit of this lease is being returned: cancel the deposit return before renewing the lease";
-    public const string AlreadyOpenMessage = "This lease already has a deposit return: cancel it to open a new one";
+        "The deposit of this lease has a pending or completed deposit return: a lease is renewed only before it";
+    public const string AlreadyOpenMessage = "This lease already has a pending or completed deposit return";
+    public const string DepositReturnedMessage =
+        "The deposit on this invoice has a pending or completed deposit return: its payments cannot be voided";
     public const string DepositNotCollectedMessage = "Deposit has not been collected";
     public const string NotPendingMessage = "Only a pending deposit return can be changed";
     public const string DeductionNegativeMessage = "DeductionAmount must not be negative";
     public const string DeductionAboveDepositMessage = "DeductionAmount must not exceed the collected deposit";
     public const string DeductionReasonRequiredMessage = "DeductionReason is required when DeductionAmount is greater than 0";
     public const string MethodMessage = "Method must be cash or bankTransfer";
+    public const string MethodRequiredMessage = "Method is required when part of the deposit is returned";
+    public const string NothingReturnedMessage =
+        "Nothing is returned: Method and TransactionReference must be empty when the deduction takes the whole deposit";
     public const string ReturnedAtInFutureMessage = "ReturnedAt must not be in the future";
     public static readonly string DeductionReasonTooLongMessage =
         $"DeductionReason must not exceed {DeductionReasonMaxLength} characters";
@@ -51,7 +58,7 @@ public class DepositReturn : AuditableEntity, IAggregateRoot
 
     public static DepositReturn Open(
         Lease lease,
-        bool isRenewed,
+        LeaseStatus? renewalStatus,
         DepositCollection deposit,
         DepositReturnDetails details,
         Guid createdBy)
@@ -61,19 +68,20 @@ public class DepositReturn : AuditableEntity, IAggregateRoot
             throw DomainException.Conflict(LeaseNotEndedMessage);
         }
 
-        if (isRenewed)
+        if (renewalStatus is not null)
         {
-            throw DomainException.Conflict(LeaseRenewedMessage);
+            throw DomainException.Conflict(
+                renewalStatus == LeaseStatus.Draft ? DraftRenewalMessage : LeaseRenewedMessage);
         }
 
         if (deposit.UnpaidInvoiceNumber is { } invoiceNumber)
         {
-            throw new DomainException(DepositUnpaidMessage(invoiceNumber));
+            throw DomainException.Conflict(DepositUnpaidMessage(invoiceNumber));
         }
 
         if (deposit.Collected <= 0)
         {
-            throw new DomainException(DepositNotCollectedMessage);
+            throw DomainException.Conflict(DepositNotCollectedMessage);
         }
 
         var depositReturn = new DepositReturn
@@ -102,13 +110,25 @@ public class DepositReturn : AuditableEntity, IAggregateRoot
 
     // Null when the deduction takes the whole deposit: a payment of 0 is not a payment (ck_payments_amount)
     public Payment? Complete(
-        PaymentMethod method, DateTimeOffset returnedAt, string? transactionReference, Guid processedBy, DateTimeOffset now)
+        PaymentMethod? method, DateTimeOffset returnedAt, string? transactionReference, Guid processedBy, DateTimeOffset now)
     {
         EnsurePending();
 
-        if (Payment.IsGatewayMethod(method))
+        var returnedAmount = DepositOriginal - DeductionAmount;
+
+        if (returnedAmount == 0 && (method is not null || !string.IsNullOrWhiteSpace(transactionReference)))
         {
-            throw new DomainException(MethodMessage);
+            throw new DomainException(NothingReturnedMessage, field: "Method");
+        }
+
+        if (returnedAmount > 0 && method is null)
+        {
+            throw new DomainException(MethodRequiredMessage, field: "Method");
+        }
+
+        if (method is { } m && Payment.IsGatewayMethod(m))
+        {
+            throw new DomainException(MethodMessage, field: "Method");
         }
 
         if (returnedAt > now + Payment.MaxClockSkew)
@@ -116,11 +136,10 @@ public class DepositReturn : AuditableEntity, IAggregateRoot
             throw new DomainException(ReturnedAtInFutureMessage);
         }
 
-        var returnedAmount = DepositOriginal - DeductionAmount;
         var payment = returnedAmount > 0
             ? Payment.ForDepositReturn(
                 Id,
-                new PaymentDetails(returnedAmount, method, returnedAt, null, null, transactionReference, Note: null),
+                new PaymentDetails(returnedAmount, method!.Value, returnedAt, null, null, transactionReference, Note: null),
                 processedBy,
                 now)
             : null;
