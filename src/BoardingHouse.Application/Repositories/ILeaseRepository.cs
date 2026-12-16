@@ -9,6 +9,7 @@ public interface ILeaseRepository : IRepository<Lease>
     Task<Lease?> GetByIdForBillingAsync(Guid id, bool forUpdate, CancellationToken cancellationToken = default);
     Task<Lease?> GetByIdWithTenantsForDeleteAsync(Guid id, CancellationToken cancellationToken = default);
     Task<Lease?> GetByIdForShareAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<Lease?> GetByIdForUpdateAsync(Guid id, CancellationToken cancellationToken = default);
     Task<Lease?> GetActiveOfMonthByRoomIdAsync(
         Guid roomId, BillingMonth month, CancellationToken cancellationToken = default);
     Task<Lease?> GetActiveByRoomIdAsync(Guid roomId, CancellationToken cancellationToken = default);

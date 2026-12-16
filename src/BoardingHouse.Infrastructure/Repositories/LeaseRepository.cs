@@ -94,6 +94,12 @@ public class LeaseRepository(AppDbContext context) : Repository<Lease>(context),
             .AsNoTracking()
             .FirstOrDefaultAsync(cancellationToken);
 
+    public Task<Lease?> GetByIdForUpdateAsync(Guid id, CancellationToken cancellationToken = default) =>
+        Context.Leases
+            .FromSql($"SELECT * FROM leases WHERE id = {id} FOR UPDATE")
+            .AsNoTracking()
+            .FirstOrDefaultAsync(cancellationToken);
+
     public Task<Guid?> GetRoomIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         Context.Leases
             .Where(l => l.Id == id)

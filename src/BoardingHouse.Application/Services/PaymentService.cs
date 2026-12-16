@@ -150,7 +150,9 @@ public class PaymentService(
             var now = DateTimeOffset.UtcNow;
             var payment = await LockAsync(id, PermissionActions.Void, ct);
 
-            if (await depositReturnRepository.ExistsLiveForDepositInvoiceAsync(payment.InvoiceId!.Value, ct))
+            // A pending payment never counted in the collected deposit, so it can still be discarded
+            if (payment.Status == PaymentStatus.Confirmed
+                && await depositReturnRepository.ExistsLiveForDepositInvoiceAsync(payment.InvoiceId!.Value, ct))
             {
                 throw new AppConflictException(DepositReturn.DepositReturnedMessage);
             }

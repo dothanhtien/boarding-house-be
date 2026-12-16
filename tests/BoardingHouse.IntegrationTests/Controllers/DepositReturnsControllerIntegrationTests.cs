@@ -163,11 +163,13 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
     }
 
     [Fact]
-    public async Task DeletedRoom_ReturnStaysVisibleAndCanBeCompleted()
+    public async Task DeletedRoom_ReturnOpensStaysVisibleAndCanBeCompleted()
     {
         var leaseId = await CreateEndedLeaseWithPaidDepositAsync();
+        var roomId = (await ReadDataAsync<LeaseResponse>(await _client.GetAsync($"/api/leases/{leaseId}"))).RoomId;
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.DeleteAsync($"/api/rooms/{roomId}")).StatusCode);
+
         var created = await CreateOkAsync(leaseId);
-        Assert.Equal(HttpStatusCode.NoContent, (await _client.DeleteAsync($"/api/rooms/{created.RoomId}")).StatusCode);
 
         Assert.Equal(HttpStatusCode.OK, (await _client.GetAsync($"/api/deposit-returns/{created.Id}")).StatusCode);
         var page = await ReadDataAsync<PagedResult<DepositReturnResponse>>(
@@ -177,6 +179,31 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
         var response = await CompleteAsync(created.Id, CashNow());
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(DepositReturnStatus.Completed, (await ReadDataAsync<DepositReturnDetailResponse>(response)).Status);
+    }
+
+    [Fact]
+    public async Task VoidPendingPaymentOfTheDepositInvoice_WhileTheDepositIsReturned_Voids()
+    {
+        var lease = await CreateActiveLeaseAsync();
+        var invoice = await CreateInvoiceAsync(lease.Id, PreviousMonth);
+        var pendingId = await RecordPendingPaymentAsync(invoice.Id, 100_000);
+        await PayAsync(invoice);
+        await TerminateAsync(lease.Id);
+        await CreateOkAsync(lease.Id);
+
+        Assert.Equal(HttpStatusCode.OK, (await VoidAsync(pendingId)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Create_DiscountedDepositInvoice_CollectsTheDepositLessTheDiscount()
+    {
+        var lease = await CreateActiveLeaseAsync();
+        await PayAsync(await CreateInvoiceAsync(lease.Id, PreviousMonth, discount: 500_000));
+        await TerminateAsync(lease.Id);
+
+        var created = await CreateOkAsync(lease.Id);
+
+        Assert.Equal(Deposit - 500_000, created.DepositOriginal);
     }
 
     [Fact]
@@ -276,6 +303,7 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
 
         var response = await CompleteAsync(created.Id, new CompleteDepositReturnRequest
         {
+            ReturnedAmount = Deposit - 500_000,
             Method = PaymentMethod.BankTransfer,
             ReturnedAt = DateTimeOffset.UtcNow.AddMinutes(-1),
             TransactionReference = "FT-REFUND-01"
@@ -321,6 +349,7 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
 
         var response = await CompleteAsync(created.Id, new CompleteDepositReturnRequest
         {
+            ReturnedAmount = 0,
             ReturnedAt = DateTimeOffset.UtcNow.AddMinutes(-1)
         });
 
@@ -328,6 +357,22 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
         var completed = await ReadDataAsync<DepositReturnDetailResponse>(response);
         Assert.Equal(0, completed.ReturnedAmount);
         Assert.Null(completed.PaymentId);
+    }
+
+    [Fact]
+    public async Task Complete_DeductionChangedSinceReview_Returns409()
+    {
+        var leaseId = await CreateEndedLeaseWithPaidDepositAsync();
+        var created = await CreateOkAsync(leaseId);
+        var patch = await _client.PatchAsync(
+            $"/api/deposit-returns/{created.Id}",
+            JsonContent.Create(new { deductionAmount = 300_000, deductionReason = "Cleaning" }));
+        Assert.Equal(HttpStatusCode.OK, patch.StatusCode);
+
+        var response = await CompleteAsync(created.Id, CashNow());
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal(DepositReturn.ReturnedAmountChangedMessage, await ReadTitleAsync(response));
     }
 
     [Fact]
@@ -351,6 +396,7 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
 
         var response = await CompleteAsync(created.Id, new CompleteDepositReturnRequest
         {
+            ReturnedAmount = Deposit,
             Method = PaymentMethod.VnPay,
             ReturnedAt = DateTimeOffset.UtcNow
         });
@@ -430,10 +476,15 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
     }
 
     // Due 30 days ahead so the payment refresh cannot make it OVERDUE (no late fee changes the total)
-    private async Task<InvoiceDetailResponse> CreateInvoiceAsync(Guid leaseId, DateOnly month)
+    private async Task<InvoiceDetailResponse> CreateInvoiceAsync(Guid leaseId, DateOnly month, decimal discount = 0)
     {
-        var response = await _client.PostAsJsonAsync(
-            "/api/invoices", new CreateInvoiceRequest { LeaseId = leaseId, BillingMonth = month }, JsonOptions);
+        var response = await _client.PostAsJsonAsync("/api/invoices", new CreateInvoiceRequest
+        {
+            LeaseId = leaseId,
+            BillingMonth = month,
+            DiscountAmount = discount,
+            DiscountReason = discount > 0 ? "Promotion" : null
+        }, JsonOptions);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var invoice = await ReadDataAsync<InvoiceDetailResponse>(response);
 
@@ -454,6 +505,18 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
             Method = PaymentMethod.Cash,
             PaymentDate = DateTimeOffset.UtcNow.AddMinutes(-1),
             Confirm = true
+        }, JsonOptions);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await ReadDataAsync<PaymentResponse>(response)).Id;
+    }
+
+    private async Task<Guid> RecordPendingPaymentAsync(Guid invoiceId, decimal amount)
+    {
+        var response = await _client.PostAsJsonAsync($"/api/invoices/{invoiceId}/payments", new RecordPaymentRequest
+        {
+            Amount = amount,
+            Method = PaymentMethod.BankTransfer,
+            PaymentDate = DateTimeOffset.UtcNow.AddMinutes(-1)
         }, JsonOptions);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         return (await ReadDataAsync<PaymentResponse>(response)).Id;
@@ -577,8 +640,10 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
         return document.RootElement.GetProperty("title").GetString();
     }
 
+    // The whole deposit, as CreateOkAsync opens a return without deduction
     private static CompleteDepositReturnRequest CashNow() => new()
     {
+        ReturnedAmount = Deposit,
         Method = PaymentMethod.Cash,
         ReturnedAt = DateTimeOffset.UtcNow.AddMinutes(-1)
     };

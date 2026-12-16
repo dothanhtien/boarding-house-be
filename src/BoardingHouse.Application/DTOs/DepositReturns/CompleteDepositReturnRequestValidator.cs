@@ -7,6 +7,9 @@ public class CompleteDepositReturnRequestValidator : AbstractValidator<CompleteD
 {
     public CompleteDepositReturnRequestValidator()
     {
+        RuleFor(x => x.ReturnedAmount)
+            .NotNull().WithMessage("ReturnedAmount is required");
+
         RuleFor(x => x.Method)
             .Must(method => method is PaymentMethod.Cash or PaymentMethod.BankTransfer)
             .WithMessage(DepositReturn.MethodMessage)

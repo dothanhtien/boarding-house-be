@@ -24,6 +24,8 @@ public class DepositReturn : AuditableEntity, IAggregateRoot
     public const string DeductionAboveDepositMessage = "DeductionAmount must not exceed the collected deposit";
     public const string DeductionReasonRequiredMessage = "DeductionReason is required when DeductionAmount is greater than 0";
     public const string MethodMessage = "Method must be cash or bankTransfer";
+    public const string ReturnedAmountChangedMessage =
+        "The deduction changed since this return was reviewed: check the amount to return again";
     public const string MethodRequiredMessage = "Method is required when part of the deposit is returned";
     public const string NothingReturnedMessage =
         "Nothing is returned: Method and TransactionReference must be empty when the deduction takes the whole deposit";
@@ -109,12 +111,23 @@ public class DepositReturn : AuditableEntity, IAggregateRoot
     }
 
     // Null when the deduction takes the whole deposit: a payment of 0 is not a payment (ck_payments_amount)
+    // expectedReturnedAmount is what the caller reviewed and paid out: staff may change the deduction until completion
     public Payment? Complete(
-        PaymentMethod? method, DateTimeOffset returnedAt, string? transactionReference, Guid processedBy, DateTimeOffset now)
+        decimal expectedReturnedAmount,
+        PaymentMethod? method,
+        DateTimeOffset returnedAt,
+        string? transactionReference,
+        Guid processedBy,
+        DateTimeOffset now)
     {
         EnsurePending();
 
         var returnedAmount = DepositOriginal - DeductionAmount;
+
+        if (expectedReturnedAmount != returnedAmount)
+        {
+            throw DomainException.Conflict(ReturnedAmountChangedMessage);
+        }
 
         if (returnedAmount == 0 && (method is not null || !string.IsNullOrWhiteSpace(transactionReference)))
         {

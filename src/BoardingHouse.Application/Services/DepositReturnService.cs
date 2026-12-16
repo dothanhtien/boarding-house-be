@@ -62,7 +62,7 @@ public class DepositReturnService(
             var id = await unitOfWork.ExecuteInTransactionAsync(async ct =>
             {
                 // FOR UPDATE, not FOR SHARE: a renewal reads this lease FOR SHARE, so the two cannot pass each other's check
-                var lease = await leaseRepository.GetByIdForBillingAsync(leaseId, forUpdate: true, ct)
+                var lease = await leaseRepository.GetByIdForUpdateAsync(leaseId, ct)
                     ?? throw new AppNotFoundException(NotFoundMessages.Lease(leaseId));
 
                 await organizationScopeAccessor.EnsureScopeAsync(
@@ -126,6 +126,7 @@ public class DepositReturnService(
             var depositReturn = await LockAsync(id, PermissionActions.Complete, ct);
 
             var payment = depositReturn.Complete(
+                request.ReturnedAmount!.Value,
                 request.Method,
                 request.ReturnedAt!.Value,
                 request.TransactionReference,

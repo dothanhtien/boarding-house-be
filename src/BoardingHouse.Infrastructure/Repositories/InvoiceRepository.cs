@@ -38,11 +38,12 @@ public class InvoiceRepository(AppDbContext context) : Repository<Invoice>(conte
         var lines = await InvoiceItemQueries.Live(Context)
             .Where(i => i.SourceType == InvoiceItemSourceType.Deposit && leaseIds.Contains(i.SourceId!.Value))
             .OrderBy(i => i.Invoice!.BillingMonth)
-            .Select(i => new { i.Amount, i.Invoice!.Status, i.Invoice.InvoiceNumber })
+            .Select(i => new { i.Amount, i.Invoice!.Status, i.Invoice.DiscountAmount, i.Invoice.InvoiceNumber })
             .ToListAsync(cancellationToken);
 
+        // An invoice discount is not tied to a line: taking it off the deposit first never refunds more than was paid
         return new DepositCollection(
-            lines.Where(l => l.Status == InvoiceStatus.Paid).Sum(l => l.Amount),
+            lines.Where(l => l.Status == InvoiceStatus.Paid).Sum(l => Math.Max(0, l.Amount - l.DiscountAmount)),
             lines.FirstOrDefault(l => l.Status != InvoiceStatus.Paid)?.InvoiceNumber);
     }
 

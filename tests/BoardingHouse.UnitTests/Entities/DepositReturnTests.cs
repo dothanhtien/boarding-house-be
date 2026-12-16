@@ -19,6 +19,9 @@ public class DepositReturnTests
     private static DepositReturnDetails Details(decimal deduction = 0, string? reason = null, string? note = null) =>
         new(deduction, reason, note);
 
+    private static decimal ToReturn(DepositReturn depositReturn) =>
+        depositReturn.DepositOriginal - depositReturn.DeductionAmount;
+
     private static DepositReturn Open(DepositReturnDetails? details = null, DepositCollection? deposit = null) =>
         DepositReturn.Open(EndedLease(), renewalStatus: null, deposit ?? Collected(), details ?? Details(), ActorId);
 
@@ -153,7 +156,7 @@ public class DepositReturnTests
         var depositReturn = Open(Details(1_500_000, "Repainting"));
         var returnedAt = Now.AddHours(-2);
 
-        var payment = depositReturn.Complete(PaymentMethod.BankTransfer, returnedAt, " FT2607050001 ", ActorId, Now);
+        var payment = depositReturn.Complete(ToReturn(depositReturn), PaymentMethod.BankTransfer, returnedAt, " FT2607050001 ", ActorId, Now);
 
         Assert.Equal(DepositReturnStatus.Completed, depositReturn.Status);
         Assert.Equal(3_500_000, depositReturn.ReturnedAmount);
@@ -174,7 +177,7 @@ public class DepositReturnTests
     {
         var depositReturn = Open(Details(5_000_000, "Three months unpaid"));
 
-        var payment = depositReturn.Complete(null, Now, null, ActorId, Now);
+        var payment = depositReturn.Complete(ToReturn(depositReturn), null, Now, null, ActorId, Now);
 
         Assert.Null(payment);
         Assert.Equal(DepositReturnStatus.Completed, depositReturn.Status);
@@ -189,9 +192,24 @@ public class DepositReturnTests
         var depositReturn = Open(Details(5_000_000, "Three months unpaid"));
 
         var ex = Assert.Throws<DomainException>(() =>
-            depositReturn.Complete(method, Now, transactionReference, ActorId, Now));
+            depositReturn.Complete(ToReturn(depositReturn), method, Now, transactionReference, ActorId, Now));
 
         Assert.Equal(DepositReturn.NothingReturnedMessage, ex.Message);
+        Assert.Equal(DepositReturnStatus.Pending, depositReturn.Status);
+    }
+
+    [Fact]
+    public void Complete_DeductionChangedSinceReview_ThrowsConflict()
+    {
+        var depositReturn = Open();
+        var reviewed = ToReturn(depositReturn);
+        depositReturn.Update(Details(500_000, "Broken window"));
+
+        var ex = Assert.Throws<DomainException>(() =>
+            depositReturn.Complete(reviewed, PaymentMethod.Cash, Now, null, ActorId, Now));
+
+        Assert.Equal(DomainErrorKind.Conflict, ex.Kind);
+        Assert.Equal(DepositReturn.ReturnedAmountChangedMessage, ex.Message);
         Assert.Equal(DepositReturnStatus.Pending, depositReturn.Status);
     }
 
@@ -200,7 +218,7 @@ public class DepositReturnTests
     {
         var depositReturn = Open();
 
-        var ex = Assert.Throws<DomainException>(() => depositReturn.Complete(null, Now, null, ActorId, Now));
+        var ex = Assert.Throws<DomainException>(() => depositReturn.Complete(ToReturn(depositReturn), null, Now, null, ActorId, Now));
 
         Assert.Equal(DepositReturn.MethodRequiredMessage, ex.Message);
         Assert.Equal(DepositReturnStatus.Pending, depositReturn.Status);
@@ -213,7 +231,7 @@ public class DepositReturnTests
     {
         var depositReturn = Open();
 
-        var ex = Assert.Throws<DomainException>(() => depositReturn.Complete(method, Now, null, ActorId, Now));
+        var ex = Assert.Throws<DomainException>(() => depositReturn.Complete(ToReturn(depositReturn), method, Now, null, ActorId, Now));
 
         Assert.Equal(DepositReturn.MethodMessage, ex.Message);
         Assert.Equal(DepositReturnStatus.Pending, depositReturn.Status);
@@ -225,7 +243,7 @@ public class DepositReturnTests
         var depositReturn = Open();
 
         var ex = Assert.Throws<DomainException>(() =>
-            depositReturn.Complete(PaymentMethod.Cash, Now.AddDays(1), null, ActorId, Now));
+            depositReturn.Complete(ToReturn(depositReturn), PaymentMethod.Cash, Now.AddDays(1), null, ActorId, Now));
 
         Assert.Equal(DepositReturn.ReturnedAtInFutureMessage, ex.Message);
     }
@@ -234,7 +252,7 @@ public class DepositReturnTests
     {
         d => d.Update(Details()),
         d => d.Cancel(),
-        d => d.Complete(PaymentMethod.Cash, Now, null, ActorId, Now)
+        d => d.Complete(ToReturn(d), PaymentMethod.Cash, Now, null, ActorId, Now)
     };
 
     [Theory]
@@ -242,7 +260,7 @@ public class DepositReturnTests
     public void Change_Completed_ThrowsConflict(Action<DepositReturn> change)
     {
         var depositReturn = Open();
-        depositReturn.Complete(PaymentMethod.Cash, Now, null, ActorId, Now);
+        depositReturn.Complete(ToReturn(depositReturn), PaymentMethod.Cash, Now, null, ActorId, Now);
 
         var ex = Assert.Throws<DomainException>(() => change(depositReturn));
 
