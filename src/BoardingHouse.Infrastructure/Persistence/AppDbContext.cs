@@ -47,6 +47,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<InvoiceNumberSequence> InvoiceNumberSequences => Set<InvoiceNumberSequence>();
     public DbSet<InvoiceGenerationRun> InvoiceGenerationRuns => Set<InvoiceGenerationRun>();
     public DbSet<Payment> Payments => Set<Payment>();
+    public DbSet<DepositReturn> DepositReturns => Set<DepositReturn>();
     public DbSet<OrganizationPaymentGateway> OrganizationPaymentGateways => Set<OrganizationPaymentGateway>();
     public DbSet<OrganizationPaymentGatewayCredentialHistory> OrganizationPaymentGatewayCredentialHistories =>
         Set<OrganizationPaymentGatewayCredentialHistory>();

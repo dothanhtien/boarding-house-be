@@ -81,6 +81,7 @@ public static class DependencyInjection
         services.AddScoped<IOrganizationPaymentGatewayRepository, OrganizationPaymentGatewayRepository>();
         services.AddScoped<IPaymentTransactionRepository, PaymentTransactionRepository>();
         services.AddScoped<ITaskRepository, TaskRepository>();
+        services.AddScoped<IDepositReturnRepository, DepositReturnRepository>();
 
         services.AddScoped<ITenantPortalQueries, TenantPortalQueries>();
         services.AddScoped<IDashboardQueries, DashboardQueries>();
@@ -95,6 +96,7 @@ public static class DependencyInjection
         services.AddScoped<IOrganizationQueries, OrganizationQueries>();
         services.AddScoped<IRoleQueries, RoleQueries>();
         services.AddScoped<ITaskQueries, TaskQueries>();
+        services.AddScoped<IDepositReturnQueries, DepositReturnQueries>();
 
         services.AddScoped<ITaskProvider, MissingUtilityReadingTaskProvider>();
         services.AddScoped<ITaskProvider, OverdueInvoiceTaskProvider>();

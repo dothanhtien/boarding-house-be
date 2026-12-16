@@ -4,6 +4,7 @@ public static class PermissionResources
 {
     public const string BackgroundJob = "background-job";
     public const string Dashboard = "dashboard";
+    public const string DepositReturn = "deposit-return";
     public const string Invoice = "invoice";
     public const string Lease = "lease";
     public const string Organization = "organization";

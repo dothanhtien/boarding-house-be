@@ -32,8 +32,12 @@ public static class DependencyInjection
         services.AddScoped<ITenantProfileService, TenantProfileService>();
         services.AddScoped<ITenantService, TenantService>();
         services.AddScoped<IInvoiceService, InvoiceService>();
-
         services.AddScoped<IPermissionService, PermissionService>();
+        services.AddScoped<IPaymentService, PaymentService>();
+        services.AddScoped<IOnlinePaymentService, OnlinePaymentService>();
+        services.AddScoped<ITaskService, TaskService>();
+        services.AddScoped<IDepositReturnService, DepositReturnService>();
+
         services.AddScoped<IOrganizationScopeAccessor, OrganizationScopeAccessor>();
         services.AddScoped<IMediaAttachmentService, MediaAttachmentService>();
         services.AddScoped<IMediaCollectionService, MediaCollectionService>();
@@ -42,9 +46,6 @@ public static class DependencyInjection
         services.AddScoped<InvoiceLateFeeResolver>();
         services.AddScoped<IInvoiceGenerator, InvoiceGenerator>();
         services.AddScoped<IInvoiceGenerationService, InvoiceGenerationService>();
-        services.AddScoped<IPaymentService, PaymentService>();
-        services.AddScoped<IOnlinePaymentService, OnlinePaymentService>();
-        services.AddScoped<ITaskService, TaskService>();
 
         services.AddScoped<IDomainEventDispatcher, DomainEventDispatcher>();
         services.AddScoped<IDomainEventHandler<PaymentConfirmed>, InvoicePaymentHandler>();

@@ -2,6 +2,7 @@ namespace BoardingHouse.Application.Common;
 
 public static class NotFoundMessages
 {
+    public static string DepositReturn(Guid id) => $"Deposit return '{id}' not found";
     public static string Invoice(Guid id) => $"Invoice '{id}' not found";
     public static string Lease(Guid id) => $"Lease '{id}' not found";
     public static string LeaseTenant(Guid id) => $"Lease tenant '{id}' not found";

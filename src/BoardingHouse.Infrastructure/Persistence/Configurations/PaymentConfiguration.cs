@@ -33,6 +33,11 @@ public class PaymentConfiguration : IEntityTypeConfiguration<Payment>
             .HasForeignKey(p => p.InvoiceId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        builder.HasOne<DepositReturn>()
+            .WithMany()
+            .HasForeignKey(p => p.DepositReturnId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         builder.HasOne(p => p.PayerUser)
             .WithMany()
             .HasForeignKey(p => p.PayerUserId)

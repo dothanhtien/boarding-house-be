@@ -77,6 +77,7 @@ public class PaymentServiceTests
             _paymentQueries.Object,
             _invoiceRepository.Object,
             _leaseRepository.Object,
+            Mock.Of<IDepositReturnRepository>(),
             new InvoiceLateFeeResolver(_propertyRepository.Object, Mock.Of<IOrganizationSettingsRepository>()),
             _unitOfWork.Object,
             _organizationScopeAccessor.Object,

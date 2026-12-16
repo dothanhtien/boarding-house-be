@@ -1415,6 +1415,101 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("BoardingHouse.Domain.Payments.DepositReturn", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<decimal>("DeductionAmount")
+                        .HasColumnType("decimal(18,2)")
+                        .HasColumnName("deduction_amount");
+
+                    b.Property<string>("DeductionReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("deduction_reason");
+
+                    b.Property<decimal>("DepositOriginal")
+                        .HasColumnType("decimal(18,2)")
+                        .HasColumnName("deposit_original");
+
+                    b.Property<Guid>("LeaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lease_id");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("note");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<Guid?>("ProcessedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("processed_by");
+
+                    b.Property<decimal?>("ReturnedAmount")
+                        .HasColumnType("decimal(18,2)")
+                        .HasColumnName("returned_amount");
+
+                    b.Property<DateOnly?>("ReturnedAt")
+                        .HasColumnType("date")
+                        .HasColumnName("returned_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("PENDING")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_deposit_returns");
+
+                    b.HasIndex("LeaseId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_deposit_returns_lease_id_live")
+                        .HasFilter("status <> 'CANCELLED'");
+
+                    b.HasIndex("ProcessedBy")
+                        .HasDatabaseName("ix_deposit_returns_processed_by");
+
+                    b.HasIndex("OrganizationId", "Status")
+                        .HasDatabaseName("ix_deposit_returns_organization_id_status");
+
+                    b.ToTable("deposit_returns", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_deposit_returns_completed", "(status = 'COMPLETED') = (returned_amount IS NOT NULL AND returned_at IS NOT NULL AND processed_by IS NOT NULL) AND (returned_amount IS NULL OR returned_amount = deposit_original - deduction_amount)");
+
+                            t.HasCheckConstraint("ck_deposit_returns_deduction_amount", "deduction_amount >= 0 AND deduction_amount <= deposit_original");
+
+                            t.HasCheckConstraint("ck_deposit_returns_deduction_reason", "deduction_amount = 0 OR deduction_reason IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_deposit_returns_deposit_original", "deposit_original > 0");
+                        });
+                });
+
             modelBuilder.Entity("BoardingHouse.Domain.Payments.OrganizationPaymentGateway", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1630,6 +1725,9 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ConfirmedBy")
                         .HasDatabaseName("ix_payments_confirmed_by");
+
+                    b.HasIndex("DepositReturnId")
+                        .HasDatabaseName("ix_payments_deposit_return_id");
 
                     b.HasIndex("InvoiceId")
                         .HasDatabaseName("ix_payments_invoice_id");
@@ -2986,6 +3084,31 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.Navigation("Organization");
                 });
 
+            modelBuilder.Entity("BoardingHouse.Domain.Payments.DepositReturn", b =>
+                {
+                    b.HasOne("BoardingHouse.Domain.Leasing.Lease", "Lease")
+                        .WithMany()
+                        .HasForeignKey("LeaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_deposit_returns_leases_lease_id");
+
+                    b.HasOne("BoardingHouse.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_deposit_returns_organizations_organization_id");
+
+                    b.HasOne("BoardingHouse.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("ProcessedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_deposit_returns_users_processed_by");
+
+                    b.Navigation("Lease");
+                });
+
             modelBuilder.Entity("BoardingHouse.Domain.Payments.OrganizationPaymentGateway", b =>
                 {
                     b.HasOne("BoardingHouse.Domain.Organizations.Organization", null)
@@ -3020,6 +3143,12 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         .HasForeignKey("ConfirmedBy")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_payments_users_confirmed_by");
+
+                    b.HasOne("BoardingHouse.Domain.Payments.DepositReturn", null)
+                        .WithMany()
+                        .HasForeignKey("DepositReturnId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_payments_deposit_returns_deposit_return_id");
 
                     b.HasOne("BoardingHouse.Domain.Invoicing.Invoice", "Invoice")
                         .WithMany()

@@ -94,6 +94,12 @@ public class LeaseRepository(AppDbContext context) : Repository<Lease>(context),
             .AsNoTracking()
             .FirstOrDefaultAsync(cancellationToken);
 
+    public Task<Lease?> GetByIdForUpdateAsync(Guid id, CancellationToken cancellationToken = default) =>
+        Context.Leases
+            .FromSql($"SELECT * FROM leases WHERE id = {id} FOR UPDATE")
+            .AsNoTracking()
+            .FirstOrDefaultAsync(cancellationToken);
+
     public Task<Guid?> GetRoomIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         Context.Leases
             .Where(l => l.Id == id)
@@ -131,6 +137,15 @@ public class LeaseRepository(AppDbContext context) : Repository<Lease>(context),
     public Task<bool> ExistsByPreviousLeaseIdAsync(
         Guid previousLeaseId, Guid? excludingLeaseId = null, CancellationToken cancellationToken = default) =>
         Context.Leases.AnyAsync(l => l.PreviousLeaseId == previousLeaseId && l.Id != excludingLeaseId, cancellationToken);
+
+    public Task<LeaseStatus?> GetRenewalStatusAsync(Guid leaseId, CancellationToken cancellationToken = default) =>
+        Context.Leases
+            .Where(l => l.PreviousLeaseId == leaseId)
+            .Select(l => (LeaseStatus?)l.Status)
+            .FirstOrDefaultAsync(cancellationToken);
+
+    public Task<List<Guid>> ListRenewalChainIdsAsync(Guid leaseId, CancellationToken cancellationToken = default) =>
+        RenewalChainQueries.ListIdsUpToAsync(Context, leaseId, cancellationToken);
 
     public Task<bool> IsInRenewalChainAsync(Guid leaseId, Guid chainStartId, CancellationToken cancellationToken = default) =>
         Context.Database
