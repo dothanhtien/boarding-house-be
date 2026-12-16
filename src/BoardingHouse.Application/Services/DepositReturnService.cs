@@ -98,6 +98,53 @@ public class DepositReturnService(
         }
     }
 
+    public async Task<DepositReturnDetailResponse> UpdateAsync(
+        Guid id, UpdateDepositReturnRequest request, CancellationToken cancellationToken = default)
+    {
+        await unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            var depositReturn = await LockAsync(id, PermissionActions.Update, ct);
+            var current = depositReturn.Details;
+
+            depositReturn.Update(new DepositReturnDetails(
+                request.DeductionAmount.OrKeep(current.DeductionAmount),
+                request.DeductionReason.OrKeep(current.DeductionReason),
+                request.Note.OrKeep(current.Note)));
+        }, cancellationToken);
+
+        logger.LogInformation("Deposit return updated ({DepositReturnId})", id);
+
+        return await GetDetailAsync(id, cancellationToken);
+    }
+
+    public async Task<DepositReturnDetailResponse> CancelAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        await unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            var depositReturn = await LockAsync(id, PermissionActions.Cancel, ct);
+            depositReturn.Cancel();
+        }, cancellationToken);
+
+        logger.LogInformation("Deposit return cancelled ({DepositReturnId})", id);
+
+        return await GetDetailAsync(id, cancellationToken);
+    }
+
+    private async Task<DepositReturn> LockAsync(Guid id, string action, CancellationToken cancellationToken)
+    {
+        var depositReturn = await depositReturnRepository.GetForUpdateAsync(id, cancellationToken)
+            ?? throw new AppNotFoundException(NotFoundMessages.DepositReturn(id));
+
+        await organizationScopeAccessor.EnsureScopeAsync(
+            depositReturn.OrganizationId,
+            PermissionResources.DepositReturn,
+            action,
+            NotFoundMessages.DepositReturn(id),
+            cancellationToken);
+
+        return depositReturn;
+    }
+
     private async Task<DepositReturnDetailResponse> GetDetailAsync(Guid id, CancellationToken cancellationToken) =>
         await depositReturnQueries.GetAsync(id, cancellationToken)
         ?? throw new AppNotFoundException(NotFoundMessages.DepositReturn(id));

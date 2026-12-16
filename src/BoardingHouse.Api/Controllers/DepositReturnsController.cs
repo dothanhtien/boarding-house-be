@@ -42,4 +42,22 @@ public class DepositReturnsController(IDepositReturnService depositReturnService
             new { id = depositReturn.Id },
             new ApiResponse<DepositReturnDetailResponse> { Data = depositReturn });
     }
+
+    [HttpPatch("api/deposit-returns/{id:guid}")]
+    [RequireOrganizationScopedPermission(PermissionResources.DepositReturn, PermissionActions.Update)]
+    public async Task<ActionResult<ApiResponse<DepositReturnDetailResponse>>> Update(
+        Guid id, UpdateDepositReturnRequest request, CancellationToken cancellationToken)
+    {
+        var depositReturn = await depositReturnService.UpdateAsync(id, request, cancellationToken);
+        return Ok(new ApiResponse<DepositReturnDetailResponse> { Data = depositReturn });
+    }
+
+    [HttpPost("api/deposit-returns/{id:guid}/cancel")]
+    [RequireOrganizationScopedPermission(PermissionResources.DepositReturn, PermissionActions.Cancel)]
+    public async Task<ActionResult<ApiResponse<DepositReturnDetailResponse>>> Cancel(
+        Guid id, CancellationToken cancellationToken)
+    {
+        var depositReturn = await depositReturnService.CancelAsync(id, cancellationToken);
+        return Ok(new ApiResponse<DepositReturnDetailResponse> { Data = depositReturn });
+    }
 }

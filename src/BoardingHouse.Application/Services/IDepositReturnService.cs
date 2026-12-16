@@ -10,4 +10,7 @@ public interface IDepositReturnService
     Task<DepositReturnDetailResponse> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<DepositReturnDetailResponse> CreateAsync(
         Guid leaseId, CreateDepositReturnRequest request, CancellationToken cancellationToken = default);
+    Task<DepositReturnDetailResponse> UpdateAsync(
+        Guid id, UpdateDepositReturnRequest request, CancellationToken cancellationToken = default);
+    Task<DepositReturnDetailResponse> CancelAsync(Guid id, CancellationToken cancellationToken = default);
 }

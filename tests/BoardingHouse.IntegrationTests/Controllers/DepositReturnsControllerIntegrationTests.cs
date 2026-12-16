@@ -171,6 +171,53 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
         Assert.Empty(otherPage.Items);
     }
 
+    [Fact]
+    public async Task Create_SecondLiveReturn_Returns409_ButAfterCancelOpensAgain()
+    {
+        var leaseId = await CreateEndedLeaseWithPaidDepositAsync();
+        var first = await CreateOkAsync(leaseId);
+
+        var second = await CreateAsync(leaseId);
+        Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
+        Assert.Equal(DepositReturn.AlreadyOpenMessage, await ReadTitleAsync(second));
+
+        var cancel = await _client.PostAsync($"/api/deposit-returns/{first.Id}/cancel", null);
+        Assert.Equal(HttpStatusCode.OK, cancel.StatusCode);
+        Assert.Equal(DepositReturnStatus.Cancelled, (await ReadDataAsync<DepositReturnDetailResponse>(cancel)).Status);
+
+        Assert.Equal(HttpStatusCode.Created, (await CreateAsync(leaseId)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Update_PatchesOnlyTheSentFields()
+    {
+        var leaseId = await CreateEndedLeaseWithPaidDepositAsync();
+        var created = await CreateOkAsync(leaseId, new CreateDepositReturnRequest { DeductionAmount = 0, Note = "Keys returned" });
+
+        var response = await _client.PatchAsync(
+            $"/api/deposit-returns/{created.Id}",
+            JsonContent.Create(new { deductionAmount = 300_000, deductionReason = "Cleaning" }));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = await ReadDataAsync<DepositReturnDetailResponse>(response);
+        Assert.Equal(300_000, updated.DeductionAmount);
+        Assert.Equal("Cleaning", updated.DeductionReason);
+        Assert.Equal("Keys returned", updated.Note);
+    }
+
+    [Fact]
+    public async Task Update_DeductionAboveDeposit_Returns400()
+    {
+        var leaseId = await CreateEndedLeaseWithPaidDepositAsync();
+        var created = await CreateOkAsync(leaseId);
+
+        var response = await _client.PatchAsync(
+            $"/api/deposit-returns/{created.Id}",
+            JsonContent.Create(new { deductionAmount = Deposit + 1, deductionReason = "Damage" }));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     private Task<HttpResponseMessage> CreateAsync(Guid leaseId, CreateDepositReturnRequest? request = null) =>
         _client.PostAsJsonAsync(
             $"/api/leases/{leaseId}/deposit-returns", request ?? new CreateDepositReturnRequest(), JsonOptions);
