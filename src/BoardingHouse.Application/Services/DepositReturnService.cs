@@ -16,6 +16,7 @@ public class DepositReturnService(
     IDepositReturnQueries depositReturnQueries,
     ILeaseRepository leaseRepository,
     IInvoiceRepository invoiceRepository,
+    IPaymentRepository paymentRepository,
     IUnitOfWork unitOfWork,
     IOrganizationScopeAccessor organizationScopeAccessor,
     ICurrentUserAccessor currentUserAccessor,
@@ -113,6 +114,31 @@ public class DepositReturnService(
         }, cancellationToken);
 
         logger.LogInformation("Deposit return updated ({DepositReturnId})", id);
+
+        return await GetDetailAsync(id, cancellationToken);
+    }
+
+    public async Task<DepositReturnDetailResponse> CompleteAsync(
+        Guid id, CompleteDepositReturnRequest request, CancellationToken cancellationToken = default)
+    {
+        await unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            var depositReturn = await LockAsync(id, PermissionActions.Complete, ct);
+
+            var payment = depositReturn.Complete(
+                request.Method!.Value,
+                request.ReturnedAt!.Value,
+                request.TransactionReference,
+                currentUserAccessor.RequiredUser.Id,
+                DateTimeOffset.UtcNow);
+
+            if (payment is not null)
+            {
+                await paymentRepository.AddAsync(payment, ct);
+            }
+        }, cancellationToken);
+
+        logger.LogInformation("Deposit return completed ({DepositReturnId})", id);
 
         return await GetDetailAsync(id, cancellationToken);
     }

@@ -218,6 +218,115 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
+    [Fact]
+    public async Task Complete_RecordsAConfirmedRefundHiddenFromThePaymentList()
+    {
+        var leaseId = await CreateEndedLeaseWithPaidDepositAsync();
+        var created = await CreateOkAsync(leaseId, new CreateDepositReturnRequest
+        {
+            DeductionAmount = 500_000,
+            DeductionReason = "Broken window"
+        });
+        var paymentsBefore = await ListPaymentsAsync();
+
+        var response = await CompleteAsync(created.Id, new CompleteDepositReturnRequest
+        {
+            Method = PaymentMethod.BankTransfer,
+            ReturnedAt = DateTimeOffset.UtcNow.AddMinutes(-1),
+            TransactionReference = "FT-REFUND-01"
+        });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var completed = await ReadDataAsync<DepositReturnDetailResponse>(response);
+        Assert.Equal(DepositReturnStatus.Completed, completed.Status);
+        Assert.Equal(Deposit - 500_000, completed.ReturnedAmount);
+        Assert.Equal(_actorId, completed.ProcessedBy);
+        Assert.NotNull(completed.PaymentId);
+        Assert.Equal(PaymentMethod.BankTransfer, completed.PaymentMethod);
+        Assert.Equal("FT-REFUND-01", completed.TransactionReference);
+        Assert.Empty(completed.UnpaidInvoices);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var payment = await context.Payments.SingleAsync(p => p.Id == completed.PaymentId);
+            Assert.Equal(created.Id, payment.DepositReturnId);
+            Assert.Null(payment.InvoiceId);
+            Assert.Equal(PaymentStatus.Confirmed, payment.Status);
+            Assert.Equal(Deposit - 500_000, payment.Amount);
+        }
+
+        Assert.Equal(paymentsBefore, await ListPaymentsAsync());
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync($"/api/payments/{completed.PaymentId}")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await _client.PostAsJsonAsync(
+                $"/api/payments/{completed.PaymentId}/void", new VoidPaymentRequest { Reason = "Wrong" }, JsonOptions)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Complete_WholeDepositDeducted_RecordsNoPayment()
+    {
+        var leaseId = await CreateEndedLeaseWithPaidDepositAsync();
+        var created = await CreateOkAsync(leaseId, new CreateDepositReturnRequest
+        {
+            DeductionAmount = Deposit,
+            DeductionReason = "Unpaid rent"
+        });
+
+        var response = await CompleteAsync(created.Id, CashNow());
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var completed = await ReadDataAsync<DepositReturnDetailResponse>(response);
+        Assert.Equal(0, completed.ReturnedAmount);
+        Assert.Null(completed.PaymentId);
+    }
+
+    [Fact]
+    public async Task Complete_Twice_Returns409()
+    {
+        var leaseId = await CreateEndedLeaseWithPaidDepositAsync();
+        var created = await CreateOkAsync(leaseId);
+        Assert.Equal(HttpStatusCode.OK, (await CompleteAsync(created.Id, CashNow())).StatusCode);
+
+        var response = await CompleteAsync(created.Id, CashNow());
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal(DepositReturn.NotPendingMessage, await ReadTitleAsync(response));
+    }
+
+    [Fact]
+    public async Task Complete_GatewayMethod_Returns400()
+    {
+        var leaseId = await CreateEndedLeaseWithPaidDepositAsync();
+        var created = await CreateOkAsync(leaseId);
+
+        var response = await CompleteAsync(created.Id, new CompleteDepositReturnRequest
+        {
+            Method = PaymentMethod.VnPay,
+            ReturnedAt = DateTimeOffset.UtcNow
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Complete_OrganizationStaff_Returns403_ButStaffCanOpenAndCancel()
+    {
+        var leaseId = await CreateEndedLeaseWithPaidDepositAsync();
+        var staff = await CreateOrganizationMemberClientAsync(_organizationId, RoleSlugs.OrganizationStaff);
+
+        var created = await staff.PostAsJsonAsync(
+            $"/api/leases/{leaseId}/deposit-returns", new CreateDepositReturnRequest(), JsonOptions);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var id = (await ReadDataAsync<DepositReturnDetailResponse>(created)).Id;
+
+        var complete = await staff.PostAsJsonAsync($"/api/deposit-returns/{id}/complete", CashNow(), JsonOptions);
+        Assert.Equal(HttpStatusCode.Forbidden, complete.StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await staff.PostAsync($"/api/deposit-returns/{id}/cancel", null)).StatusCode);
+    }
+
     private Task<HttpResponseMessage> CreateAsync(Guid leaseId, CreateDepositReturnRequest? request = null) =>
         _client.PostAsJsonAsync(
             $"/api/leases/{leaseId}/deposit-returns", request ?? new CreateDepositReturnRequest(), JsonOptions);
@@ -402,5 +511,38 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
     {
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         return document.RootElement.GetProperty("title").GetString();
+    }
+
+    private static CompleteDepositReturnRequest CashNow() => new()
+    {
+        Method = PaymentMethod.Cash,
+        ReturnedAt = DateTimeOffset.UtcNow.AddMinutes(-1)
+    };
+
+    private Task<HttpResponseMessage> CompleteAsync(Guid id, CompleteDepositReturnRequest request) =>
+        _client.PostAsJsonAsync($"/api/deposit-returns/{id}/complete", request, JsonOptions);
+
+    private async Task<int> ListPaymentsAsync()
+    {
+        var response = await _client.GetAsync($"/api/payments?organizationId={_organizationId}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return (await ReadDataAsync<PagedResult<PaymentResponse>>(response)).TotalItems;
+    }
+
+    private async Task<HttpClient> CreateOrganizationMemberClientAsync(Guid organizationId, string roleSlug)
+    {
+        var (memberId, email) = await RegisterUserAsync("Organization Member");
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await RbacSeeder.SeedAsync(context);
+
+            var role = await context.Roles.SingleAsync(r => r.Slug == roleSlug);
+            context.OrganizationMembers.Add(OrganizationMember.Create(organizationId, memberId, role, SentinelActors.System));
+            await context.SaveChangesAsync();
+        }
+
+        return await LoginAsync(email);
     }
 }

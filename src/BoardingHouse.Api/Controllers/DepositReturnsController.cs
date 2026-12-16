@@ -52,6 +52,15 @@ public class DepositReturnsController(IDepositReturnService depositReturnService
         return Ok(new ApiResponse<DepositReturnDetailResponse> { Data = depositReturn });
     }
 
+    [HttpPost("api/deposit-returns/{id:guid}/complete")]
+    [RequireOrganizationScopedPermission(PermissionResources.DepositReturn, PermissionActions.Complete)]
+    public async Task<ActionResult<ApiResponse<DepositReturnDetailResponse>>> Complete(
+        Guid id, CompleteDepositReturnRequest request, CancellationToken cancellationToken)
+    {
+        var depositReturn = await depositReturnService.CompleteAsync(id, request, cancellationToken);
+        return Ok(new ApiResponse<DepositReturnDetailResponse> { Data = depositReturn });
+    }
+
     [HttpPost("api/deposit-returns/{id:guid}/cancel")]
     [RequireOrganizationScopedPermission(PermissionResources.DepositReturn, PermissionActions.Cancel)]
     public async Task<ActionResult<ApiResponse<DepositReturnDetailResponse>>> Cancel(
