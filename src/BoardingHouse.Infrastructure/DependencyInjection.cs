@@ -82,6 +82,7 @@ public static class DependencyInjection
         services.AddScoped<IPaymentTransactionRepository, PaymentTransactionRepository>();
         services.AddScoped<ITaskRepository, TaskRepository>();
         services.AddScoped<IDepositReturnRepository, DepositReturnRepository>();
+        services.AddScoped<IMessageDeliveryRepository, MessageDeliveryRepository>();
 
         services.AddScoped<ITenantPortalQueries, TenantPortalQueries>();
         services.AddScoped<IDashboardQueries, DashboardQueries>();

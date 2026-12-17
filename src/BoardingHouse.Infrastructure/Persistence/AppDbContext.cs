@@ -6,6 +6,7 @@ using BoardingHouse.Domain.Identity;
 using BoardingHouse.Domain.Invoicing;
 using BoardingHouse.Domain.Leasing;
 using BoardingHouse.Domain.Media;
+using BoardingHouse.Domain.Messaging;
 using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Domain.Payments;
 using BoardingHouse.Domain.Properties;
@@ -54,6 +55,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<PaymentTransaction> PaymentTransactions => Set<PaymentTransaction>();
     public DbSet<TaskItem> Tasks => Set<TaskItem>();
     public DbSet<TaskStatusHistory> TaskStatusHistories => Set<TaskStatusHistory>();
+    public DbSet<MessageDelivery> MessageDeliveries => Set<MessageDelivery>();
 
     // ASP.NET Core Data Protection key ring (AddInfrastructure → PersistKeysToDbContext): encrypts the payment
     // gateway secrets. Losing these rows makes every saved secret unreadable — never truncate or delete them.

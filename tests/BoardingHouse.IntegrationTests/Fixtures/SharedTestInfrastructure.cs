@@ -32,7 +32,8 @@ internal static class SharedTestInfrastructure
             payments, payment_transactions, organization_payment_gateways, organization_payment_gateway_credential_histories,
             media_assets,
             tenant_profiles,
-            tasks, task_status_histories
+            tasks, task_status_histories,
+            message_deliveries
         CASCADE
         """;
 
