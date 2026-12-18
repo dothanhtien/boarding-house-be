@@ -9,6 +9,7 @@ using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Infrastructure.Persistence.Seed;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
+using BoardingHouse.Application.Services.BackgroundJobs;
 using BoardingHouse.Application.Services.Email;
 using BoardingHouse.Application.Services.Security;
 using BoardingHouse.Application.Services.Storage;
@@ -29,6 +30,7 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public FakeStorageProvider Storage { get; } = new();
     public FakeMoMoApi MoMo { get; } = new();
     public FakeEmailSender Email { get; } = new();
+    public FakeBackgroundJobQueue BackgroundJobs { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -48,6 +50,9 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
             services.RemoveAll<IEmailSender>();
             services.AddSingleton<IEmailSender>(Email);
+
+            services.RemoveAll<IBackgroundJobQueue>();
+            services.AddSingleton<IBackgroundJobQueue>(BackgroundJobs);
 
             // Configures the named client only: AddHttpClient<IPaymentGateway, MoMoGateway> again would register a
             // second MoMo adapter
@@ -129,9 +134,12 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         Storage.FailOnDelete = false;
         MoMo.Reset();
         Email.Reset();
+        BackgroundJobs.Reset();
 
         await _redis!.FlushAsync();
     }
+
+    public Task RunBackgroundJobsAsync() => BackgroundJobs.RunPendingAsync(Services);
 
     public async Task GrantPlatformAdminRoleAsync(Guid userId)
     {

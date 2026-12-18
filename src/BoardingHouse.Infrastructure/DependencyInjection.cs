@@ -8,6 +8,7 @@ using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services;
+using BoardingHouse.Application.Services.BackgroundJobs;
 using BoardingHouse.Application.Services.Caching;
 using BoardingHouse.Application.Services.Email;
 using BoardingHouse.Application.Services.Messaging;
@@ -205,7 +206,14 @@ public static class DependencyInjection
             .UseFilter(new AutomaticRetryAttribute { Attempts = 0 })
             .UsePostgreSqlStorage(
                 options => options.UseNpgsqlConnection(configuration.GetConnectionString("DefaultConnection")),
-                new PostgreSqlStorageOptions { SchemaName = BackgroundJobsOptions.SchemaName }));
+                new PostgreSqlStorageOptions
+                {
+                    SchemaName = BackgroundJobsOptions.SchemaName,
+                    // Default 15 s: a verification mail sent from a job would wait that long
+                    QueuePollInterval = BackgroundJobsOptions.QueuePollInterval
+                }));
+
+        services.AddSingleton<IBackgroundJobQueue, HangfireBackgroundJobQueue>();
 
         var options = configuration.GetSection(BackgroundJobsOptions.SectionName).Get<BackgroundJobsOptions>()
             ?? new BackgroundJobsOptions();
