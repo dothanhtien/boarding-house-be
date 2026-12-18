@@ -13,6 +13,8 @@ public sealed class MessageDispatcher(
     IOptions<EmailOptions> emailOptions,
     ILogger<MessageDispatcher> logger) : IMessageDispatcher
 {
+    public const string CancelledError = "Cancelled before the provider confirmed the mail: delivery unknown";
+
     public async Task<MessageDeliveryResult> SendEmailAsync(
         OutgoingEmail email, MessageKind kind, Guid? userId, CancellationToken cancellationToken = default)
     {
@@ -20,6 +22,12 @@ public sealed class MessageDispatcher(
         if (unitOfWork.HasActiveTransaction)
         {
             throw new InvalidOperationException("Send messages after the commit, outside any transaction");
+        }
+
+        // The log is saved through the caller's unit of work: it would commit, or on failure discard, unsaved changes
+        if (unitOfWork.HasPendingChanges)
+        {
+            throw new InvalidOperationException("Send messages after the commit, with no unsaved changes");
         }
 
         var options = emailOptions.Value;
@@ -59,10 +67,17 @@ public sealed class MessageDispatcher(
             await RecordAsync(MessageDelivery.Sent(envelope, providerMessageId, attemptedAt, DateTimeOffset.UtcNow));
             return MessageDeliveryResult.Sent;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException)
+        {
+            // The mail may have left before the cancellation: keep a trace instead of no row at all
+            await RecordAsync(MessageDelivery.Failed(envelope, CancelledError, attemptedAt, DateTimeOffset.UtcNow));
+            throw;
+        }
+        catch (Exception ex)
         {
             logger.LogWarning(ex, "Sending {Kind} email to {Recipient} failed", kind, email.To);
-            await RecordAsync(MessageDelivery.Failed(envelope, ex.Message, attemptedAt, DateTimeOffset.UtcNow));
+            var error = string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message;
+            await RecordAsync(MessageDelivery.Failed(envelope, error, attemptedAt, DateTimeOffset.UtcNow));
             return MessageDeliveryResult.Failed;
         }
     }

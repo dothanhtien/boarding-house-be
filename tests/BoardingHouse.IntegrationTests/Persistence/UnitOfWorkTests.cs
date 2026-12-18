@@ -115,6 +115,21 @@ public class UnitOfWorkTests(PostgresApiFactory factory) : IClassFixture<Postgre
     }
 
     [Fact]
+    public async Task HasPendingChanges_TracksUnsavedWritesOnly()
+    {
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+
+        Assert.False(unitOfWork.HasPendingChanges);
+        await context.Organizations.AddAsync(NewOrganization("uow-pending"));
+        Assert.True(unitOfWork.HasPendingChanges);
+
+        await unitOfWork.SaveChangesAsync();
+        Assert.False(unitOfWork.HasPendingChanges);
+    }
+
+    [Fact]
     public async Task SaveChangesAsync_PersistsTrackedChanges()
     {
         using var scope = factory.Services.CreateScope();

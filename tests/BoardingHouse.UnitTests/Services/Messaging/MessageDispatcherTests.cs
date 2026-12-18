@@ -38,6 +38,48 @@ public class MessageDispatcherTests
     }
 
     [Fact]
+    public async Task SendEmailAsync_WithUnsavedChanges_Throws()
+    {
+        _unitOfWork.SetupGet(u => u.HasPendingChanges).Returns(true);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => CreateDispatcher().SendEmailAsync(Email, MessageKind.EmailVerification, null));
+
+        _emailSender.VerifyNoOtherCalls();
+        _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task SendEmailAsync_ProviderErrorWithoutMessage_LogsTheExceptionType()
+    {
+        _emailSender.Setup(s => s.SendAsync(Email, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new EmptyMessageException());
+
+        var result = await CreateDispatcher().SendEmailAsync(Email, MessageKind.EmailVerification, null);
+
+        Assert.Equal(MessageDeliveryResult.Failed, result);
+        _deliveries.Verify(d => d.AddAsync(
+            It.Is<MessageDelivery>(m => m.Status == MessageDeliveryStatus.Failed && m.Error == nameof(EmptyMessageException)),
+            CancellationToken.None), Times.Once);
+    }
+
+    [Fact]
+    public async Task SendEmailAsync_CancelledDuringTheSend_LogsAnUnknownDeliveryAndRethrows()
+    {
+        _emailSender.Setup(s => s.SendAsync(Email, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new OperationCanceledException());
+
+        await Assert.ThrowsAsync<OperationCanceledException>(
+            () => CreateDispatcher().SendEmailAsync(Email, MessageKind.EmailVerification, null));
+
+        _deliveries.Verify(d => d.AddAsync(
+            It.Is<MessageDelivery>(m =>
+                m.Status == MessageDeliveryStatus.Failed && m.Error == MessageDispatcher.CancelledError),
+            CancellationToken.None), Times.Once);
+        _unitOfWork.Verify(u => u.SaveChangesAsync(CancellationToken.None), Times.Once);
+    }
+
+    [Fact]
     public async Task SendEmailAsync_Disabled_TouchesNothing()
     {
         var result = await CreateDispatcher(EmailMode.Disabled).SendEmailAsync(Email, MessageKind.EmailVerification, null);
@@ -74,4 +116,6 @@ public class MessageDispatcherTests
             It.Is<MessageDelivery>(m => m.Status == MessageDeliveryStatus.Sent), CancellationToken.None), Times.Once);
         _unitOfWork.Verify(u => u.SaveChangesAsync(CancellationToken.None), Times.Once);
     }
+
+    private sealed class EmptyMessageException() : Exception(" ");
 }
