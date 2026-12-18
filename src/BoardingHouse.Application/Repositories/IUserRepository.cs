@@ -4,6 +4,7 @@ namespace BoardingHouse.Application.Repositories;
 
 public interface IUserRepository : IRepository<User>
 {
+    Task<User?> GetByIdForUpdateAsync(Guid id, CancellationToken cancellationToken = default);
     Task<User?> GetByEmailAsync(string email, CancellationToken cancellationToken = default);
     Task<User?> GetByPhoneAsync(string phone, CancellationToken cancellationToken = default);
     Task<bool> ExistsByEmailOrPhoneAsync(string? email, string? phone, CancellationToken cancellationToken = default);
