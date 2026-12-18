@@ -29,7 +29,14 @@ public sealed class SmtpEmailSender(IOptions<EmailOptions> emailOptions, IOption
         }
 
         await client.SendAsync(new SendRequest(message), cancellationToken);
-        await client.DisconnectAsync(quit: true, CancellationToken.None);
+
+        try
+        {
+            await client.DisconnectAsync(quit: true, CancellationToken.None);
+        }
+        catch (Exception)
+        {
+        }
 
         return message.MessageId;
     }

@@ -49,10 +49,10 @@ public sealed class MessageDispatcher(
 
         if (options.Mode == EmailMode.DryRun)
         {
-            // Recipient and subject only: the body carries verification links
             logger.LogInformation("Email simulated ({Kind}) to {Recipient}: {Subject}", kind, email.To, email.Subject);
-            await RecordAsync(MessageDelivery.Simulated(envelope, attemptedAt, DateTimeOffset.UtcNow));
-            return MessageDeliveryResult.Sent;
+            return await RecordAsync(MessageDelivery.Simulated(envelope, attemptedAt, DateTimeOffset.UtcNow))
+                ? MessageDeliveryResult.Sent
+                : MessageDeliveryResult.Failed;
         }
 
         if (options.IsRedirecting)
@@ -91,12 +91,13 @@ public sealed class MessageDispatcher(
 
     // Not cancellable: once the provider took the mail, its log must be written even if the caller gave up.
     // A failed write is only logged: the mail is gone, failing the caller would make it send again.
-    private async Task RecordAsync(MessageDelivery delivery)
+    private async Task<bool> RecordAsync(MessageDelivery delivery)
     {
         try
         {
             await deliveries.AddAsync(delivery, CancellationToken.None);
             await unitOfWork.SaveChangesAsync(CancellationToken.None);
+            return true;
         }
         catch (Exception ex)
         {
@@ -104,6 +105,7 @@ public sealed class MessageDispatcher(
                 ex, "Could not log the {Channel} message {DeliveryId} to {Recipient}",
                 delivery.Channel, delivery.Id, delivery.Recipient);
             unitOfWork.DiscardChanges();
+            return false;
         }
     }
 }

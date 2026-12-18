@@ -103,6 +103,19 @@ public class MessageDispatcherTests
     }
 
     [Fact]
+    public async Task SendEmailAsync_DryRunLogWriteFails_ReportsFailed()
+    {
+        _unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new PersistenceException("database is down", new TimeoutException()));
+
+        var result = await CreateDispatcher(EmailMode.DryRun).SendEmailAsync(Email, MessageKind.EmailVerification, null);
+
+        Assert.Equal(MessageDeliveryResult.Failed, result);
+        _emailSender.VerifyNoOtherCalls();
+        _unitOfWork.Verify(u => u.DiscardChanges(), Times.Once);
+    }
+
+    [Fact]
     public async Task SendEmailAsync_CallerCancelsAfterTheMailLeft_StillLogsIt()
     {
         using var cancellation = new CancellationTokenSource();
