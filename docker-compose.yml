@@ -32,7 +32,7 @@ services:
       dockerfile: src/BoardingHouse.Api/Dockerfile
     restart: unless-stopped
     environment:
-      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
       ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
       ConnectionStrings__Redis: redis:6379,password=${REDIS_PASSWORD}
       Jwt__Secret: ${JWT_SECRET}
@@ -47,6 +47,15 @@ services:
       MoMo__IpnUrl: ${MOMO_IPN_URL}
       BackgroundJobs__Enabled: ${BACKGROUND_JOBS_ENABLED:-true}
       BackgroundJobs__DashboardEnabled: ${BACKGROUND_JOBS_DASHBOARD_ENABLED:-false}
+      Email__Mode: ${EMAIL_MODE:-Smtp}
+      Email__From: ${EMAIL_FROM:-}
+      Email__FromName: ${EMAIL_FROM_NAME:-Boarding House}
+      Email__RedirectAllTo: ${EMAIL_REDIRECT_ALL_TO:-}
+      Email__Smtp__Host: ${EMAIL_SMTP_HOST:-smtp.gmail.com}
+      Email__Smtp__Port: ${EMAIL_SMTP_PORT:-587}
+      Email__Smtp__Security: ${EMAIL_SMTP_SECURITY:-StartTls}
+      Email__Smtp__Username: ${EMAIL_SMTP_USERNAME:-}
+      Email__Smtp__Password: ${EMAIL_SMTP_PASSWORD:-}
     ports:
       - "8080:8080"
     depends_on:

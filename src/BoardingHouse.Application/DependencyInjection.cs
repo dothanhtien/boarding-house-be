@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using BoardingHouse.Application.Events;
 using BoardingHouse.Application.Jobs;
 using BoardingHouse.Application.Services;
+using BoardingHouse.Application.Services.Messaging;
 using BoardingHouse.Application.Services.Storage;
 using BoardingHouse.Application.Services.Tasks;
 using BoardingHouse.Domain.Leasing;
@@ -57,6 +58,7 @@ public static class DependencyInjection
         services.AddScoped<ITenantPortalService, TenantPortalService>();
         services.AddScoped<IDashboardService, DashboardService>();
         services.AddScoped<ITaskSynchronizer, TaskSynchronizer>();
+        services.AddScoped<IMessageDispatcher, MessageDispatcher>();
 
         services.AddScoped<ExpireLeasesJob>();
         services.AddScoped<MarkOverdueInvoicesJob>();

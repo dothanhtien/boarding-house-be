@@ -9,6 +9,8 @@ public class UnitOfWork(AppDbContext context, IDomainEventDispatcher domainEvent
 {
     public bool HasActiveTransaction => context.Database.CurrentTransaction is not null;
 
+    public bool HasPendingChanges => context.ChangeTracker.HasChanges();
+
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         await DispatchDomainEventsAsync(cancellationToken);

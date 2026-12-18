@@ -377,6 +377,31 @@ only what differs is listed here.
 4. **Return page** — MoMo sends the tenant back to `RedirectUrl?invoiceId=<id>&partnerCode=...&signature=...`; post
    every query parameter to `POST /api/me/payments/momo/return`, exactly like VNPay.
 
+## Email
+
+Every message goes through `IMessageDispatcher` (Application `Services/Messaging/`), which applies `Email:Mode` and the
+development redirect, then writes one `message_deliveries` row per attempt: recipient, subject,
+the **verbatim body** (verification links included), status `SENT` / `FAILED` / `SIMULATED`, provider message id,
+error. The table is kept forever and has no API yet: query it in pgAdmin. Mail is sent after the business commit,
+outside any transaction; a provider failure is logged, never thrown.
+
+| Setting | Env var (`docker-compose.deploy.yml`) | Default | Meaning |
+| --- | --- | --- | --- |
+| `Email:Mode` | `EMAIL_MODE` | `Smtp` | `Disabled`: nothing sent or logged. `DryRun`: every flow runs and is logged as `SIMULATED`, no mail leaves the server (refused in `Production`). `Smtp`: sent. |
+| `Email:From` / `FromName` | `EMAIL_FROM` / `EMAIL_FROM_NAME` | — (a placeholder in `Development`) / `Boarding House` | Sender. With Gmail: the account itself or a "Send mail as" alias. Required unless `Disabled`. |
+| `Email:RedirectAllTo` | `EMAIL_REDIRECT_ALL_TO` | empty (off) | Sends every mail to this one inbox, subject prefixed `[DEV → <recipient>]`, header `X-Original-To`; the log keeps the real recipient. Refused in `Production`. Set it in Coolify only, never in a file. |
+| `Email:Smtp:Host` / `Port` / `Security` | `EMAIL_SMTP_HOST` / `_PORT` / `_SECURITY` | `smtp.gmail.com` / `587` / `StartTls` (Gmail) | `Security`: `None`, `StartTls` or `SslOnConnect`. Checked at startup only when `Mode = Smtp`. |
+| `Email:Smtp:Username` / `Password` | `EMAIL_SMTP_USERNAME` / `EMAIL_SMTP_PASSWORD` | empty (no login) | Gmail: the address and an **App Password** (2-Step Verification on, then Google Account → Security → App passwords). Secret: env var only. |
+
+- **Local** (`docker compose up api`): Gmail, with the address, App Password and your own inbox in `.env` (see
+  `.env.example`). Keep `ASPNETCORE_ENVIRONMENT=Development` and `EMAIL_REDIRECT_ALL_TO` set: test data must never
+  mail real people.
+- **Dev server**: `EMAIL_MODE=DryRun` (read the links in `message_deliveries.body`), or `Smtp` through Gmail with
+  `EMAIL_REDIRECT_ALL_TO` set to your own inbox. Outside `Production`, `Smtp` with a login and no redirect logs a
+  startup warning: test data would mail real people.
+- **Gmail quota**: about 500 recipients a day for a personal account, 2,000 for Workspace; over it Google blocks
+  sending for up to 24 hours (the mails fail and are logged `FAILED`).
+
 ## Background jobs
 
 Recurring jobs run on [Hangfire](https://www.hangfire.io/) inside the API process, with Postgres as storage. Hangfire
