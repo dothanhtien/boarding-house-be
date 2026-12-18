@@ -18,9 +18,21 @@ public class DistributedAttemptLimiterTests
     {
         var sut = CreateSut();
 
-        Assert.True(await sut.TryAcquireAsync("k", 2, TimeSpan.FromMinutes(1)));
-        Assert.True(await sut.TryAcquireAsync("k", 2, TimeSpan.FromMinutes(1)));
-        Assert.False(await sut.TryAcquireAsync("k", 2, TimeSpan.FromMinutes(1)));
+        Assert.True((await sut.TryAcquireAsync("k", 2, TimeSpan.FromMinutes(1))).Allowed);
+        Assert.True((await sut.TryAcquireAsync("k", 2, TimeSpan.FromMinutes(1))).Allowed);
+        Assert.False((await sut.TryAcquireAsync("k", 2, TimeSpan.FromMinutes(1))).Allowed);
+    }
+
+    [Fact]
+    public async Task TryAcquireAsync_Rejected_ReportsWhatIsLeftOfTheWindow()
+    {
+        var sut = CreateSut();
+        await sut.TryAcquireAsync("k", 1, TimeSpan.FromMinutes(1));
+
+        var result = await sut.TryAcquireAsync("k", 1, TimeSpan.FromMinutes(1));
+
+        Assert.False(result.Allowed);
+        Assert.InRange(result.RetryAfter, TimeSpan.FromSeconds(55), TimeSpan.FromMinutes(1));
     }
 
     [Fact]
@@ -29,7 +41,7 @@ public class DistributedAttemptLimiterTests
         var sut = CreateSut();
         await sut.TryAcquireAsync("a", 1, TimeSpan.FromMinutes(1));
 
-        Assert.True(await sut.TryAcquireAsync("b", 1, TimeSpan.FromMinutes(1)));
+        Assert.True((await sut.TryAcquireAsync("b", 1, TimeSpan.FromMinutes(1))).Allowed);
     }
 
     [Fact]
@@ -40,7 +52,7 @@ public class DistributedAttemptLimiterTests
 
         await Task.Delay(100);
 
-        Assert.True(await sut.TryAcquireAsync("k", 1, TimeSpan.FromMilliseconds(50)));
+        Assert.True((await sut.TryAcquireAsync("k", 1, TimeSpan.FromMilliseconds(50))).Allowed);
     }
 
     [Fact]
@@ -50,6 +62,6 @@ public class DistributedAttemptLimiterTests
         cache.Setup(c => c.GetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("redis down"));
 
-        Assert.True(await CreateSut(cache.Object).TryAcquireAsync("k", 1, TimeSpan.FromMinutes(1)));
+        Assert.True((await CreateSut(cache.Object).TryAcquireAsync("k", 1, TimeSpan.FromMinutes(1))).Allowed);
     }
 }
