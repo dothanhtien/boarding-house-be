@@ -48,11 +48,6 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                 columns: new[] { "channel", "recipient", "created_at" });
 
             migrationBuilder.CreateIndex(
-                name: "ix_message_deliveries_channel_status_attempted_at",
-                table: "message_deliveries",
-                columns: new[] { "channel", "status", "attempted_at" });
-
-            migrationBuilder.CreateIndex(
                 name: "ix_message_deliveries_user_id_created_at",
                 table: "message_deliveries",
                 columns: new[] { "user_id", "created_at" });

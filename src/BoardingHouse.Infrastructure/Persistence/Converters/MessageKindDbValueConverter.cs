@@ -1,5 +1,5 @@
-using BoardingHouse.Domain.Messaging;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using BoardingHouse.Domain.Messaging;
 
 namespace BoardingHouse.Infrastructure.Persistence.Converters;
 

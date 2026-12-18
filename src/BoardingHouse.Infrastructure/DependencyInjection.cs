@@ -2,12 +2,15 @@ using Hangfire;
 using Hangfire.PostgreSql;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using BoardingHouse.Application.Common.CurrentUser;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services;
 using BoardingHouse.Application.Services.Caching;
+using BoardingHouse.Application.Services.Email;
+using BoardingHouse.Application.Services.Messaging;
 using BoardingHouse.Application.Services.PaymentGateways;
 using BoardingHouse.Application.Services.Security;
 using BoardingHouse.Application.Services.Storage;
@@ -21,6 +24,7 @@ using BoardingHouse.Infrastructure.Queries.Tasks;
 using BoardingHouse.Infrastructure.Repositories;
 using BoardingHouse.Infrastructure.Services;
 using BoardingHouse.Infrastructure.Services.Caching;
+using BoardingHouse.Infrastructure.Services.Email;
 using BoardingHouse.Infrastructure.Services.PaymentGateways.MoMo;
 using BoardingHouse.Infrastructure.Services.PaymentGateways.VnPay;
 using BoardingHouse.Infrastructure.Services.Security;
@@ -41,6 +45,7 @@ public static class DependencyInjection
             .AddMediaStorage(configuration)
             .AddPaymentGateways(configuration)
             .AddSecurity()
+            .AddMessaging(configuration)
             .AddBackgroundJobs(configuration);
 
     private static IServiceCollection AddPersistence(this IServiceCollection services, IConfiguration configuration)
@@ -164,6 +169,24 @@ public static class DependencyInjection
             .SetApplicationName(DataProtectionApplicationName)
             .PersistKeysToDbContext<AppDbContext>();
         services.AddSingleton<ISecretProtector, DataProtectionSecretProtector>();
+
+        return services;
+    }
+
+    private static IServiceCollection AddMessaging(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddOptions<EmailOptions>()
+            .Bind(configuration.GetSection(EmailOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<EmailOptions>, EmailOptionsValidator>();
+
+        services.AddOptions<SmtpOptions>()
+            .Bind(configuration.GetSection(SmtpOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<SmtpOptions>, SmtpOptionsValidator>();
+
+        services.AddSingleton<IEmailSender, SmtpEmailSender>();
+        services.AddHostedService<EmailConfigurationCheck>();
 
         return services;
     }

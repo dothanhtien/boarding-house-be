@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace BoardingHouse.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261217153814_AddMessageDeliveries")]
+    [Migration("20261217154910_AddMessageDeliveries")]
     partial class AddMessageDeliveries
     {
         /// <inheritdoc />
@@ -1276,9 +1276,6 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("Channel", "Recipient", "CreatedAt")
                         .HasDatabaseName("ix_message_deliveries_channel_recipient_created_at");
-
-                    b.HasIndex("Channel", "Status", "AttemptedAt")
-                        .HasDatabaseName("ix_message_deliveries_channel_status_attempted_at");
 
                     b.ToTable("message_deliveries", (string)null);
                 });

@@ -13,6 +13,7 @@
     <PackageReference Include="Hangfire.Core" Version="1.8.25" />
     <PackageReference Include="Hangfire.NetCore" Version="1.8.25" />
     <PackageReference Include="Hangfire.PostgreSql" Version="1.21.1" />
+    <PackageReference Include="MailKit" Version="5.1.0" />
     <PackageReference Include="Microsoft.AspNetCore.DataProtection.EntityFrameworkCore" Version="10.0.16" />
     <!-- Not used directly: pinned above the 10.0.2 floor of Microsoft.IdentityModel.Tokens (CVE-2026-128145).
          Remove only once System.IdentityModel.Tokens.Jwt itself requires >= 10.0.16. -->

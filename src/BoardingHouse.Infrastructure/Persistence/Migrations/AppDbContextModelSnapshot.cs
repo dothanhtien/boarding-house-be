@@ -1274,9 +1274,6 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.HasIndex("Channel", "Recipient", "CreatedAt")
                         .HasDatabaseName("ix_message_deliveries_channel_recipient_created_at");
 
-                    b.HasIndex("Channel", "Status", "AttemptedAt")
-                        .HasDatabaseName("ix_message_deliveries_channel_status_attempted_at");
-
                     b.ToTable("message_deliveries", (string)null);
                 });
 

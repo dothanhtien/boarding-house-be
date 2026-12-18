@@ -12,7 +12,6 @@ public class MessageDeliveryConfiguration : IEntityTypeConfiguration<MessageDeli
     {
         builder.HasIndex(d => new { d.UserId, d.CreatedAt });
         builder.HasIndex(d => new { d.Channel, d.Recipient, d.CreatedAt });
-        builder.HasIndex(d => new { d.Channel, d.Status, d.AttemptedAt });
 
         builder.Property(d => d.Channel)
             .HasConversion(MessageChannelDbValueConverter.Instance)
