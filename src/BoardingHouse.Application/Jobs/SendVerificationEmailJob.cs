@@ -9,8 +9,9 @@ using BoardingHouse.Domain.Messaging;
 namespace BoardingHouse.Application.Jobs;
 
 /// <summary>
-/// Sends a new verification link to <c>email</c> if a self-registered user is still waiting for one; does nothing
-/// otherwise. Enqueued by <c>POST /api/auth/verify-email/resend</c> once its limits passed.
+/// Sends a new link to <c>email</c> if its account has not verified it yet: the "Verify" mail to a self-registered
+/// user, the "Confirm" mail to one created by staff; does nothing otherwise. Enqueued by
+/// <c>POST /api/auth/verify-email/resend</c> once its limits passed.
 /// </summary>
 public class SendVerificationEmailJob(
     IUserRepository userRepository,
@@ -33,15 +34,20 @@ public class SendVerificationEmailJob(
         VerificationEmail? verification;
         try
         {
-            // Token, then user, like VerifyAsync; re-checked under the locks: the account may have been released since
+            // Token, then user, like VerifyAsync; re-checked under the locks: the account may have been released since, or
+            // its email changed, and the limits were charged to the address in the request
             verification = await unitOfWork.ExecuteInTransactionAsync(async ct =>
             {
                 await tokenRepository.GetByUserIdForUpdateAsync(userId.Value, ct);
                 var user = await userRepository.GetByIdForUpdateAsync(userId.Value, ct);
 
-                return user is { IsAwaitingEmailVerification: true }
-                    ? await emailVerificationService.StageAsync(user, MessageKind.EmailVerification, ct)
-                    : null;
+                if (user is not { EmailVerifiedAt: null } || !string.Equals(user.Email, email, StringComparison.OrdinalIgnoreCase))
+                {
+                    return null;
+                }
+
+                var kind = user.EmailVerificationRequired ? MessageKind.EmailVerification : MessageKind.EmailConfirmation;
+                return await emailVerificationService.StageAsync(user, kind, ct);
             }, cancellationToken);
         }
         catch (UniqueConstraintViolationException ex) when (ex.ConstraintName == UniqueIndexNames.EmailVerificationTokenUserId)

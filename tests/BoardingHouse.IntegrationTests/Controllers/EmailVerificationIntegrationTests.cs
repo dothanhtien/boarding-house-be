@@ -169,6 +169,47 @@ public class EmailVerificationIntegrationTests(EmailVerificationApiFactory facto
     }
 
     [Fact]
+    public async Task Resend_UserCreatedByStaff_SendsAConfirmationLink()
+    {
+        await AddUserAsync("staff-entered@example.com", requireEmailVerification: false);
+
+        await ResendAsync("staff-entered@example.com");
+        await factory.RunBackgroundJobsAsync();
+
+        var mail = Assert.Single(factory.Email.Sent);
+        Assert.Equal(EmailVerificationTemplates.ConfirmationSubject, mail.Subject);
+        Assert.Equal(HttpStatusCode.NoContent, (await VerifyAsync(EmailVerificationApiFactory.TokenIn(mail))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Resend_EmailChangedBeforeTheJobRuns_SendsNothing()
+    {
+        var userId = await AddUserAsync("old@example.com", requireEmailVerification: true);
+
+        await ResendAsync("old@example.com");
+        using (var scope = factory.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database
+                .ExecuteSqlAsync($"UPDATE users SET email = 'new@example.com' WHERE id = {userId}");
+        }
+        await factory.RunBackgroundJobsAsync();
+
+        Assert.Empty(factory.Email.Sent);
+        Assert.Empty(await ListTokensAsync());
+    }
+
+    private async Task<Guid> AddUserAsync(string email, bool requireEmailVerification)
+    {
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var user = User.Register(
+            EmailAddress.Create(email), null, "hash", "User", SentinelActors.SelfRegistration, requireEmailVerification: requireEmailVerification);
+        context.Users.Add(user);
+        await context.SaveChangesAsync();
+        return user.Id;
+    }
+
+    [Fact]
     public async Task Resend_RightAfterRegistering_IsRateLimitedForAMinute()
     {
         await RegisterAsync("tenant@example.com");

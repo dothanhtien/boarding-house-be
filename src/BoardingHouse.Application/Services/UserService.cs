@@ -169,7 +169,7 @@ public class UserService(
             throw new AppConflictException("Email or phone already in use");
         }
 
-        await userCache.InvalidateAsync(id, cancellationToken);
+        await userCache.InvalidateAsync(id, CancellationToken.None);
 
         logger.LogInformation("User updated ({UserId})", id);
 

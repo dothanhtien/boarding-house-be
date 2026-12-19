@@ -416,7 +416,7 @@ self-registered user still waiting gets the "Verify" mail, and can log in with t
 | --- | --- | --- |
 | `POST /api/auth/register` | as before | `200`, `awaitingEmailVerification: true`; mails `{EmailVerification:LinkUrl}?token=...` |
 | `POST /api/auth/verify-email` | `{ "token": "..." }` | `204` (does not log in); `400` "Verification link is invalid or expired" for an unknown, used or expired token |
-| `POST /api/auth/verify-email/resend` | `{ "email": "..." }` | always `204` (mail sent by a background job, only to an account still waiting); `429` past the limits |
+| `POST /api/auth/verify-email/resend` | `{ "email": "..." }` | always `204` (mail sent by a background job, only to an account whose email is not verified yet); `429` past the limits |
 | `POST /api/auth/login` | as before | `403` with `errorCode: "email_not_verified"` when the password is right but the email is not verified yet |
 
 - The link opens the **frontend** page, which shows a button that posts the token: the API has no `GET` that verifies
