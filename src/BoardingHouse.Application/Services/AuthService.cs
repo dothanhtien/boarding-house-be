@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Options;
 using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Exceptions;
@@ -7,6 +8,7 @@ using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services.Security;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Messaging;
 
 namespace BoardingHouse.Application.Services;
 
@@ -17,9 +19,13 @@ public class AuthService(
     IUnitOfWork unitOfWork,
     ITokenService tokenService,
     IPasswordHasher passwordHasher,
+    IEmailVerificationService emailVerificationService,
+    IOptions<AuthOptions> authOptions,
     ILogger<AuthService> logger) : IAuthService
 {
-    public async Task<UserResponse> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken = default)
+    public const string EmailNotVerifiedMessage = "Email is not verified";
+
+    public async Task<UserResponse> RegisterAsync(RegisterRequest request, string? ipAddress, CancellationToken cancellationToken = default)
     {
         var email = EmailAddress.CreateOptional(request.Email);
         var phone = PhoneNumber.CreateOptional(request.Phone);
@@ -37,12 +43,22 @@ public class AuthService(
             phone,
             passwordHasher.Hash(request.Password),
             request.FullName,
-            SentinelActors.SelfRegistration);
+            SentinelActors.SelfRegistration,
+            requireEmailVerification: authOptions.Value.RequireEmailVerification);
 
         await userRepository.AddAsync(user, cancellationToken);
+        var verification = user.IsAwaitingEmailVerification
+            ? await emailVerificationService.StageAsync(user, MessageKind.EmailVerification, cancellationToken)
+            : null;
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         logger.LogInformation("User registered ({UserId}, {Email}, {Phone})", user.Id, maskedEmail, maskedPhone);
+
+        if (verification is not null)
+        {
+            // The account is committed: a client that hangs up mid-send must not turn the registration into an error
+            await emailVerificationService.SendAfterRegistrationAsync(verification, ipAddress, CancellationToken.None);
+        }
 
         return await GetSavedAsync(user.Id, cancellationToken);
     }
@@ -71,6 +87,13 @@ public class AuthService(
         {
             logger.LogWarning("Login failed for {Identifier} from {IpAddress}", isEmail ? EmailAddress.Mask(identifier) : PhoneNumber.Mask(identifier), ipAddress);
             throw new AppUnauthorizedException("Email/phone or password is invalid");
+        }
+
+        // After the password check: only the account's owner learns that it is waiting for verification
+        if (isEmail && user.IsAwaitingEmailVerification)
+        {
+            logger.LogWarning("Login refused: email not verified ({UserId})", user.Id);
+            throw new AppForbiddenException(EmailNotVerifiedMessage) { ErrorCode = ErrorCodes.EmailNotVerified };
         }
 
         user.RecordLogin(DateTimeOffset.UtcNow);

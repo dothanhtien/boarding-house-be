@@ -58,4 +58,80 @@ public class UserTests
 
         Assert.Equal(now, user.LastLoginAt);
     }
+
+    [Fact]
+    public void Register_RequiringVerificationWithAnEmail_AwaitsVerification()
+    {
+        var user = User.Register(
+            EmailAddress.Create("user@test.com"), null, "hash", "A", SentinelActors.SelfRegistration,
+            requireEmailVerification: true);
+
+        Assert.True(user.EmailVerificationRequired);
+        Assert.True(user.IsAwaitingEmailVerification);
+    }
+
+    [Fact]
+    public void Register_RequiringVerificationWithoutAnEmail_HasNothingToVerify()
+    {
+        var user = User.Register(
+            null, PhoneNumber.Create("0912345678"), "hash", "A", SentinelActors.SelfRegistration,
+            requireEmailVerification: true);
+
+        Assert.False(user.EmailVerificationRequired);
+        Assert.False(user.IsAwaitingEmailVerification);
+    }
+
+    [Fact]
+    public void Register_ByDefault_DoesNotRequireVerification() =>
+        Assert.False(User.Register(EmailAddress.Create("user@test.com"), null, "hash", "A", SentinelActors.System)
+            .EmailVerificationRequired);
+
+    [Fact]
+    public void VerifyEmail_KeepsTheFirstVerificationTime()
+    {
+        var user = User.Register(
+            EmailAddress.Create("user@test.com"), null, "hash", "A", SentinelActors.SelfRegistration,
+            requireEmailVerification: true);
+        var first = new DateTimeOffset(2026, 12, 16, 10, 0, 0, TimeSpan.Zero);
+
+        user.VerifyEmail(first);
+        user.VerifyEmail(first.AddHours(1));
+
+        Assert.Equal(first, user.EmailVerifiedAt);
+        Assert.False(user.IsAwaitingEmailVerification);
+    }
+
+    [Fact]
+    public void VerifyEmail_WithoutAnEmail_Throws()
+    {
+        var user = User.Register(null, PhoneNumber.Create("0912345678"), "hash", "A", SentinelActors.System);
+
+        Assert.Throws<InvalidOperationException>(() => user.VerifyEmail(DateTimeOffset.UtcNow));
+    }
+
+    [Fact]
+    public void ChangeEmail_ToAnotherAddress_DropsTheVerification()
+    {
+        var user = User.Register(
+            EmailAddress.Create("user@test.com"), null, "hash", "A", SentinelActors.SelfRegistration,
+            requireEmailVerification: true);
+        user.VerifyEmail(DateTimeOffset.UtcNow);
+
+        user.ChangeEmail(EmailAddress.Create("other@test.com"));
+
+        Assert.Null(user.EmailVerifiedAt);
+        Assert.True(user.IsAwaitingEmailVerification);
+    }
+
+    [Fact]
+    public void ChangeEmail_ToTheSameAddress_KeepsTheVerification()
+    {
+        var user = User.Register(EmailAddress.Create("user@test.com"), null, "hash", "A", SentinelActors.System);
+        var verifiedAt = new DateTimeOffset(2026, 12, 16, 10, 0, 0, TimeSpan.Zero);
+        user.VerifyEmail(verifiedAt);
+
+        user.ChangeEmail(EmailAddress.Create("USER@test.com"));
+
+        Assert.Equal(verifiedAt, user.EmailVerifiedAt);
+    }
 }

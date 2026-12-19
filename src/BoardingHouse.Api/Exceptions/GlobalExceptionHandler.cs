@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using System.Globalization;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Domain.Common;
 
@@ -44,6 +45,18 @@ public class GlobalExceptionHandler(IHostEnvironment env, ILogger<GlobalExceptio
         if (exception is AppValidationException { Errors: { } errors })
         {
             problemDetails.Extensions["errors"] = errors;
+        }
+
+        if (exception is AppException { ErrorCode: { } errorCode })
+        {
+            problemDetails.Extensions["errorCode"] = errorCode;
+        }
+
+        if (exception is AppTooManyRequestsException { RetryAfter: { } retryAfter })
+        {
+            var seconds = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds));
+            httpContext.Response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
+            problemDetails.Extensions["retryAfterSeconds"] = seconds;
         }
 
         if (env.IsDevelopment() && statusCode >= 500)

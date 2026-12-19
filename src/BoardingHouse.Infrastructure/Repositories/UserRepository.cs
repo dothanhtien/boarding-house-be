@@ -7,6 +7,9 @@ namespace BoardingHouse.Infrastructure.Repositories;
 
 public class UserRepository(AppDbContext context) : Repository<User>(context), IUserRepository
 {
+    public Task<User?> GetByIdForUpdateAsync(Guid id, CancellationToken cancellationToken = default) =>
+        Context.Users.FromSql($"SELECT * FROM users WHERE id = {id} FOR UPDATE").FirstOrDefaultAsync(cancellationToken);
+
     public Task<User?> GetByEmailAsync(string email, CancellationToken cancellationToken = default) =>
         Context.Users.FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == email.ToLower(), cancellationToken);
 

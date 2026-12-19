@@ -39,10 +39,12 @@ public class TenantService(
     {
         var loggedInUserId = currentUserAccessor.RequiredUser.Id;
 
-        if (!await attemptLimiter.TryAcquireAsync($"tenant:lookup:{loggedInUserId}", LookupLimit, LookupWindow, cancellationToken))
+        var attempt = await attemptLimiter.TryAcquireAsync(
+            $"tenant:lookup:{loggedInUserId}", LookupLimit, LookupWindow, cancellationToken);
+        if (!attempt.Allowed)
         {
             logger.LogWarning("Tenant lookup rejected: lookup limit reached ({UserId})", loggedInUserId);
-            throw new AppTooManyRequestsException("Too many tenant lookups, please try again later");
+            throw new AppTooManyRequestsException("Too many tenant lookups, please try again later", attempt.RetryAfter);
         }
 
         var phone = PhoneNumber.Normalize(query.Phone);

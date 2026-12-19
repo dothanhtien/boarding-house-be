@@ -39,6 +39,9 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Email:Mode", "Smtp");
         builder.UseSetting("Email:From", "no-reply@boarding-house.test");
         builder.UseSetting("Email:Smtp:Host", "smtp.test");
+        builder.UseSetting("EmailVerification:LinkUrl", "https://app.test/verify-email");
+        // Most tests register and log in at once; EmailVerificationApiFactory turns it on
+        builder.UseSetting("Auth:RequireEmailVerification", "false");
 
         builder.ConfigureTestServices(services =>
         {

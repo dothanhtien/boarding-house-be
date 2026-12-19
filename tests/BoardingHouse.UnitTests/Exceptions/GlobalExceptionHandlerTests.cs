@@ -186,6 +186,59 @@ public class GlobalExceptionHandlerTests
         Assert.False(json.TryGetProperty("exception", out _));
     }
 
+    [Fact]
+    public async Task TryHandleAsync_AppExceptionWithErrorCode_AddsIt()
+    {
+        var handler = CreateHandler(Environments.Production);
+        var (context, body) = CreateHttpContext();
+
+        await handler.TryHandleAsync(
+            context, new AppForbiddenException("Email is not verified") { ErrorCode = ErrorCodes.EmailNotVerified },
+            CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status403Forbidden, context.Response.StatusCode);
+        Assert.Equal("email_not_verified", ReadBodyAsJson(body).GetProperty("errorCode").GetString());
+    }
+
+    [Fact]
+    public async Task TryHandleAsync_AppExceptionWithoutErrorCode_OmitsIt()
+    {
+        var handler = CreateHandler(Environments.Production);
+        var (context, body) = CreateHttpContext();
+
+        await handler.TryHandleAsync(context, new AppConflictException("Taken"), CancellationToken.None);
+
+        Assert.False(ReadBodyAsJson(body).TryGetProperty("errorCode", out _));
+    }
+
+    [Fact]
+    public async Task TryHandleAsync_TooManyRequestsWithRetryAfter_SetsTheHeaderInWholeSeconds()
+    {
+        var handler = CreateHandler(Environments.Production);
+        var (context, body) = CreateHttpContext();
+
+        await handler.TryHandleAsync(
+            context, new AppTooManyRequestsException("Slow down", TimeSpan.FromSeconds(41.2)), CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status429TooManyRequests, context.Response.StatusCode);
+        Assert.Equal("42", context.Response.Headers.RetryAfter.ToString());
+        var json = ReadBodyAsJson(body);
+        Assert.Equal(42, json.GetProperty("retryAfterSeconds").GetInt32());
+        Assert.Equal("rate_limited", json.GetProperty("errorCode").GetString());
+    }
+
+    [Fact]
+    public async Task TryHandleAsync_TooManyRequestsWithoutRetryAfter_SendsNoHeader()
+    {
+        var handler = CreateHandler(Environments.Production);
+        var (context, body) = CreateHttpContext();
+
+        await handler.TryHandleAsync(context, new AppTooManyRequestsException("Slow down"), CancellationToken.None);
+
+        Assert.False(context.Response.Headers.ContainsKey("Retry-After"));
+        Assert.False(ReadBodyAsJson(body).TryGetProperty("retryAfterSeconds", out _));
+    }
+
     private class FakeHostEnvironment(string environmentName) : IHostEnvironment
     {
         public string EnvironmentName { get; set; } = environmentName;

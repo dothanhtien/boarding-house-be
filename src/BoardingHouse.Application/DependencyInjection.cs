@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using BoardingHouse.Application.Events;
 using BoardingHouse.Application.Jobs;
 using BoardingHouse.Application.Services;
+using BoardingHouse.Application.Services.EmailVerification;
 using BoardingHouse.Application.Services.Messaging;
 using BoardingHouse.Application.Services.Storage;
 using BoardingHouse.Application.Services.Tasks;
@@ -59,12 +60,15 @@ public static class DependencyInjection
         services.AddScoped<IDashboardService, DashboardService>();
         services.AddScoped<ITaskSynchronizer, TaskSynchronizer>();
         services.AddScoped<IMessageDispatcher, MessageDispatcher>();
+        services.AddScoped<IEmailVerificationService, EmailVerificationService>();
+        services.AddScoped<EmailVerificationThrottle>();
 
         services.AddScoped<ExpireLeasesJob>();
         services.AddScoped<MarkOverdueInvoicesJob>();
         services.AddScoped<GenerateDueInvoicesJob>();
         services.AddScoped<VoidExpiredOnlinePaymentsJob>();
         services.AddScoped<SyncTasksJob>();
+        services.AddScoped<SendVerificationEmailJob>();
 
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
 

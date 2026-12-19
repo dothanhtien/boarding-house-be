@@ -7,8 +7,9 @@ namespace BoardingHouse.Application.Services.Throttling;
 public interface IAttemptLimiter
 {
     /// <summary>
-    /// Records one attempt under <paramref name="key"/>. Returns false, without recording, when
-    /// <paramref name="limit"/> attempts were already made in the current window.
+    /// Records one attempt under <paramref name="key"/>. Not allowed, without recording, when
+    /// <paramref name="limit"/> attempts were already made in the current window; <c>RetryAfter</c> is then what is
+    /// left of that window.
     /// </summary>
-    Task<bool> TryAcquireAsync(string key, int limit, TimeSpan window, CancellationToken cancellationToken = default);
+    Task<AttemptResult> TryAcquireAsync(string key, int limit, TimeSpan window, CancellationToken cancellationToken = default);
 }

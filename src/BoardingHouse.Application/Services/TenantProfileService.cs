@@ -43,14 +43,15 @@ public class TenantProfileService(
         }
 
         if (profile.IdentityNumber is not null && profile.IdentityNumber != previousIdentityNumber
-            && !await attemptLimiter.TryAcquireAsync(
+            && await attemptLimiter.TryAcquireAsync(
                 $"tenant-profile:identity-number:{userId}",
                 IdentityNumberChangeLimit,
                 IdentityNumberChangeWindow,
-                cancellationToken))
+                cancellationToken) is { Allowed: false } attempt)
         {
             logger.LogWarning("Upsert tenant profile rejected: identity number change limit reached ({UserId})", userId);
-            throw new AppTooManyRequestsException("Too many identity number changes, please try again later");
+            throw new AppTooManyRequestsException(
+                "Too many identity number changes, please try again later", attempt.RetryAfter);
         }
 
         if (isNew)

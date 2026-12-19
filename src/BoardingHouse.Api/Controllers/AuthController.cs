@@ -16,13 +16,30 @@ namespace BoardingHouse.Api.Controllers;
 public class AuthController(
     IAuthService authService,
     IUserService userService,
+    IEmailVerificationService emailVerificationService,
     ICurrentUserAccessor currentUserAccessor) : ControllerBase
 {
     [HttpPost("register")]
     public async Task<ActionResult<ApiResponse<UserResponse>>> Register(RegisterRequest request, CancellationToken cancellationToken)
     {
-        var response = await authService.RegisterAsync(request, cancellationToken);
+        var response = await authService.RegisterAsync(request, GetIpAddress(), cancellationToken);
         return Ok(new ApiResponse<UserResponse> { Data = response });
+    }
+
+    // POST, not GET: mail scanners open every GET link they find and would use the token up before the user clicks
+    [HttpPost("verify-email")]
+    public async Task<IActionResult> VerifyEmail(VerifyEmailRequest request, CancellationToken cancellationToken)
+    {
+        await emailVerificationService.VerifyAsync(request, cancellationToken);
+        return NoContent();
+    }
+
+    [HttpPost("verify-email/resend")]
+    public async Task<IActionResult> ResendVerificationEmail(
+        ResendVerificationEmailRequest request, CancellationToken cancellationToken)
+    {
+        await emailVerificationService.ResendAsync(request, GetIpAddress(), cancellationToken);
+        return NoContent();
     }
 
     [HttpPost("login")]

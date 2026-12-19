@@ -7,11 +7,14 @@ public class User : BaseEntity, IAggregateRoot
 {
     public string? Email { get; private set; }
     public DateTimeOffset? EmailVerifiedAt { get; private set; }
+    public bool EmailVerificationRequired { get; private set; }
     public string? Phone { get; private set; }
     public string PasswordHash { get; private set; } = null!;
     public string FullName { get; private set; } = null!;
     public DateTimeOffset? LastLoginAt { get; private set; }
     public bool IsActive { get; private set; } = true;
+
+    public bool IsAwaitingEmailVerification => EmailVerificationRequired && EmailVerifiedAt is null;
 
     public IReadOnlyCollection<RefreshToken> RefreshTokens { get; private set; } = new List<RefreshToken>();
     public IReadOnlyCollection<UserRole> UserRoles { get; private set; } = new List<UserRole>();
@@ -25,7 +28,8 @@ public class User : BaseEntity, IAggregateRoot
         string passwordHash,
         string fullName,
         Guid createdBy,
-        Role? platformRole = null)
+        Role? platformRole = null,
+        bool requireEmailVerification = false)
     {
         EnsureHasContact(email?.Value, phone?.Value);
 
@@ -34,6 +38,7 @@ public class User : BaseEntity, IAggregateRoot
             Email = email?.Value,
             Phone = phone?.Value,
             PasswordHash = passwordHash,
+            EmailVerificationRequired = requireEmailVerification && email is not null,
             CreatedBy = createdBy
         };
 
@@ -50,7 +55,14 @@ public class User : BaseEntity, IAggregateRoot
     public void ChangeEmail(EmailAddress? email)
     {
         EnsureHasContact(email?.Value, Phone);
+        if (email?.Value == Email)
+        {
+            return;
+        }
+
         Email = email?.Value;
+        // A verification proves the old address only: the new one must be verified on its own
+        EmailVerifiedAt = null;
     }
 
     public void ChangePhone(PhoneNumber? phone)
@@ -72,6 +84,16 @@ public class User : BaseEntity, IAggregateRoot
     public void SetActive(bool isActive) => IsActive = isActive;
 
     public void RecordLogin(DateTimeOffset now) => LastLoginAt = now;
+
+    public void VerifyEmail(DateTimeOffset now)
+    {
+        if (Email is null)
+        {
+            throw new InvalidOperationException("A user without an email has nothing to verify");
+        }
+
+        EmailVerifiedAt ??= now;
+    }
 
     private static void EnsureHasContact(string? email, string? phone)
     {
