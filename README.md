@@ -402,6 +402,31 @@ outside any transaction; a provider failure is logged, never thrown.
 - **Gmail quota**: about 500 recipients a day for a personal account, 2,000 for Workspace; over it Google blocks
   sending for up to 24 hours (the mails fail and are logged `FAILED`).
 
+## Email verification
+
+A user who registers with an email (`POST /api/auth/register`) cannot log in **with that email** until they open the
+link mailed to them. Users created by an admin or staff, and users who registered with a phone only, are not affected.
+
+| Endpoint | Body | Result |
+| --- | --- | --- |
+| `POST /api/auth/register` | as before | `200`, `awaitingEmailVerification: true`; mails `{EmailVerification:LinkUrl}?token=...` |
+| `POST /api/auth/verify-email` | `{ "token": "..." }` | `204` (does not log in); `400` "Verification link is invalid or expired" for an unknown, used or expired token |
+| `POST /api/auth/verify-email/resend` | `{ "email": "..." }` | always `204` (mail sent by a background job, only to an account still waiting); `429` past the limits |
+| `POST /api/auth/login` | as before | `403` with `errorCode: "email_not_verified"` when the password is right but the email is not verified yet |
+
+- The link opens the **frontend** page, which shows a button that posts the token: the API has no `GET` that verifies
+  (mail scanners open every link they see). A link works once, for 24 hours; a new one retires the previous one.
+- Limits, the same whether the address has an account or not: one mail per address every 60 seconds and 5 per
+  24 hours (registration included), 20 per IP per hour. `429` carries `Retry-After` (seconds),
+  `retryAfterSeconds` and `errorCode: "rate_limited"`. Registration over a limit still creates the account, without
+  a mail.
+
+| Setting | Env var (`docker-compose.deploy.yml`) | Default | Meaning |
+| --- | --- | --- | --- |
+| `Auth:RequireEmailVerification` | `AUTH_REQUIRE_EMAIL_VERIFICATION` | `true` (`false` in `docker-compose.deploy.yml`) | Turns the rule on. Needs `Email:Mode` `DryRun` or `Smtp`, otherwise the API does not start. |
+| `EmailVerification:LinkUrl` | `EMAIL_VERIFICATION_LINK_URL` | `http://localhost:3000/verify-email` in `Development` | Frontend verification page: absolute `https` URL (`http` only on localhost). Required unless `Email:Mode = Disabled`. |
+| `EmailVerification:Limits:ResendCooldown` / `DailyPerEmail` / `HourlyPerIp` | — | `00:01:00` / `5` / `20` | The limits above. |
+
 ## Background jobs
 
 Recurring jobs run on [Hangfire](https://www.hangfire.io/) inside the API process, with Postgres as storage. Hangfire

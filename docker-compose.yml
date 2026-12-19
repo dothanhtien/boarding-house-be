@@ -56,6 +56,8 @@ services:
       Email__Smtp__Security: ${EMAIL_SMTP_SECURITY:-StartTls}
       Email__Smtp__Username: ${EMAIL_SMTP_USERNAME:-}
       Email__Smtp__Password: ${EMAIL_SMTP_PASSWORD:-}
+      Auth__RequireEmailVerification: ${AUTH_REQUIRE_EMAIL_VERIFICATION:-true}
+      EmailVerification__LinkUrl: ${EMAIL_VERIFICATION_LINK_URL:-http://localhost:3000/verify-email}
     ports:
       - "8080:8080"
     depends_on:
