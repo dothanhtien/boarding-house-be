@@ -35,6 +35,7 @@ public static class TenantResponseMappings
         FullName = u.FullName,
         Phone = u.Phone,
         Email = u.Email,
+        EmailVerified = u.EmailVerifiedAt != null,
         IsActive = u.IsActive,
         CreatedAt = u.CreatedAt
     };

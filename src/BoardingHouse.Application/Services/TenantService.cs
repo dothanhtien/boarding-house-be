@@ -11,6 +11,7 @@ using BoardingHouse.Application.Services.Security;
 using BoardingHouse.Application.Services.Throttling;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Messaging;
 using BoardingHouse.Application.Mappings;
 
 namespace BoardingHouse.Application.Services;
@@ -28,6 +29,7 @@ public class TenantService(
     ICurrentOrganizationAccessor currentOrganizationAccessor,
     IAttemptLimiter attemptLimiter,
     IPasswordHasher passwordHasher,
+    IEmailVerificationService emailVerificationService,
     ILogger<TenantService> logger) : ITenantService
 {
     public const int LookupLimit = 60;
@@ -58,6 +60,7 @@ public class TenantService(
             FullName = user.FullName,
             MaskedPhone = string.IsNullOrEmpty(user.Phone) ? null : PhoneNumber.Mask(user.Phone),
             MaskedEmail = user.Email is null ? null : EmailAddress.Mask(user.Email),
+            EmailVerified = user.EmailVerifiedAt is not null,
             HasTenantProfile = await tenantProfileRepository.ExistsByUserIdAsync(user.Id, cancellationToken),
             IsActive = user.IsActive
         };
@@ -87,7 +90,7 @@ public class TenantService(
 
         try
         {
-            var (user, profile) = await unitOfWork.ExecuteInTransactionAsync(async ct =>
+            var (user, profile, confirmation) = await unitOfWork.ExecuteInTransactionAsync(async ct =>
             {
                 var created = User.Register(email, phone, passwordHasher.Hash(request.Password), request.FullName, currentUserAccessor.RequiredUser.Id);
 
@@ -97,10 +100,17 @@ public class TenantService(
                     ? null
                     : await tenantProfileService.UpsertAsync(created.Id, request.Profile, ct);
 
-                return (created, createdProfile);
+                var confirmationEmail = await emailVerificationService.StageAsync(created, MessageKind.EmailConfirmation, ct);
+
+                return (created, createdProfile, confirmationEmail);
             }, cancellationToken);
 
             logger.LogInformation("Tenant created ({UserId}, organization {OrganizationId})", user.Id, organizationId);
+
+            if (confirmation is not null)
+            {
+                await emailVerificationService.SendAsync(confirmation, CancellationToken.None);
+            }
 
             return user.ToNewTenantResponse(profile);
         }

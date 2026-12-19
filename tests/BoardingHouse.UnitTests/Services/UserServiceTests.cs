@@ -7,6 +7,7 @@ using BoardingHouse.Api.Common;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
 using BoardingHouse.Domain.Media;
+using BoardingHouse.Domain.Messaging;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Exceptions;
@@ -15,6 +16,7 @@ using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services;
 using BoardingHouse.Application.Services.Caching;
+using BoardingHouse.Application.Services.EmailVerification;
 using BoardingHouse.Application.Services.Storage;
 using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.Common.CurrentUser;
@@ -32,6 +34,7 @@ public class UserServiceTests
     private readonly Mock<ICurrentUserAccessor> _currentUserAccessor = new();
     private readonly Mock<IUnitOfWork> _unitOfWork = new();
     private readonly Mock<IMediaAttachmentService> _mediaAttachmentService = new();
+    private readonly Mock<IEmailVerificationService> _emailVerificationService = new();
     private readonly Dictionary<Guid, User> _users = [];
     private readonly UserService _userService;
 
@@ -63,6 +66,7 @@ public class UserServiceTests
             _mediaAttachmentService.Object,
             _currentUserAccessor.Object,
             new BcryptPasswordHasher(workFactor: 4),
+            _emailVerificationService.Object,
             NullLogger<UserService>.Instance);
     }
 
@@ -173,6 +177,32 @@ public class UserServiceTests
             It.Is<User>(u => u.Email == "new@test.com" && u.PasswordHash != "password" && u.PasswordHash != string.Empty),
             It.IsAny<CancellationToken>()), Times.Once);
         _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateAsync_WithEmail_StagesAConfirmationBeforeTheSaveAndSendsItAfter()
+    {
+        var order = new List<string>();
+        _emailVerificationService
+            .Setup(s => s.StageAsync(It.IsAny<User>(), MessageKind.EmailConfirmation, It.IsAny<CancellationToken>()))
+            .Callback(() => order.Add("stage"))
+            .ReturnsAsync((User u, MessageKind kind, CancellationToken _) => new VerificationEmail(u.Id, u.Email!, "token", kind));
+        _unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).Callback(() => order.Add("save")).ReturnsAsync(1);
+        _emailVerificationService
+            .Setup(s => s.SendAsync(It.IsAny<VerificationEmail>(), CancellationToken.None))
+            .Callback(() => order.Add("send"));
+
+        await _userService.CreateAsync(new CreateUserRequest
+        {
+            Email = "new@test.com",
+            FullName = "Test User",
+            Password = "password",
+            PasswordConfirmation = "password"
+        });
+
+        Assert.Equal(["stage", "save", "send"], order);
+        _userRepository.Verify(r => r.AddAsync(
+            It.Is<User>(u => !u.EmailVerificationRequired && !u.IsAwaitingEmailVerification), It.IsAny<CancellationToken>()));
     }
 
     [Fact]

@@ -7,11 +7,13 @@ using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services.Caching;
+using BoardingHouse.Application.Services.EmailVerification;
 using BoardingHouse.Application.Services.Security;
 using BoardingHouse.Application.Services.Storage;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
 using BoardingHouse.Domain.Media;
+using BoardingHouse.Domain.Messaging;
 
 namespace BoardingHouse.Application.Services;
 
@@ -26,6 +28,7 @@ public class UserService(
     IMediaAttachmentService mediaAttachmentService,
     ICurrentUserAccessor currentUserAccessor,
     IPasswordHasher passwordHasher,
+    IEmailVerificationService emailVerificationService,
     ILogger<UserService> logger) : IUserService
 {
     public Task<PagedResult<UserResponse>> GetAllAsync(UserListQuery query, CancellationToken cancellationToken = default) =>
@@ -59,9 +62,11 @@ public class UserService(
             currentUserAccessor.User?.Id ?? SentinelActors.System,
             platformRole);
 
+        VerificationEmail? confirmation;
         try
         {
             await userRepository.AddAsync(user, cancellationToken);
+            confirmation = await emailVerificationService.StageAsync(user, MessageKind.EmailConfirmation, cancellationToken);
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
         catch (UniqueConstraintViolationException)
@@ -73,6 +78,11 @@ public class UserService(
         logger.LogInformation(
             "User created ({UserId}, {Email}, {Phone}, {PlatformRole})",
             user.Id, maskedEmail, maskedPhone, platformRole?.Slug);
+
+        if (confirmation is not null)
+        {
+            await emailVerificationService.SendAsync(confirmation, CancellationToken.None);
+        }
 
         return await GetSavedAsync(user.Id, cancellationToken);
     }
