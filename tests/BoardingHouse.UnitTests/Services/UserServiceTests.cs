@@ -43,6 +43,14 @@ public class UserServiceTests
         _userRepository
             .Setup(r => r.AddAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()))
             .Callback<User, CancellationToken>((user, _) => _users[user.Id] = user);
+        // Like UnitOfWork: run the operation, then save
+        _unitOfWork
+            .Setup(u => u.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
+            .Returns(async (Func<CancellationToken, Task> operation, CancellationToken ct) =>
+            {
+                await operation(ct);
+                await _unitOfWork.Object.SaveChangesAsync(ct);
+            });
 
         _userService = new UserService(
             _userRepository.Object,
@@ -80,6 +88,7 @@ public class UserServiceTests
     {
         _users[user.Id] = user;
         _userRepository.Setup(r => r.GetByIdAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(user);
+        _userRepository.Setup(r => r.GetByIdForUpdateAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(user);
         _userRepository.Setup(r => r.ExistsAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
     }
 

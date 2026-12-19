@@ -569,6 +569,25 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
+    public async Task Update_EmailOfAVerifiedUser_DropsTheVerification()
+    {
+        using (var scope = factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var actor = await context.Users.SingleAsync(u => u.Id == _actorId);
+            actor.VerifyEmail(DateTimeOffset.UtcNow);
+            await context.SaveChangesAsync();
+        }
+
+        var response = await _client.PatchAsJsonAsync($"/api/users/{_actorId}", new UpdateUserRequest { Email = "changed@test.com" });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = (await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())?.Data;
+        Assert.Equal("changed@test.com", updated!.Email);
+        Assert.Null(updated.EmailVerifiedAt);
+    }
+
+    [Fact]
     public async Task Update_EmailAlreadyUsedByAnotherUser_Returns409()
     {
         var firstResponse = await _client.PostAsJsonAsync("/api/users", ValidCreateRequest("first@test.com") with { Phone = "0911111117" });

@@ -7,8 +7,23 @@ namespace BoardingHouse.Infrastructure.Repositories;
 
 public class UserRepository(AppDbContext context) : Repository<User>(context), IUserRepository
 {
-    public Task<User?> GetByIdForUpdateAsync(Guid id, CancellationToken cancellationToken = default) =>
-        Context.Users.FromSql($"SELECT * FROM users WHERE id = {id} FOR UPDATE").FirstOrDefaultAsync(cancellationToken);
+    public async Task<User?> GetByIdForUpdateAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        // The JWT handler may already track this user (cache miss): a query returns that instance with the values read
+        // before the lock, so reload it from the locked row
+        var trackedBefore = Context.Users.Local.Any(u => u.Id == id);
+
+        var user = await Context.Users
+            .FromSql($"SELECT * FROM users WHERE id = {id} FOR UPDATE")
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (user is not null && trackedBefore)
+        {
+            await Context.Entry(user).ReloadAsync(cancellationToken);
+        }
+
+        return user;
+    }
 
     public Task<User?> GetByEmailAsync(string email, CancellationToken cancellationToken = default) =>
         Context.Users.FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == email.ToLower(), cancellationToken);
