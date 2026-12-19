@@ -19,6 +19,7 @@ using BoardingHouse.Application.DTOs.Rooms;
 using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.Listing;
+using BoardingHouse.Application.Services.EmailVerification;
 
 namespace BoardingHouse.IntegrationTests.Controllers;
 
@@ -100,6 +101,38 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
         Assert.NotNull(body);
         Assert.Equal("user@test.com", body!.Email);
         Assert.True(body.IsActive);
+    }
+
+    [Fact]
+    public async Task Create_WithEmail_SendsConfirmationLink_AndUserCanLogInAtOnce()
+    {
+        var created = await CreateUserAsync(ValidCreateRequest());
+
+        Assert.Null(created.EmailVerifiedAt);
+        Assert.False(created.AwaitingEmailVerification);
+        var mail = Assert.Single(factory.Email.Sent);
+        Assert.Equal("user@test.com", mail.To);
+        Assert.Equal(EmailVerificationTemplates.ConfirmationSubject, mail.Subject);
+
+        var login = await factory.CreateClient().PostAsJsonAsync("/api/auth/login",
+            new LoginRequest { Identifier = "user@test.com", Password = "password123" });
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+
+        var verify = await _client.PostAsJsonAsync("/api/auth/verify-email",
+            new VerifyEmailRequest { Token = EmailVerificationApiFactory.TokenIn(mail) });
+        Assert.Equal(HttpStatusCode.NoContent, verify.StatusCode);
+
+        var user = (await (await _client.GetAsync($"/api/users/{created.Id}")).Content
+            .ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!;
+        Assert.NotNull(user.EmailVerifiedAt);
+    }
+
+    [Fact]
+    public async Task Create_WithoutEmail_SendsNothing()
+    {
+        await CreateUserAsync(ValidCreateRequest() with { Email = null });
+
+        Assert.Empty(factory.Email.Sent);
     }
 
     [Fact]
@@ -569,7 +602,7 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
-    public async Task Update_EmailOfAVerifiedUser_DropsTheVerification()
+    public async Task Update_EmailOfAVerifiedUser_DropsTheVerificationAndMailsTheNewAddress()
     {
         using (var scope = factory.Services.CreateScope())
         {
@@ -585,6 +618,8 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
         var updated = (await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())?.Data;
         Assert.Equal("changed@test.com", updated!.Email);
         Assert.Null(updated.EmailVerifiedAt);
+        var mail = Assert.Single(factory.Email.Sent, m => m.To == "changed@test.com");
+        Assert.Equal(EmailVerificationTemplates.ConfirmationSubject, mail.Subject);
     }
 
     [Fact]

@@ -13,6 +13,11 @@ public class EmailVerificationTokenRepository(AppDbContext context) : IEmailVeri
     public Task<EmailVerificationToken?> GetByUserIdAsync(Guid userId, CancellationToken cancellationToken = default) =>
         context.EmailVerificationTokens.FirstOrDefaultAsync(t => t.UserId == userId, cancellationToken);
 
+    public Task<EmailVerificationToken?> GetByUserIdForUpdateAsync(Guid userId, CancellationToken cancellationToken = default) =>
+        context.EmailVerificationTokens
+            .FromSql($"SELECT * FROM email_verification_tokens WHERE user_id = {userId} FOR UPDATE")
+            .FirstOrDefaultAsync(cancellationToken);
+
     public Task<EmailVerificationToken?> GetByTokenHashForUpdateAsync(string tokenHash, CancellationToken cancellationToken = default) =>
         context.EmailVerificationTokens
             .FromSql($"SELECT * FROM email_verification_tokens WHERE token_hash = {tokenHash} FOR UPDATE")

@@ -22,6 +22,7 @@ using BoardingHouse.Application.DTOs.TenantProfiles;
 using BoardingHouse.Application.DTOs.Tenants;
 using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Services;
+using BoardingHouse.Application.Services.EmailVerification;
 
 namespace BoardingHouse.IntegrationTests.Controllers;
 
@@ -219,6 +220,35 @@ public class TenantsControllerIntegrationTests(PostgresApiFactory factory)
         var tenant = await CreateTenantAsync(_admin, ValidCreateRequest(_organizationA) with { Email = " Tenant@Test.COM " });
 
         Assert.Equal("tenant@test.com", tenant.Email);
+    }
+
+    [Fact]
+    public async Task Create_WithEmail_SendsConfirmationLink_AndLookupShowsWhenItIsConfirmed()
+    {
+        await CreateTenantAsync(_admin, ValidCreateRequest(_organizationA) with { Email = "tenant@test.com" });
+
+        var mail = Assert.Single(factory.Email.Sent);
+        Assert.Equal("tenant@test.com", mail.To);
+        Assert.Equal(EmailVerificationTemplates.ConfirmationSubject, mail.Subject);
+        Assert.False((await ReadDataAsync<TenantLookupResponse>(
+            await _admin.GetAsync($"{Url}/lookup?email=tenant@test.com"))).EmailVerified);
+
+        var login = await LoginAsync(factory.CreateClient(), new LoginRequest { Identifier = "tenant@test.com", Password = Password });
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+
+        var verify = await _admin.PostAsJsonAsync("/api/auth/verify-email",
+            new VerifyEmailRequest { Token = EmailVerificationApiFactory.TokenIn(mail) });
+        Assert.Equal(HttpStatusCode.NoContent, verify.StatusCode);
+        Assert.True((await ReadDataAsync<TenantLookupResponse>(
+            await _admin.GetAsync($"{Url}/lookup?email=tenant@test.com"))).EmailVerified);
+    }
+
+    [Fact]
+    public async Task Create_WithoutEmail_SendsNothing()
+    {
+        await CreateTenantAsync(_admin, ValidCreateRequest(_organizationA));
+
+        Assert.Empty(factory.Email.Sent);
     }
 
     [Fact]

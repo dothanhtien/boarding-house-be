@@ -11,6 +11,7 @@ public class RecurringJobRegistry(IRecurringJobManager recurringJobManager) : IH
     public const string GenerateDueInvoices = "generate-due-invoices";
     public const string VoidExpiredOnlinePayments = "void-expired-online-payments";
     public const string SyncTasks = "sync-tasks";
+    public const string ReleaseUnverifiedAccounts = "release-unverified-accounts";
 
     private static readonly RecurringJobOptions UtcOptions = new() { TimeZone = TimeZoneInfo.Utc };
 
@@ -44,6 +45,12 @@ public class RecurringJobRegistry(IRecurringJobManager recurringJobManager) : IH
             SyncTasks,
             job => job.RunAsync(CancellationToken.None),
             "*/15 * * * *",
+            UtcOptions);
+
+        recurringJobManager.AddOrUpdate<ReleaseUnverifiedAccountsJob>(
+            ReleaseUnverifiedAccounts,
+            job => job.RunAsync(CancellationToken.None),
+            "0 18 * * *",
             UtcOptions);
 
         return Task.CompletedTask;

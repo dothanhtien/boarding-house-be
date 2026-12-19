@@ -347,7 +347,7 @@ public class LeaseService(
             return [];
         }
 
-        var users = await userRepository.ListByIdsAsync(userIds, cancellationToken);
+        var users = await userRepository.ListByIdsForShareAsync(userIds, cancellationToken);
         var foundIds = users.Select(u => u.Id).ToHashSet();
         var missing = userIds.FirstOrDefault(id => !foundIds.Contains(id));
         if (missing != Guid.Empty)
