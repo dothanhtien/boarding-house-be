@@ -88,4 +88,26 @@ public class UserRepositoryIntegrationTests(PostgresContainerFixture fixture)
 
         Assert.NotNull(deletedAt);
     }
+
+    [Fact]
+    public async Task GetByIdForUpdateAsync_UserTrackedBefore_ReturnsTheLockedRowValues()
+    {
+        await using var context = fixture.CreateContext();
+        var user = User.Register(EmailAddress.Create("old@test.com"), null, "hash", "A", SentinelActors.System);
+        context.Users.Add(user);
+        await context.SaveChangesAsync();
+
+        await using (var other = fixture.CreateContext())
+        {
+            var copy = await other.Users.SingleAsync(u => u.Id == user.Id);
+            copy.ChangeEmail(EmailAddress.Create("new@test.com"));
+            await other.SaveChangesAsync();
+        }
+
+        await using var transaction = await context.Database.BeginTransactionAsync();
+        var locked = await new UserRepository(context).GetByIdForUpdateAsync(user.Id);
+
+        Assert.Same(user, locked);
+        Assert.Equal("new@test.com", locked!.Email);
+    }
 }

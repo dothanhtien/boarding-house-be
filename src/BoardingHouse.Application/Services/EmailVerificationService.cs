@@ -82,15 +82,12 @@ public class EmailVerificationService(
         // Token, then user: the release job locks in the same order
         var userId = await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
-            var now = DateTimeOffset.UtcNow;
             var token = await tokenRepository.GetByTokenHashForUpdateAsync(hash, ct);
-            if (token is null || token.IsExpired(now))
-            {
-                throw new AppValidationException(InvalidLinkMessage);
-            }
+            var user = token is null ? null : await userRepository.GetByIdForUpdateAsync(token.UserId, ct);
 
-            var user = await userRepository.GetByIdForUpdateAsync(token.UserId, ct);
-            if (user is null || !token.IsFor(user.Email))
+            // Read after both locks: time spent waiting for them must not stretch the link's lifetime
+            var now = DateTimeOffset.UtcNow;
+            if (token is null || user is null || token.IsExpired(now) || !token.IsFor(user.Email))
             {
                 throw new AppValidationException(InvalidLinkMessage);
             }
