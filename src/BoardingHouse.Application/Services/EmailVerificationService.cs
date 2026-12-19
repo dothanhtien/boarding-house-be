@@ -1,0 +1,121 @@
+using Microsoft.Extensions.Options;
+using BoardingHouse.Application.DTOs.Auth;
+using BoardingHouse.Application.Exceptions;
+using BoardingHouse.Application.Jobs;
+using BoardingHouse.Application.Persistence;
+using BoardingHouse.Application.Repositories;
+using BoardingHouse.Application.Services.BackgroundJobs;
+using BoardingHouse.Application.Services.EmailVerification;
+using BoardingHouse.Application.Services.Messaging;
+using BoardingHouse.Domain.Common;
+using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Messaging;
+
+namespace BoardingHouse.Application.Services;
+
+public class EmailVerificationService(
+    IUserRepository userRepository,
+    IEmailVerificationTokenRepository tokenRepository,
+    IUnitOfWork unitOfWork,
+    IMessageDispatcher messageDispatcher,
+    IBackgroundJobQueue backgroundJobQueue,
+    EmailVerificationThrottle throttle,
+    IOptions<EmailVerificationOptions> options,
+    ILogger<EmailVerificationService> logger) : IEmailVerificationService
+{
+    public const string InvalidLinkMessage = "Verification link is invalid or expired";
+    public const string TooManyEmailsMessage = "Too many verification emails, please try again later";
+
+    public async Task<VerificationEmail?> StageAsync(User user, MessageKind kind, CancellationToken cancellationToken = default)
+    {
+        if (user.Email is null || user.EmailVerifiedAt is not null)
+        {
+            return null;
+        }
+
+        var (token, hash) = VerificationTokens.Generate();
+        var now = DateTimeOffset.UtcNow;
+
+        var existing = await tokenRepository.GetByUserIdAsync(user.Id, cancellationToken);
+        if (existing is null)
+        {
+            await tokenRepository.AddAsync(EmailVerificationToken.Issue(user.Id, user.Email, hash, now), cancellationToken);
+        }
+        else
+        {
+            existing.Reissue(user.Email, hash, now);
+        }
+
+        return new VerificationEmail(user.Id, user.Email, token, kind);
+    }
+
+    public async Task SendAfterRegistrationAsync(
+        VerificationEmail email, string? ipAddress, CancellationToken cancellationToken = default)
+    {
+        if (!(await throttle.TryAcquireAsync(email.Address, ipAddress, cancellationToken)).Allowed)
+        {
+            logger.LogWarning(
+                "Verification email not sent after registration: limit reached ({UserId}, {IpAddress})",
+                email.UserId, ipAddress);
+            return;
+        }
+
+        await SendAsync(email, cancellationToken);
+    }
+
+    public async Task SendAsync(VerificationEmail email, CancellationToken cancellationToken = default)
+    {
+        var link = EmailVerificationTemplates.BuildLink(options.Value.LinkUrl, email.Token);
+        var result = await messageDispatcher.SendEmailAsync(
+            EmailVerificationTemplates.Build(email, link), email.Kind, email.UserId, cancellationToken);
+
+        if (result != MessageDeliveryResult.Sent)
+        {
+            logger.LogWarning("{Kind} email for user {UserId} not sent: {Result}", email.Kind, email.UserId, result);
+        }
+    }
+
+    public async Task VerifyAsync(VerifyEmailRequest request, CancellationToken cancellationToken = default)
+    {
+        var hash = VerificationTokens.Hash(request.Token);
+
+        // Token, then user: the release job locks in the same order
+        var userId = await unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var token = await tokenRepository.GetByTokenHashForUpdateAsync(hash, ct);
+            if (token is null || token.IsExpired(now))
+            {
+                throw new AppValidationException(InvalidLinkMessage);
+            }
+
+            var user = await userRepository.GetByIdForUpdateAsync(token.UserId, ct);
+            if (user is null || !token.IsFor(user.Email))
+            {
+                throw new AppValidationException(InvalidLinkMessage);
+            }
+
+            user.VerifyEmail(now);
+            tokenRepository.Remove(token);
+            return user.Id;
+        }, cancellationToken);
+
+        logger.LogInformation("Email verified ({UserId})", userId);
+    }
+
+    public async Task ResendAsync(
+        ResendVerificationEmailRequest request, string? ipAddress, CancellationToken cancellationToken = default)
+    {
+        var email = EmailAddress.Create(request.Email).Value;
+
+        var attempt = await throttle.TryAcquireAsync(email, ipAddress, cancellationToken);
+        if (!attempt.Allowed)
+        {
+            logger.LogWarning(
+                "Verification email resend rejected: limit reached ({Email}, {IpAddress})", EmailAddress.Mask(email), ipAddress);
+            throw new AppTooManyRequestsException(TooManyEmailsMessage, attempt.RetryAfter);
+        }
+
+        backgroundJobQueue.Enqueue<SendVerificationEmailJob>(job => job.RunAsync(email, CancellationToken.None));
+    }
+}
