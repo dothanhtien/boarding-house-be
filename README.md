@@ -409,6 +409,8 @@ link mailed to them. Users created by an admin or staff, and users who registere
 A user created with an email by an admin (`POST /api/users`) or by staff (`POST /api/tenants`) gets a "Confirm your
 email address" mail with the same kind of link: they can log in at once, and opening it only sets `emailVerifiedAt`
 (`emailVerified` in the tenant lookup / detail). This mail is sent whatever `Auth:RequireEmailVerification` says.
+An admin who changes a user's email (`PATCH /api/users/{id}`) mails a link to the new address the same way (a
+self-registered user still waiting gets the "Verify" mail, and can log in with the new email once they open it).
 
 | Endpoint | Body | Result |
 | --- | --- | --- |
@@ -423,17 +425,17 @@ email address" mail with the same kind of link: they can log in at once, and ope
   an address with or without an account; the mail sent at registration counts toward its address too, so right after
   registering a resend gets `429`. `429` carries `Retry-After` (seconds), `retryAfterSeconds` and
   `errorCode: "rate_limited"`. Registration over a limit still creates the account, without a mail.
-- An account that registered itself and never verified its email is released after
-  `EmailVerification:UnverifiedAccountRetention` (7 days) by the `release-unverified-accounts` job, unless it ever
-  logged in (by phone) or is used by a lease, an organization, a role or a tenant profile: it is soft-deleted, so its
-  email and phone can register again.
+- An account that registered itself and never verified its email is released
+  `EmailVerification:UnverifiedAccountRetention` (7 days) after it was created or last edited by an admin, by the
+  `release-unverified-accounts` job, unless it ever logged in (by phone) or is used by a lease, an organization, a
+  role or a tenant profile: it is soft-deleted, so its email and phone can register again.
 
 | Setting | Env var (`docker-compose.deploy.yml`) | Default | Meaning |
 | --- | --- | --- | --- |
 | `Auth:RequireEmailVerification` | `AUTH_REQUIRE_EMAIL_VERIFICATION` | `true` (`false` in `docker-compose.deploy.yml`) | Turns the rule on. Needs `Email:Mode` `DryRun` or `Smtp`, otherwise the API does not start. |
 | `EmailVerification:LinkUrl` | `EMAIL_VERIFICATION_LINK_URL` | `http://localhost:3000/verify-email` in `Development` | Frontend verification page: absolute `https` URL (`http` only on localhost). Required unless `Email:Mode = Disabled`. |
 | `EmailVerification:Limits:ResendCooldown` / `DailyPerEmail` / `HourlyPerIp` | — | `00:01:00` / `5` / `20` | The limits above. |
-| `EmailVerification:UnverifiedAccountRetention` | — | `7.00:00:00` | How long an unverified self-registered account keeps its email / phone (at least 1 day). |
+| `EmailVerification:UnverifiedAccountRetention` | — | `7.00:00:00` | How long an unverified self-registered account keeps its email / phone after its creation or last edit (at least 1 day). |
 
 ## Background jobs
 
@@ -456,7 +458,7 @@ Jobs (all cron expressions are in **UTC**, the same "today" as the rest of the b
 | `generate-due-invoices` | `30 0 * * *` (00:30 UTC daily) | In organizations with `auto_generate_invoices`, creates this month's invoice of every lease whose billing day is today or earlier and that has none yet; records one `invoice_generation_runs` row per organization with the leases it skipped and why. |
 | `void-expired-online-payments` | `*/10 * * * *` (every 10 minutes) | Voids online gateway payments (VNPay, MoMo) still `PENDING` 30 minutes after they were created (15-minute link + 15 minutes for a late IPN), so the tenant can start a new one. |
 | `sync-tasks` | `*/15 * * * *` (every 15 minutes) | Opens, refreshes and resolves every organization's system tasks (missing utility readings, overdue invoices, leases ending within 30 days). |
-| `release-unverified-accounts` | `0 18 * * *` (18:00 UTC daily, 01:00 Vietnam time) | Soft-deletes self-registered accounts whose email was not verified within `EmailVerification:UnverifiedAccountRetention` and that nothing uses, so their email / phone can register again. |
+| `release-unverified-accounts` | `0 18 * * *` (18:00 UTC daily, 01:00 Vietnam time) | Soft-deletes self-registered accounts whose email was not verified within `EmailVerification:UnverifiedAccountRetention` of their creation or last edit and that nothing uses, so their email / phone can register again. |
 
 - **Dashboard** (`/hangfire`) requires the `background-job:manage` permission — by default only `platform_admin` has
   it. Log in first (e.g. `POST /api/auth/login` from Scalar on the same host) so the browser sends the `accessToken`

@@ -602,7 +602,7 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
-    public async Task Update_EmailOfAVerifiedUser_DropsTheVerification()
+    public async Task Update_EmailOfAVerifiedUser_DropsTheVerificationAndMailsTheNewAddress()
     {
         using (var scope = factory.Services.CreateScope())
         {
@@ -618,6 +618,8 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
         var updated = (await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())?.Data;
         Assert.Equal("changed@test.com", updated!.Email);
         Assert.Null(updated.EmailVerifiedAt);
+        var mail = Assert.Single(factory.Email.Sent, m => m.To == "changed@test.com");
+        Assert.Equal(EmailVerificationTemplates.ConfirmationSubject, mail.Subject);
     }
 
     [Fact]

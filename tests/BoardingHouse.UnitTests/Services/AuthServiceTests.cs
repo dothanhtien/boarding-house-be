@@ -41,6 +41,19 @@ public class AuthServiceTests
         _userRepository
             .Setup(r => r.AddAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()))
             .Callback<User, CancellationToken>((user, _) => _users[user.Id] = user);
+        _userRepository
+            .Setup(r => r.GetByIdForUpdateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid id, CancellationToken _) => _users.GetValueOrDefault(id));
+        // Like UnitOfWork: run the operation, then save
+        _unitOfWork
+            .Setup(u => u.ExecuteInTransactionAsync(
+                It.IsAny<Func<CancellationToken, Task<AuthTokens>>>(), It.IsAny<CancellationToken>()))
+            .Returns(async (Func<CancellationToken, Task<AuthTokens>> operation, CancellationToken ct) =>
+            {
+                var result = await operation(ct);
+                await _unitOfWork.Object.SaveChangesAsync(ct);
+                return result;
+            });
 
         _authService = new AuthService(
             _userRepository.Object,
@@ -186,6 +199,19 @@ public class AuthServiceTests
         Assert.Equal("refresh-token", response.Tokens.RefreshToken);
         Assert.InRange(response.Tokens.RefreshTokenExpiresAt, beforeCall.AddDays(7).AddSeconds(-5), beforeCall.AddDays(7).AddSeconds(5));
         Assert.NotNull(user.LastLoginAt);
+    }
+
+    [Fact]
+    public async Task LoginAsync_UserReleasedWhileLoggingIn_ThrowsAppUnauthorizedException_AndIssuesNoToken()
+    {
+        var user = TestEntities.New<User>(new { Phone = "0901234567", PasswordHash = Hasher.Hash("password1"), FullName = "Test User", CreatedBy = SentinelActors.System });
+        _userRepository.Setup(r => r.GetByPhoneAsync("0901234567", It.IsAny<CancellationToken>())).ReturnsAsync(user);
+
+        var request = new LoginRequest { Identifier = "0901234567", Password = "password1" };
+
+        await Assert.ThrowsAsync<AppUnauthorizedException>(() => _authService.LoginAsync(request, "127.0.0.1", "test-agent"));
+        _refreshTokenRepository.Verify(r => r.AddAsync(It.IsAny<RefreshToken>(), It.IsAny<CancellationToken>()), Times.Never);
+        Assert.Null(user.LastLoginAt);
     }
 
     [Fact]

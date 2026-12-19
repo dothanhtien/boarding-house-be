@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -6,6 +7,8 @@ using BoardingHouse.Api.Common;
 using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Jobs;
+using BoardingHouse.Application.Services.Caching;
+using BoardingHouse.Application.Services.EmailVerification;
 using BoardingHouse.Application.Services.Security;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
@@ -109,6 +112,48 @@ public class ReleaseUnverifiedAccountsJobTests(EmailVerificationApiFactory facto
         Assert.Null((await FindAsync(createdByStaff))!.DeletedAt);
     }
 
+    [Fact]
+    public async Task RunAsync_EmailFixedByAnAdminWithinRetention_MailsTheNewAddressAndKeepsTheAccount()
+    {
+        var user = await RegisterAsync("typo@example.com");
+        await MakeOlderAsync(user.Id, PastRetention);
+        var admin = await AdminClientAsync();
+        factory.Email.Reset();
+
+        var update = await admin.PatchAsJsonAsync($"/api/users/{user.Id}", new UpdateUserRequest { Email = "fixed@example.com" });
+        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+
+        var mail = Assert.Single(factory.Email.Sent);
+        Assert.Equal("fixed@example.com", mail.To);
+        Assert.Equal(EmailVerificationTemplates.VerificationSubject, mail.Subject);
+
+        await RunJobAsync();
+
+        Assert.Null((await FindAsync(user.Id))!.DeletedAt);
+        var verify = await _client.PostAsJsonAsync("/api/auth/verify-email",
+            new VerifyEmailRequest { Token = EmailVerificationApiFactory.TokenIn(mail) });
+        Assert.Equal(HttpStatusCode.NoContent, verify.StatusCode);
+    }
+
+    [Fact]
+    public async Task RunAsync_ReleasedUser_IsDroppedFromTheUserCache()
+    {
+        var user = await RegisterAsync("tenant@example.com");
+        await MakeOlderAsync(user.Id, PastRetention);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var cache = scope.ServiceProvider.GetRequiredService<IUserCache>();
+            await cache.SetAsync((await FindAsync(user.Id))!);
+        }
+
+        await RunJobAsync();
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            Assert.Null(await scope.ServiceProvider.GetRequiredService<IUserCache>().GetAsync(user.Id));
+        }
+    }
+
     private static RegisterRequest RegisterRequest(string email, string? phone = null) => new()
     {
         Email = email,
@@ -125,6 +170,22 @@ public class ReleaseUnverifiedAccountsJobTests(EmailVerificationApiFactory facto
         return (await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!;
     }
 
+    private async Task<HttpClient> AdminClientAsync()
+    {
+        var admin = await RegisterAsync("admin@example.com", "0900000099");
+        await factory.GrantPlatformAdminRoleAsync(admin.Id);
+
+        var client = factory.CreateClient();
+        var login = await client.PostAsJsonAsync("/api/auth/login",
+            new LoginRequest { Identifier = "0900000099", Password = Password });
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+
+        var accessToken = login.Headers.GetValues("Set-Cookie")
+            .Single(h => h.StartsWith("accessToken=", StringComparison.Ordinal)).Split(';')[0]["accessToken=".Length..];
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        return client;
+    }
+
     private async Task RunJobAsync()
     {
         using var scope = factory.Services.CreateScope();
@@ -136,7 +197,7 @@ public class ReleaseUnverifiedAccountsJobTests(EmailVerificationApiFactory facto
         using var scope = factory.Services.CreateScope();
         var createdAt = DateTimeOffset.UtcNow - age;
         await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database
-            .ExecuteSqlAsync($"UPDATE users SET created_at = {createdAt} WHERE id = {userId}");
+            .ExecuteSqlAsync($"UPDATE users SET created_at = {createdAt}, updated_at = CASE WHEN updated_at IS NULL THEN NULL ELSE {createdAt} END WHERE id = {userId}");
     }
 
     private async Task<User?> FindAsync(Guid userId)

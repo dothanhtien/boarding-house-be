@@ -96,9 +96,15 @@ public class AuthService(
             throw new AppForbiddenException(EmailNotVerifiedMessage) { ErrorCode = ErrorCodes.EmailNotVerified };
         }
 
-        user.RecordLogin(DateTimeOffset.UtcNow);
+        // Locked: the release job may be deleting this account now: a login that loses the race gets no tokens
+        var tokens = await unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            var lockedUser = await userRepository.GetByIdForUpdateAsync(user.Id, ct)
+                ?? throw new AppUnauthorizedException("Email/phone or password is invalid");
 
-        var tokens = await IssueTokensAsync(user, ipAddress, userAgent, cancellationToken);
+            lockedUser.RecordLogin(DateTimeOffset.UtcNow);
+            return await IssueTokensAsync(lockedUser, ipAddress, userAgent, ct);
+        }, cancellationToken);
 
         logger.LogInformation("User {UserId} logged in from {IpAddress}", user.Id, ipAddress);
 

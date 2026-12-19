@@ -25,6 +25,16 @@ public class UserRepository(AppDbContext context) : Repository<User>(context), I
         return user;
     }
 
+    public Task<User?> GetByIdForShareAsync(Guid id, CancellationToken cancellationToken = default) =>
+        Context.Users
+            .FromSql($"SELECT * FROM users WHERE id = {id} FOR SHARE")
+            .FirstOrDefaultAsync(cancellationToken);
+
+    public Task<List<User>> ListByIdsForShareAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default) =>
+        Context.Users
+            .FromSql($"SELECT * FROM users WHERE id = ANY({ids.ToArray()}) FOR SHARE")
+            .ToListAsync(cancellationToken);
+
     public Task<User?> GetByEmailAsync(string email, CancellationToken cancellationToken = default) =>
         Context.Users.FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == email.ToLower(), cancellationToken);
 
@@ -43,22 +53,23 @@ public class UserRepository(AppDbContext context) : Repository<User>(context), I
     public Task<bool> ExistsByPhoneExcludingUserAsync(string phone, Guid excludeUserId, CancellationToken cancellationToken = default) =>
         Context.Users.AnyAsync(u => u.Id != excludeUserId && u.Phone == phone, cancellationToken);
 
-    public Task<List<Guid>> ListReleasableUnverifiedIdsAsync(DateTimeOffset createdBefore, CancellationToken cancellationToken = default) =>
-        ReleasableUnverified(createdBefore).OrderBy(u => u.CreatedAt).Select(u => u.Id).ToListAsync(cancellationToken);
+    public Task<List<Guid>> ListReleasableUnverifiedIdsAsync(DateTimeOffset untouchedBefore, CancellationToken cancellationToken = default) =>
+        ReleasableUnverified(untouchedBefore).OrderBy(u => u.CreatedAt).Select(u => u.Id).ToListAsync(cancellationToken);
 
-    public Task<bool> IsReleasableUnverifiedAsync(Guid id, DateTimeOffset createdBefore, CancellationToken cancellationToken = default) =>
-        ReleasableUnverified(createdBefore).AnyAsync(u => u.Id == id, cancellationToken);
+    public Task<bool> IsReleasableUnverifiedAsync(Guid id, DateTimeOffset untouchedBefore, CancellationToken cancellationToken = default) =>
+        ReleasableUnverified(untouchedBefore).AnyAsync(u => u.Id == id, cancellationToken);
 
     public Task<List<User>> ListByIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default) =>
         Context.Users.Where(u => ids.Contains(u.Id)).ToListAsync(cancellationToken);
 
-    // Soft-deleted leases, memberships and profiles count too: the account was used
-    private IQueryable<User> ReleasableUnverified(DateTimeOffset createdBefore) =>
+    // Soft-deleted leases, memberships and profiles count too: the account was used. Counted from the last edit: an
+    // admin who fixed the email has just mailed a new link
+    private IQueryable<User> ReleasableUnverified(DateTimeOffset untouchedBefore) =>
         Context.Users.Where(u =>
             u.EmailVerificationRequired
             && u.EmailVerifiedAt == null
             && u.LastLoginAt == null
-            && u.CreatedAt < createdBefore
+            && (u.UpdatedAt ?? u.CreatedAt) < untouchedBefore
             && !Context.LeaseTenants.IgnoreQueryFilters().Any(t => t.UserId == u.Id)
             && !Context.OrganizationMembers.IgnoreQueryFilters().Any(m => m.UserId == u.Id)
             && !Context.TenantProfiles.IgnoreQueryFilters().Any(p => p.UserId == u.Id)

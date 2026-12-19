@@ -41,7 +41,7 @@ public class OrganizationMemberService(
             var (member, user, role) = await unitOfWork.ExecuteInTransactionAsync(async ct =>
             {
                 var organization = await GetAggregateForUpdateAsync(organizationId, ct);
-                var user = await userRepository.GetByIdAsync(request.UserId, ct)
+                var user = await userRepository.GetByIdForShareAsync(request.UserId, ct)
                     ?? throw new AppNotFoundException(NotFoundMessages.User(request.UserId));
                 var role = await GetRoleAsync(request.RoleId, ct);
                 var member = organization.AddMember(request.UserId, role, currentUserAccessor.RequiredUser.Id);

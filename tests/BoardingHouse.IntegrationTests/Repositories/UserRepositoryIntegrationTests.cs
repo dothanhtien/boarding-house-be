@@ -110,4 +110,32 @@ public class UserRepositoryIntegrationTests(PostgresContainerFixture fixture)
         Assert.Same(user, locked);
         Assert.Equal("new@test.com", locked!.Email);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LockedRead_WhileTheReleaseJobHoldsTheUser_WaitsForItAndReturnsNull(bool forShare)
+    {
+        await using var setup = fixture.CreateContext();
+        var user = User.Register(EmailAddress.Create("a@test.com"), null, "hash", "A", SentinelActors.System);
+        setup.Users.Add(user);
+        await setup.SaveChangesAsync();
+
+        await using var releasing = fixture.CreateContext();
+        await using var release = await releasing.Database.BeginTransactionAsync();
+        Assert.NotNull(await new UserRepository(releasing).GetByIdForUpdateAsync(user.Id));
+        await releasing.Database.ExecuteSqlAsync($"UPDATE users SET deleted_at = now() WHERE id = {user.Id}");
+
+        await using var writer = fixture.CreateContext();
+        await using var write = await writer.Database.BeginTransactionAsync();
+        var repository = new UserRepository(writer);
+        var read = forShare ? repository.GetByIdForShareAsync(user.Id) : repository.GetByIdForUpdateAsync(user.Id);
+
+        await Task.Delay(TimeSpan.FromMilliseconds(300));
+        Assert.False(read.IsCompleted);
+
+        await release.CommitAsync();
+
+        Assert.Null(await read);
+    }
 }

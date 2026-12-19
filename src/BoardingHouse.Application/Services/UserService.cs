@@ -20,6 +20,7 @@ namespace BoardingHouse.Application.Services;
 public class UserService(
     IUserRepository userRepository,
     ITenantProfileRepository tenantProfileRepository,
+    IEmailVerificationTokenRepository emailVerificationTokenRepository,
     IRoleRepository roleRepository,
     IPermissionService permissionService,
     IUserQueries userQueries,
@@ -108,14 +109,17 @@ public class UserService(
 
     public async Task<UserResponse> UpdateAsync(Guid id, UpdateUserRequest request, CancellationToken cancellationToken = default)
     {
+        VerificationEmail? newEmailLink;
         try
         {
-            // Locked like EmailVerificationService.VerifyAsync: a verification committed after an unlocked read would
-            // survive a change of email, since EF only writes EmailVerifiedAt when this read saw it set
-            await unitOfWork.ExecuteInTransactionAsync(async ct =>
+            // Locked like EmailVerificationService.VerifyAsync, token then user: a verification committed after an
+            // unlocked read would survive a change of email, since EF only writes EmailVerifiedAt when this read saw it set
+            newEmailLink = await unitOfWork.ExecuteInTransactionAsync(async ct =>
             {
+                await emailVerificationTokenRepository.GetByUserIdForUpdateAsync(id, ct);
                 var user = await userRepository.GetByIdForUpdateAsync(id, ct)
                     ?? throw new AppNotFoundException(NotFoundMessages.User(id));
+                var previousEmail = user.Email;
 
                 if (request.Email.IsSet)
                 {
@@ -149,6 +153,14 @@ public class UserService(
 
                 request.FullName.ApplyIfSet(v => user.Rename(v!));
                 request.IsActive.ApplyIfSet(user.SetActive);
+
+                if (user.Email == previousEmail)
+                {
+                    return null;
+                }
+
+                var kind = user.EmailVerificationRequired ? MessageKind.EmailVerification : MessageKind.EmailConfirmation;
+                return await emailVerificationService.StageAsync(user, kind, ct);
             }, cancellationToken);
         }
         catch (UniqueConstraintViolationException)
@@ -160,6 +172,11 @@ public class UserService(
         await userCache.InvalidateAsync(id, cancellationToken);
 
         logger.LogInformation("User updated ({UserId})", id);
+
+        if (newEmailLink is not null)
+        {
+            await emailVerificationService.SendAsync(newEmailLink, CancellationToken.None);
+        }
 
         return await GetSavedAsync(id, cancellationToken);
     }

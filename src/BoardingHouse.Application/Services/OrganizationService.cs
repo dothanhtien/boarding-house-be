@@ -38,28 +38,31 @@ public class OrganizationService(
 
     public async Task<OrganizationResponse> CreateAsync(CreateOrganizationRequest request, CancellationToken cancellationToken = default)
     {
-        var owner = await userRepository.GetByIdAsync(request.OwnerId, cancellationToken)
-            ?? throw new AppNotFoundException(NotFoundMessages.User(request.OwnerId));
+        var (organization, owner, ownerRole) = await unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            var owner = await userRepository.GetByIdForShareAsync(request.OwnerId, ct)
+                ?? throw new AppNotFoundException(NotFoundMessages.User(request.OwnerId));
 
-        var ownerRole = await GetOrganizationRoleAsync(RoleSlugs.OrganizationAdmin, cancellationToken);
+            var ownerRole = await GetOrganizationRoleAsync(RoleSlugs.OrganizationAdmin, ct);
 
-        var organization = Organization.Create(
-            new OrganizationDetails(
-                request.Name,
-                request.TaxCode,
-                PhoneNumber.CreateOptional(request.Phone),
-                EmailAddress.CreateOptional(request.Email),
-                request.Province,
-                request.District,
-                request.Ward,
-                request.Address,
-                IsActive: true),
-            request.OwnerId,
-            ownerRole,
-            currentUserAccessor.RequiredUser.Id);
+            var organization = Organization.Create(
+                new OrganizationDetails(
+                    request.Name,
+                    request.TaxCode,
+                    PhoneNumber.CreateOptional(request.Phone),
+                    EmailAddress.CreateOptional(request.Email),
+                    request.Province,
+                    request.District,
+                    request.Ward,
+                    request.Address,
+                    IsActive: true),
+                request.OwnerId,
+                ownerRole,
+                currentUserAccessor.RequiredUser.Id);
 
-        await organizationRepository.AddAsync(organization, cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+            await organizationRepository.AddAsync(organization, ct);
+            return (organization, owner, ownerRole);
+        }, cancellationToken);
 
         await organizationMembershipCache.InvalidateAsync(request.OwnerId, cancellationToken);
 
@@ -98,7 +101,7 @@ public class OrganizationService(
                 return [];
             }
 
-            _ = await userRepository.GetByIdAsync(ownerId, ct)
+            _ = await userRepository.GetByIdForShareAsync(ownerId, ct)
                 ?? throw new AppNotFoundException(NotFoundMessages.User(ownerId));
 
             var ownerRole = await GetOrganizationRoleAsync(RoleSlugs.OrganizationAdmin, ct);

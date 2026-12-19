@@ -138,19 +138,22 @@ public class TenantService(
     public async Task<TenantProfileResponse> UpdateProfileAsync(
         Guid userId, UpdateTenantProfileRequest request, CancellationToken cancellationToken = default)
     {
-        var user = await userRepository.GetByIdAsync(userId, cancellationToken)
-            ?? throw new AppNotFoundException(NotFoundMessages.Tenant(userId));
-
         var scope = await organizationScopeAccessor.GetScopeAsync(
             PermissionResources.Tenant, PermissionActions.Update, cancellationToken);
 
-        if (!scope.IsUnrestricted
-            && !await leaseRepository.ExistsTenantInOrganizationsAsync(userId, scope.OrganizationIds, cancellationToken))
+        var profile = await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
-            throw new AppNotFoundException(NotFoundMessages.Tenant(userId));
-        }
+            _ = await userRepository.GetByIdForShareAsync(userId, ct)
+                ?? throw new AppNotFoundException(NotFoundMessages.Tenant(userId));
 
-        var profile = await tenantProfileService.UpsertAsync(userId, request, cancellationToken);
+            if (!scope.IsUnrestricted
+                && !await leaseRepository.ExistsTenantInOrganizationsAsync(userId, scope.OrganizationIds, ct))
+            {
+                throw new AppNotFoundException(NotFoundMessages.Tenant(userId));
+            }
+
+            return await tenantProfileService.UpsertAsync(userId, request, ct);
+        }, cancellationToken);
 
         logger.LogInformation("Tenant profile updated by staff ({UserId})", userId);
 
