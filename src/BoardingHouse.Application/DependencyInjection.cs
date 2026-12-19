@@ -69,6 +69,7 @@ public static class DependencyInjection
         services.AddScoped<VoidExpiredOnlinePaymentsJob>();
         services.AddScoped<SyncTasksJob>();
         services.AddScoped<SendVerificationEmailJob>();
+        services.AddScoped<ReleaseUnverifiedAccountsJob>();
 
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
 

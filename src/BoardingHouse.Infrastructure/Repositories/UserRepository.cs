@@ -43,6 +43,24 @@ public class UserRepository(AppDbContext context) : Repository<User>(context), I
     public Task<bool> ExistsByPhoneExcludingUserAsync(string phone, Guid excludeUserId, CancellationToken cancellationToken = default) =>
         Context.Users.AnyAsync(u => u.Id != excludeUserId && u.Phone == phone, cancellationToken);
 
+    public Task<List<Guid>> ListReleasableUnverifiedIdsAsync(DateTimeOffset createdBefore, CancellationToken cancellationToken = default) =>
+        ReleasableUnverified(createdBefore).OrderBy(u => u.CreatedAt).Select(u => u.Id).ToListAsync(cancellationToken);
+
+    public Task<bool> IsReleasableUnverifiedAsync(Guid id, DateTimeOffset createdBefore, CancellationToken cancellationToken = default) =>
+        ReleasableUnverified(createdBefore).AnyAsync(u => u.Id == id, cancellationToken);
+
     public Task<List<User>> ListByIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default) =>
         Context.Users.Where(u => ids.Contains(u.Id)).ToListAsync(cancellationToken);
+
+    // Soft-deleted leases, memberships and profiles count too: the account was used
+    private IQueryable<User> ReleasableUnverified(DateTimeOffset createdBefore) =>
+        Context.Users.Where(u =>
+            u.EmailVerificationRequired
+            && u.EmailVerifiedAt == null
+            && u.LastLoginAt == null
+            && u.CreatedAt < createdBefore
+            && !Context.LeaseTenants.IgnoreQueryFilters().Any(t => t.UserId == u.Id)
+            && !Context.OrganizationMembers.IgnoreQueryFilters().Any(m => m.UserId == u.Id)
+            && !Context.TenantProfiles.IgnoreQueryFilters().Any(p => p.UserId == u.Id)
+            && !Context.UserRoles.IgnoreQueryFilters().Any(r => r.UserId == u.Id));
 }
