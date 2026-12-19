@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Moq;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
@@ -10,6 +11,8 @@ using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services;
+using BoardingHouse.Application.Services.EmailVerification;
+using BoardingHouse.Domain.Messaging;
 using BoardingHouse.Infrastructure.Services.Security;
 
 namespace BoardingHouse.UnitTests.Services;
@@ -21,6 +24,9 @@ public class AuthServiceTests
     private readonly Mock<ITokenService> _tokenService = new();
     private readonly Mock<IUnitOfWork> _unitOfWork = new();
     private readonly Mock<IUserQueries> _userQueries = new();
+    private readonly Mock<IEmailVerificationService> _emailVerification = new();
+    private readonly Mock<IOptions<AuthOptions>> _authOptions = new();
+    private AuthOptions _auth = new() { RequireEmailVerification = false };
     private readonly Dictionary<Guid, User> _users = [];
     private static readonly BcryptPasswordHasher Hasher = new(workFactor: 4);
     private readonly AuthService _authService;
@@ -28,6 +34,7 @@ public class AuthServiceTests
     public AuthServiceTests()
     {
         _tokenService.SetupGet(t => t.RefreshTokenLifetime).Returns(TimeSpan.FromDays(7));
+        _authOptions.SetupGet(o => o.Value).Returns(() => _auth);
         _userQueries
             .Setup(q => q.GetAsync(It.IsAny<Guid>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid id, DateOnly _, CancellationToken _) => _users.TryGetValue(id, out var user) ? ResponseOf(user) : null);
@@ -42,6 +49,8 @@ public class AuthServiceTests
             _unitOfWork.Object,
             _tokenService.Object,
             Hasher,
+            _emailVerification.Object,
+            _authOptions.Object,
             NullLogger<AuthService>.Instance);
     }
 
@@ -70,7 +79,7 @@ public class AuthServiceTests
             FullName = "Test User"
         };
 
-        await Assert.ThrowsAsync<AppConflictException>(() => _authService.RegisterAsync(request));
+        await Assert.ThrowsAsync<AppConflictException>(() => _authService.RegisterAsync(request, null));
         _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -89,7 +98,7 @@ public class AuthServiceTests
             FullName = "Test User"
         };
 
-        var response = await _authService.RegisterAsync(request);
+        var response = await _authService.RegisterAsync(request, null);
 
         Assert.Equal("new@test.com", response.Email);
         Assert.Equal("Test User", response.FullName);
@@ -327,7 +336,7 @@ public class AuthServiceTests
             Password = "password",
             PasswordConfirmation = "password",
             FullName = "Test User"
-        });
+        }, null);
 
         Assert.Null(response.Email);
         Assert.Equal("0900000000", response.Phone);
@@ -348,9 +357,114 @@ public class AuthServiceTests
             Password = "password",
             PasswordConfirmation = "password",
             FullName = "Test User"
-        });
+        }, null);
 
         Assert.Equal("0912345678", response.Phone);
         _userRepository.Verify(r => r.ExistsByEmailOrPhoneAsync("user@test.com", "0912345678", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task RegisterAsync_EmailVerificationRequired_StagesTheLinkBeforeTheSaveAndSendsItAfter()
+    {
+        _auth = new AuthOptions { RequireEmailVerification = true };
+        var order = new List<string>();
+        _emailVerification
+            .Setup(s => s.StageAsync(It.IsAny<User>(), MessageKind.EmailVerification, It.IsAny<CancellationToken>()))
+            .Callback(() => order.Add("stage"))
+            .ReturnsAsync((User u, MessageKind kind, CancellationToken _) => new VerificationEmail(u.Id, u.Email!, "token", kind));
+        _unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).Callback(() => order.Add("save")).ReturnsAsync(1);
+        _emailVerification
+            .Setup(s => s.SendAfterRegistrationAsync(It.IsAny<VerificationEmail>(), "203.0.113.7", It.IsAny<CancellationToken>()))
+            .Callback(() => order.Add("send"));
+
+        await _authService.RegisterAsync(new RegisterRequest
+        {
+            Email = "new@test.com",
+            Password = "password",
+            PasswordConfirmation = "password",
+            FullName = "Test User"
+        }, "203.0.113.7");
+
+        Assert.Equal(["stage", "save", "send"], order);
+        _userRepository.Verify(r => r.AddAsync(
+            It.Is<User>(u => u.EmailVerificationRequired && u.IsAwaitingEmailVerification), It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
+    public async Task RegisterAsync_PhoneOnly_SendsNothing()
+    {
+        _auth = new AuthOptions { RequireEmailVerification = true };
+
+        await _authService.RegisterAsync(new RegisterRequest
+        {
+            Phone = "0900000000",
+            Password = "password",
+            PasswordConfirmation = "password",
+            FullName = "Test User"
+        }, null);
+
+        _emailVerification.VerifyNoOtherCalls();
+        _userRepository.Verify(r => r.AddAsync(
+            It.Is<User>(u => !u.EmailVerificationRequired), It.IsAny<CancellationToken>()));
+    }
+
+    [Fact]
+    public async Task RegisterAsync_VerificationNotRequired_SendsNothing()
+    {
+        await _authService.RegisterAsync(new RegisterRequest
+        {
+            Email = "new@test.com",
+            Password = "password",
+            PasswordConfirmation = "password",
+            FullName = "Test User"
+        }, null);
+
+        _emailVerification.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task LoginAsync_WithAnEmailAwaitingVerification_IsForbiddenWithAnErrorCode()
+    {
+        var user = User.Register(
+            EmailAddress.Create("user@test.com"), PhoneNumber.Create("0912345678"), Hasher.Hash("password1"), "Test User",
+            SentinelActors.SelfRegistration, requireEmailVerification: true);
+        _userRepository.Setup(r => r.GetByEmailAsync("user@test.com", It.IsAny<CancellationToken>())).ReturnsAsync(user);
+
+        var ex = await Assert.ThrowsAsync<AppForbiddenException>(() =>
+            _authService.LoginAsync(new LoginRequest { Identifier = "user@test.com", Password = "password1" }, null, null));
+
+        Assert.Equal(AuthService.EmailNotVerifiedMessage, ex.Message);
+        Assert.Equal(ErrorCodes.EmailNotVerified, ex.ErrorCode);
+        Assert.Null(user.LastLoginAt);
+    }
+
+    [Fact]
+    public async Task LoginAsync_WithAnEmailAwaitingVerification_WrongPassword_StaysUnauthorized()
+    {
+        var user = User.Register(
+            EmailAddress.Create("user@test.com"), null, Hasher.Hash("password1"), "Test User",
+            SentinelActors.SelfRegistration, requireEmailVerification: true);
+        _userRepository.Setup(r => r.GetByEmailAsync("user@test.com", It.IsAny<CancellationToken>())).ReturnsAsync(user);
+
+        await Assert.ThrowsAsync<AppUnauthorizedException>(() =>
+            _authService.LoginAsync(new LoginRequest { Identifier = "user@test.com", Password = "wrong-password" }, null, null));
+    }
+
+    [Fact]
+    public async Task LoginAsync_ByPhone_IsNotBlockedByAnUnverifiedEmail()
+    {
+        var user = User.Register(
+            EmailAddress.Create("user@test.com"), PhoneNumber.Create("0912345678"), Hasher.Hash("password1"), "Test User",
+            SentinelActors.SelfRegistration, requireEmailVerification: true);
+        _userRepository.Setup(r => r.GetByPhoneAsync("0912345678", It.IsAny<CancellationToken>())).ReturnsAsync(user);
+        _users[user.Id] = user;
+        _tokenService.Setup(t => t.GenerateAccessToken(It.IsAny<User>())).Returns(("access-token", DateTimeOffset.UtcNow.AddMinutes(15)));
+        _tokenService.Setup(t => t.GenerateRefreshToken()).Returns("refresh-token");
+        _tokenService.Setup(t => t.HashToken(It.IsAny<string>())).Returns("refresh-token-hash");
+
+        var (_, tokens) = await _authService.LoginAsync(
+            new LoginRequest { Identifier = "0912345678", Password = "password1" }, null, null);
+
+        Assert.Equal("access-token", tokens.AccessToken);
     }
 }

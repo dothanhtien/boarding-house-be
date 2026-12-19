@@ -139,6 +139,7 @@ public class UserQueries(AppDbContext context, IStorageProvider storageProvider)
                     Id = x.User.Id,
                     Email = x.User.Email,
                     EmailVerifiedAt = x.User.EmailVerifiedAt,
+                    AwaitingEmailVerification = x.User.EmailVerificationRequired && x.User.EmailVerifiedAt == null,
                     Phone = x.User.Phone,
                     FullName = x.User.FullName,
                     LastLoginAt = x.User.LastLoginAt,
