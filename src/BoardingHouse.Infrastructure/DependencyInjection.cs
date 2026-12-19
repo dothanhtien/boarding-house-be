@@ -11,6 +11,7 @@ using BoardingHouse.Application.Services;
 using BoardingHouse.Application.Services.BackgroundJobs;
 using BoardingHouse.Application.Services.Caching;
 using BoardingHouse.Application.Services.Email;
+using BoardingHouse.Application.Services.EmailVerification;
 using BoardingHouse.Application.Services.Messaging;
 using BoardingHouse.Application.Services.PaymentGateways;
 using BoardingHouse.Application.Services.Security;
@@ -189,6 +190,12 @@ public static class DependencyInjection
 
         services.AddSingleton<IEmailSender, SmtpEmailSender>();
         services.AddHostedService<EmailConfigurationCheck>();
+
+        services.AddOptions<AuthOptions>().Bind(configuration.GetSection(AuthOptions.SectionName));
+        services.AddOptions<EmailVerificationOptions>()
+            .Bind(configuration.GetSection(EmailVerificationOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<EmailVerificationOptions>, EmailVerificationOptionsValidator>();
 
         return services;
     }
