@@ -98,45 +98,48 @@ public class UserService(
 
     public async Task<UserResponse> UpdateAsync(Guid id, UpdateUserRequest request, CancellationToken cancellationToken = default)
     {
-        var user = await userRepository.GetByIdAsync(id, cancellationToken)
-            ?? throw new AppNotFoundException(NotFoundMessages.User(id));
-
-        if (request.Email.IsSet)
-        {
-            var email = EmailAddress.Create(request.Email.Value!);
-            var maskedEmail = email.Masked;
-
-            if (email.Value != user.Email &&
-                await userRepository.ExistsByEmailExcludingUserAsync(email.Value, user.Id, cancellationToken))
-            {
-                logger.LogWarning("Update user failed: email already in use ({Email})", maskedEmail);
-                throw new AppConflictException("Email already in use");
-            }
-
-            user.ChangeEmail(email);
-        }
-
-        if (request.Phone.IsSet)
-        {
-            var phone = PhoneNumber.CreateOptional(request.Phone.Value);
-
-            if (phone is not null &&
-                phone.Value != user.Phone &&
-                await userRepository.ExistsByPhoneExcludingUserAsync(phone.Value, user.Id, cancellationToken))
-            {
-                logger.LogWarning("Update user failed: phone already in use ({UserId})", id);
-                throw new AppConflictException("Phone already in use");
-            }
-
-            user.ChangePhone(phone);
-        }
-
-        request.FullName.ApplyIfSet(v => user.Rename(v!));
-        request.IsActive.ApplyIfSet(user.SetActive);
-
         try
         {
-            await unitOfWork.SaveChangesAsync(cancellationToken);
+            // Locked like EmailVerificationService.VerifyAsync: a verification committed after an unlocked read would
+            // survive a change of email, since EF only writes EmailVerifiedAt when this read saw it set
+            await unitOfWork.ExecuteInTransactionAsync(async ct =>
+            {
+                var user = await userRepository.GetByIdForUpdateAsync(id, ct)
+                    ?? throw new AppNotFoundException(NotFoundMessages.User(id));
+
+                if (request.Email.IsSet)
+                {
+                    var email = EmailAddress.Create(request.Email.Value!);
+                    var maskedEmail = email.Masked;
+
+                    if (email.Value != user.Email &&
+                        await userRepository.ExistsByEmailExcludingUserAsync(email.Value, user.Id, ct))
+                    {
+                        logger.LogWarning("Update user failed: email already in use ({Email})", maskedEmail);
+                        throw new AppConflictException("Email already in use");
+                    }
+
+                    user.ChangeEmail(email);
+                }
+
+                if (request.Phone.IsSet)
+                {
+                    var phone = PhoneNumber.CreateOptional(request.Phone.Value);
+
+                    if (phone is not null &&
+                        phone.Value != user.Phone &&
+                        await userRepository.ExistsByPhoneExcludingUserAsync(phone.Value, user.Id, ct))
+                    {
+                        logger.LogWarning("Update user failed: phone already in use ({UserId})", id);
+                        throw new AppConflictException("Phone already in use");
+                    }
+
+                    user.ChangePhone(phone);
+                }
+
+                request.FullName.ApplyIfSet(v => user.Rename(v!));
+                request.IsActive.ApplyIfSet(user.SetActive);
+            }, cancellationToken);
         }
         catch (UniqueConstraintViolationException)
         {
@@ -144,11 +147,11 @@ public class UserService(
             throw new AppConflictException("Email or phone already in use");
         }
 
-        await userCache.InvalidateAsync(user.Id, cancellationToken);
+        await userCache.InvalidateAsync(id, cancellationToken);
 
-        logger.LogInformation("User updated ({UserId})", user.Id);
+        logger.LogInformation("User updated ({UserId})", id);
 
-        return await GetSavedAsync(user.Id, cancellationToken);
+        return await GetSavedAsync(id, cancellationToken);
     }
 
     public async Task<UserResponse> UpdateAvatarAsync(Guid id, IFileUpload file, CancellationToken cancellationToken = default)
