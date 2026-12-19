@@ -55,7 +55,14 @@ public class User : BaseEntity, IAggregateRoot
     public void ChangeEmail(EmailAddress? email)
     {
         EnsureHasContact(email?.Value, Phone);
+        if (email?.Value == Email)
+        {
+            return;
+        }
+
         Email = email?.Value;
+        // A verification proves the old address only: the new one must be verified on its own
+        EmailVerifiedAt = null;
     }
 
     public void ChangePhone(PhoneNumber? phone)

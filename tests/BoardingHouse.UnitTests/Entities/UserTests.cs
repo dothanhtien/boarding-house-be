@@ -108,4 +108,30 @@ public class UserTests
 
         Assert.Throws<InvalidOperationException>(() => user.VerifyEmail(DateTimeOffset.UtcNow));
     }
+
+    [Fact]
+    public void ChangeEmail_ToAnotherAddress_DropsTheVerification()
+    {
+        var user = User.Register(
+            EmailAddress.Create("user@test.com"), null, "hash", "A", SentinelActors.SelfRegistration,
+            requireEmailVerification: true);
+        user.VerifyEmail(DateTimeOffset.UtcNow);
+
+        user.ChangeEmail(EmailAddress.Create("other@test.com"));
+
+        Assert.Null(user.EmailVerifiedAt);
+        Assert.True(user.IsAwaitingEmailVerification);
+    }
+
+    [Fact]
+    public void ChangeEmail_ToTheSameAddress_KeepsTheVerification()
+    {
+        var user = User.Register(EmailAddress.Create("user@test.com"), null, "hash", "A", SentinelActors.System);
+        var verifiedAt = new DateTimeOffset(2026, 12, 16, 10, 0, 0, TimeSpan.Zero);
+        user.VerifyEmail(verifiedAt);
+
+        user.ChangeEmail(EmailAddress.Create("USER@test.com"));
+
+        Assert.Equal(verifiedAt, user.EmailVerifiedAt);
+    }
 }

@@ -391,6 +391,27 @@ public class AuthServiceTests
     }
 
     [Fact]
+    public async Task RegisterAsync_ClientHangsUp_StillSendsTheLink()
+    {
+        _auth = new AuthOptions { RequireEmailVerification = true };
+        _emailVerification
+            .Setup(s => s.StageAsync(It.IsAny<User>(), MessageKind.EmailVerification, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((User u, MessageKind kind, CancellationToken _) => new VerificationEmail(u.Id, u.Email!, "token", kind));
+        using var request = new CancellationTokenSource();
+
+        await _authService.RegisterAsync(new RegisterRequest
+        {
+            Email = "new@test.com",
+            Password = "password",
+            PasswordConfirmation = "password",
+            FullName = "Test User"
+        }, null, request.Token);
+
+        _emailVerification.Verify(s => s.SendAfterRegistrationAsync(
+            It.IsAny<VerificationEmail>(), null, CancellationToken.None), Times.Once);
+    }
+
+    [Fact]
     public async Task RegisterAsync_PhoneOnly_SendsNothing()
     {
         _auth = new AuthOptions { RequireEmailVerification = true };

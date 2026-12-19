@@ -416,10 +416,10 @@ link mailed to them. Users created by an admin or staff, and users who registere
 
 - The link opens the **frontend** page, which shows a button that posts the token: the API has no `GET` that verifies
   (mail scanners open every link they see). A link works once, for 24 hours; a new one retires the previous one.
-- Limits, the same whether the address has an account or not: one mail per address every 60 seconds and 5 per
-  24 hours (registration included), 20 per IP per hour. `429` carries `Retry-After` (seconds),
-  `retryAfterSeconds` and `errorCode: "rate_limited"`. Registration over a limit still creates the account, without
-  a mail.
+- Limits: one mail per address every 60 seconds and 5 per 24 hours, 20 per IP per hour. Resend counts the same for
+  an address with or without an account; the mail sent at registration counts toward its address too, so right after
+  registering a resend gets `429`. `429` carries `Retry-After` (seconds), `retryAfterSeconds` and
+  `errorCode: "rate_limited"`. Registration over a limit still creates the account, without a mail.
 
 | Setting | Env var (`docker-compose.deploy.yml`) | Default | Meaning |
 | --- | --- | --- | --- |
