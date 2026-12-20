@@ -5,7 +5,7 @@ namespace BoardingHouse.Application.Services;
 
 public static class OrganizationScopeAccessorExtensions
 {
-    public static async Task EnsureScopeAsync(
+    public static async Task<OrganizationScope> EnsureScopeAsync(
         this IOrganizationScopeAccessor organizationScopeAccessor,
         Guid organizationId,
         string resource,
@@ -18,5 +18,7 @@ public static class OrganizationScopeAccessorExtensions
         {
             throw new AppNotFoundException(notFoundMessage ?? NotFoundMessages.Organization(organizationId));
         }
+
+        return scope;
     }
 }

@@ -4,6 +4,7 @@ using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.DTOs.Organizations;
 using BoardingHouse.Application.Mappings;
 using BoardingHouse.Application.Queries;
+using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Infrastructure.Persistence.Listing;
@@ -129,5 +130,38 @@ public class OrganizationQueries(AppDbContext context) : IOrganizationQueries
 
         return members.ToPagedResultAsync(
             query, sortField, query.SortOrder, page => page.Select(ToMemberResponse), cancellationToken);
+    }
+
+    public async Task<OrganizationMemberCandidateResponse?> FindMemberCandidateAsync(
+        Guid organizationId, string? phone, string? email, CancellationToken cancellationToken = default)
+    {
+        var users = context.Users.AsNoTracking();
+        users = phone is not null
+            ? users.Where(u => u.Phone == phone)
+            : users.Where(u => u.Email != null && u.Email.ToLower() == email);
+
+        var candidate = await users
+            .Select(u => new
+            {
+                u.Id,
+                u.FullName,
+                u.Phone,
+                u.Email,
+                u.IsActive,
+                IsMember = context.OrganizationMembers.Any(m => m.OrganizationId == organizationId && m.UserId == u.Id)
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return candidate is null
+            ? null
+            : new OrganizationMemberCandidateResponse
+            {
+                Id = candidate.Id,
+                FullName = candidate.FullName,
+                MaskedPhone = string.IsNullOrEmpty(candidate.Phone) ? null : PhoneNumber.Mask(candidate.Phone),
+                MaskedEmail = candidate.Email is null ? null : EmailAddress.Mask(candidate.Email),
+                IsActive = candidate.IsActive,
+                IsMember = candidate.IsMember
+            };
     }
 }

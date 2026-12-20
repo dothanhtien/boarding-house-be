@@ -80,7 +80,7 @@ public class OrganizationsController(
     }
 
     [HttpGet("{organizationId:guid}/members")]
-    [RequirePermission(PermissionResources.OrganizationMember, PermissionActions.Read)]
+    [RequireOrganizationScopedPermission(PermissionResources.OrganizationMember, PermissionActions.Read)]
     public async Task<ActionResult<ApiResponse<PagedResult<OrganizationMemberResponse>>>> GetMembers(
         Guid organizationId,
         [FromQuery] OrganizationMemberListQuery query,
@@ -90,8 +90,19 @@ public class OrganizationsController(
         return Ok(new ApiResponse<PagedResult<OrganizationMemberResponse>> { Data = members });
     }
 
+    [HttpGet("{organizationId:guid}/members/lookup")]
+    [RequireOrganizationScopedPermission(PermissionResources.OrganizationMember, PermissionActions.Create)]
+    public async Task<ActionResult<ApiResponse<OrganizationMemberCandidateResponse>>> LookupMember(
+        Guid organizationId,
+        [FromQuery] OrganizationMemberLookupQuery query,
+        CancellationToken cancellationToken)
+    {
+        var candidate = await organizationMemberService.LookupAsync(organizationId, query, cancellationToken);
+        return Ok(new ApiResponse<OrganizationMemberCandidateResponse> { Data = candidate });
+    }
+
     [HttpPost("{organizationId:guid}/members")]
-    [RequirePermission(PermissionResources.OrganizationMember, PermissionActions.Create)]
+    [RequireOrganizationScopedPermission(PermissionResources.OrganizationMember, PermissionActions.Create)]
     public async Task<ActionResult<ApiResponse<OrganizationMemberResponse>>> AddMember(
         Guid organizationId,
         AddOrganizationMemberRequest request,
@@ -102,7 +113,7 @@ public class OrganizationsController(
     }
 
     [HttpPut("{organizationId:guid}/members/{memberId:guid}")]
-    [RequirePermission(PermissionResources.OrganizationMember, PermissionActions.Update)]
+    [RequireOrganizationScopedPermission(PermissionResources.OrganizationMember, PermissionActions.Update)]
     public async Task<ActionResult<ApiResponse<OrganizationMemberResponse>>> UpdateMemberRole(
     Guid organizationId, Guid memberId, UpdateOrganizationMemberRequest request, CancellationToken cancellationToken)
     {
@@ -111,7 +122,7 @@ public class OrganizationsController(
     }
 
     [HttpDelete("{organizationId:guid}/members/{memberId:guid}")]
-    [RequirePermission(PermissionResources.OrganizationMember, PermissionActions.Delete)]
+    [RequireOrganizationScopedPermission(PermissionResources.OrganizationMember, PermissionActions.Delete)]
     public async Task<IActionResult> RemoveMember(Guid organizationId, Guid memberId, CancellationToken cancellationToken)
     {
         await organizationMemberService.RemoveAsync(organizationId, memberId, cancellationToken);
