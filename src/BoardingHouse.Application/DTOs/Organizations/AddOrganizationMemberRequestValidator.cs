@@ -7,7 +7,7 @@ namespace BoardingHouse.Application.DTOs.Organizations
         public AddOrganizationMemberRequestValidator()
         {
             RuleFor(x => x.UserId).NotEmpty().WithMessage("UserId is required");
-            RuleFor(x => x.RoleId).NotEmpty().WithMessage("RoleId is required");
+            RuleFor(x => x.RoleId).NotEqual(Guid.Empty).WithMessage("RoleId must not be empty when sent");
         }
     }
 }

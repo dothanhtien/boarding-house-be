@@ -379,4 +379,40 @@ public class OrganizationMembersControllerIntegrationTests(PostgresApiFactory fa
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
     }
+
+    [Fact]
+    public async Task AddMember_WithoutRoleId_AddsOrganizationStaff()
+    {
+        var organizationId = await CreateOrganizationAsync();
+        var owner = await CreateMemberClientAsync(organizationId, "organization_admin", "owner18@test.com", "0900000018");
+        var userId = await RegisterUserAsync("member19@test.com", "0900000019");
+
+        var response = await owner.PostAsJsonAsync($"/api/organizations/{organizationId}/members", new { userId });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var member = (await response.Content.ReadFromJsonAsync<ApiResponse<OrganizationMemberResponse>>())!.Data!;
+        Assert.Equal((userId, "organization_staff"), (member.UserId, member.RoleSlug));
+    }
+
+    [Fact]
+    public async Task OrganizationAdmin_AssigningTheOwnerRole_Returns400()
+    {
+        var organizationId = await CreateOrganizationAsync();
+        var owner = await CreateMemberClientAsync(organizationId, "organization_admin", "owner20@test.com", "0900000020");
+        var userId = await RegisterUserAsync("member21@test.com", "0900000021");
+        var ownerRoleId = await GetRoleIdBySlugAsync("organization_admin");
+
+        var addAsOwner = await owner.PostAsJsonAsync(
+            $"/api/organizations/{organizationId}/members",
+            new AddOrganizationMemberRequest { UserId = userId, RoleId = ownerRoleId });
+        var addResponse = await owner.PostAsJsonAsync($"/api/organizations/{organizationId}/members", new { userId });
+        var member = (await addResponse.Content.ReadFromJsonAsync<ApiResponse<OrganizationMemberResponse>>())!.Data!;
+        var promote = await owner.PutAsJsonAsync(
+            $"/api/organizations/{organizationId}/members/{member.Id}",
+            new UpdateOrganizationMemberRequest { RoleId = ownerRoleId });
+
+        Assert.Equal(HttpStatusCode.BadRequest, addAsOwner.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, addResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, promote.StatusCode);
+    }
 }

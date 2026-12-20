@@ -40,7 +40,7 @@ public class OrganizationMemberService(
         AddOrganizationMemberRequest request,
         CancellationToken cancellationToken = default)
     {
-        await organizationScopeAccessor.EnsureScopeAsync(
+        var scope = await organizationScopeAccessor.EnsureScopeAsync(
             organizationId, PermissionResources.OrganizationMember, PermissionActions.Create, cancellationToken: cancellationToken);
 
         try
@@ -50,7 +50,10 @@ public class OrganizationMemberService(
                 var organization = await GetAggregateForUpdateAsync(organizationId, ct);
                 var user = await userRepository.GetByIdForShareAsync(request.UserId, ct)
                     ?? throw new AppNotFoundException(NotFoundMessages.User(request.UserId));
-                var role = await GetRoleAsync(request.RoleId, ct);
+                var role = request.RoleId is { } roleId
+                    ? await GetRoleAsync(roleId, ct)
+                    : await GetSeededRoleAsync(RoleSlugs.OrganizationStaff, ct);
+                EnsureAssignable(role, scope);
                 var member = organization.AddMember(request.UserId, role, currentUserAccessor.RequiredUser.Id);
 
                 return (member, user, role);
@@ -75,14 +78,15 @@ public class OrganizationMemberService(
         UpdateOrganizationMemberRequest request,
         CancellationToken cancellationToken = default)
     {
-        await organizationScopeAccessor.EnsureScopeAsync(
+        var scope = await organizationScopeAccessor.EnsureScopeAsync(
             organizationId, PermissionResources.OrganizationMember, PermissionActions.Update, cancellationToken: cancellationToken);
 
         var (member, role) = await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
             var organization = await GetAggregateForUpdateAsync(organizationId, ct);
-            var ownerRole = await GetOwnerRoleAsync(ct);
+            var ownerRole = await GetSeededRoleAsync(RoleSlugs.OrganizationAdmin, ct);
             var role = await GetRoleAsync(request.RoleId, ct);
+            EnsureAssignable(role, scope);
 
             return (organization.ChangeMemberRole(memberId, role, ownerRole.Id), role);
         }, cancellationToken);
@@ -105,7 +109,7 @@ public class OrganizationMemberService(
         var member = await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
             var organization = await GetAggregateForUpdateAsync(organizationId, ct);
-            var ownerRole = await GetOwnerRoleAsync(ct);
+            var ownerRole = await GetSeededRoleAsync(RoleSlugs.OrganizationAdmin, ct);
 
             return organization.RemoveMember(memberId, ownerRole.Id);
         }, cancellationToken);
@@ -127,9 +131,19 @@ public class OrganizationMemberService(
         await organizationRepository.GetAggregateForUpdateAsync(organizationId, cancellationToken)
             ?? throw new AppNotFoundException(NotFoundMessages.Organization(organizationId));
 
-    private async Task<Role> GetOwnerRoleAsync(CancellationToken cancellationToken) =>
-        await roleRepository.GetBySlugAsync(RoleSlugs.OrganizationAdmin, cancellationToken)
-            ?? throw new AppInternalException($"Role '{RoleSlugs.OrganizationAdmin}' not found - has RbacSeeder run?");
+    private async Task<Role> GetSeededRoleAsync(string slug, CancellationToken cancellationToken) =>
+        await roleRepository.GetBySlugAsync(slug, cancellationToken)
+            ?? throw new AppInternalException($"Role '{slug}' not found - has RbacSeeder run?");
+
+    // An owner cannot be changed or removed through these endpoints (Organization.RequiredNonOwnerMember)
+    // so an organization admin handing out the role would create a co-owner nobody below the platform can take back.
+    private static void EnsureAssignable(Role role, OrganizationScope scope)
+    {
+        if (role.Slug == RoleSlugs.OrganizationAdmin && !scope.IsUnrestricted)
+        {
+            throw new AppValidationException("Only a platform administrator can assign the organization owner role");
+        }
+    }
 
     private async Task<Role> GetRoleAsync(Guid roleId, CancellationToken cancellationToken) =>
         await roleRepository.GetByIdAsync(roleId, cancellationToken)
