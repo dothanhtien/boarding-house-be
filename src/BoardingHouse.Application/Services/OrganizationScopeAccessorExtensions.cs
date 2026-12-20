@@ -1,5 +1,4 @@
 using BoardingHouse.Application.Common;
-using BoardingHouse.Application.Exceptions;
 
 namespace BoardingHouse.Application.Services;
 
@@ -14,11 +13,7 @@ public static class OrganizationScopeAccessorExtensions
         CancellationToken cancellationToken = default)
     {
         var scope = await organizationScopeAccessor.GetScopeAsync(resource, action, cancellationToken);
-        if (!scope.Allows(organizationId))
-        {
-            throw new AppNotFoundException(notFoundMessage ?? NotFoundMessages.Organization(organizationId));
-        }
-
+        scope.EnsureAllows(organizationId, notFoundMessage);
         return scope;
     }
 }

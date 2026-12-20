@@ -49,7 +49,12 @@ public class OrganizationScopeAccessor(
             }
         }
 
-        return new OrganizationScope { IsUnrestricted = false, OrganizationIds = accessibleOrganizationIds };
+        return new OrganizationScope
+        {
+            IsUnrestricted = false,
+            OrganizationIds = accessibleOrganizationIds,
+            MemberOrganizationIds = memberships.Select(m => m.OrganizationId).ToHashSet()
+        };
     }
 
     private async Task<List<(Guid OrganizationId, Guid RoleId)>> GetMembershipsAsync(Guid userId, CancellationToken cancellationToken)
