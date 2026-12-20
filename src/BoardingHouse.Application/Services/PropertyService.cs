@@ -29,9 +29,9 @@ public class PropertyService(
         var organizationId = query.OrganizationId ?? currentOrganizationAccessor.OrganizationId;
 
         var scope = await organizationScopeAccessor.GetScopeAsync(PermissionResources.Property, PermissionActions.Read, cancellationToken);
-        if (organizationId is not null && !scope.Allows(organizationId.Value))
+        if (organizationId is not null)
         {
-            throw new AppNotFoundException(NotFoundMessages.Organization(organizationId.Value));
+            scope.EnsureAllows(organizationId.Value);
         }
 
         var allowedOrganizationIds = organizationId is null && !scope.IsUnrestricted ? scope.OrganizationIds : null;

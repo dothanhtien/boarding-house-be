@@ -579,6 +579,22 @@ public class OrganizationsControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
+    public async Task Update_UserIsMemberOfSameOrganizationWithoutUpdatePermission_Returns403()
+    {
+        var targetOrganizationId = await CreateOrganizationAsync();
+        var otherOrganizationId = await CreateOrganizationAsync();
+
+        var (memberClient, memberId) = await CreateAuthenticatedClientAsync("staff-updater@test.com", "0900000115");
+        await AddMemberAsync(targetOrganizationId, memberId, "organization_staff");
+        await AddMemberAsync(otherOrganizationId, memberId, "organization_admin");
+
+        var response = await memberClient.PatchAsJsonAsync(
+            $"/api/organizations/{targetOrganizationId}", new UpdateOrganizationRequest { Name = "Updated By Staff" });
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
     public async Task Update_UserIsMemberOfSameOrganizationWithUpdatePermission_Returns200()
     {
         var targetOrganizationId = await CreateOrganizationAsync();
