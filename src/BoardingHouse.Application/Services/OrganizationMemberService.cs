@@ -8,6 +8,8 @@ using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services.Caching;
+using BoardingHouse.Application.Services.Throttling;
+using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
 using BoardingHouse.Domain.Organizations;
 
@@ -22,8 +24,12 @@ public class OrganizationMemberService(
     ICurrentUserAccessor currentUserAccessor,
     IOrganizationScopeAccessor organizationScopeAccessor,
     IOrganizationMembershipCache organizationMembershipCache,
+    IAttemptLimiter attemptLimiter,
     ILogger<OrganizationMemberService> logger) : IOrganizationMemberService
 {
+    public const int LookupLimit = 60;
+    public static readonly TimeSpan LookupWindow = TimeSpan.FromHours(1);
+
     public async Task<PagedResult<OrganizationMemberResponse>> GetByOrganizationIdAsync(
         Guid organizationId, OrganizationMemberListQuery query, CancellationToken cancellationToken = default)
     {
@@ -33,6 +39,28 @@ public class OrganizationMemberService(
         await EnsureOrganizationExistsAsync(organizationId, cancellationToken);
 
         return await organizationQueries.SearchMembersAsync(organizationId, query, cancellationToken);
+    }
+
+    public async Task<OrganizationMemberCandidateResponse> LookupAsync(
+        Guid organizationId, OrganizationMemberLookupQuery query, CancellationToken cancellationToken = default)
+    {
+        await organizationScopeAccessor.EnsureScopeAsync(
+            organizationId, PermissionResources.OrganizationMember, PermissionActions.Create, cancellationToken: cancellationToken);
+
+        var loggedInUserId = currentUserAccessor.RequiredUser.Id;
+        var attempt = await attemptLimiter.TryAcquireAsync(
+            $"organization-member:lookup:{loggedInUserId}", LookupLimit, LookupWindow, cancellationToken);
+        if (!attempt.Allowed)
+        {
+            logger.LogWarning("Organization member lookup rejected: lookup limit reached ({UserId})", loggedInUserId);
+            throw new AppTooManyRequestsException("Too many member lookups, please try again later", attempt.RetryAfter);
+        }
+
+        await EnsureOrganizationExistsAsync(organizationId, cancellationToken);
+
+        return await organizationQueries.FindMemberCandidateAsync(
+                organizationId, PhoneNumber.Normalize(query.Phone), EmailAddress.Normalize(query.Email), cancellationToken)
+            ?? throw new AppNotFoundException("No user matches this phone or email");
     }
 
     public async Task<OrganizationMemberResponse> AddAsync(

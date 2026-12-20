@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using BoardingHouse.Api.Common;
 using BoardingHouse.Application.Common.Listing;
+using BoardingHouse.Application.Services;
 using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Organizations;
 using BoardingHouse.Application.DTOs.Users;
@@ -414,5 +415,92 @@ public class OrganizationMembersControllerIntegrationTests(PostgresApiFactory fa
         Assert.Equal(HttpStatusCode.BadRequest, addAsOwner.StatusCode);
         Assert.Equal(HttpStatusCode.Created, addResponse.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, promote.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("0900000022")]
+    [InlineData("%2B84900000022")]
+    public async Task Lookup_ByPhone_ReturnsAMaskedCandidate(string phoneQuery)
+    {
+        var organizationId = await CreateOrganizationAsync();
+        var owner = await CreateMemberClientAsync(organizationId, "organization_admin", "owner22@test.com", "0900000023");
+        var userId = await RegisterUserAsync("candidate@test.com", "0900000022");
+
+        var response = await owner.GetAsync($"/api/organizations/{organizationId}/members/lookup?phone={phoneQuery}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var candidate = (await response.Content.ReadFromJsonAsync<ApiResponse<OrganizationMemberCandidateResponse>>())!.Data!;
+        Assert.Equal(userId, candidate.Id);
+        Assert.Equal("090****022", candidate.MaskedPhone);
+        Assert.Equal("ca***@test.com", candidate.MaskedEmail);
+        Assert.True(candidate.IsActive);
+        Assert.False(candidate.IsMember);
+        var json = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("0900000022", json);
+        Assert.DoesNotContain("candidate@", json);
+    }
+
+    [Fact]
+    public async Task Lookup_ByEmailIgnoringCase_FlagsAnExistingMember()
+    {
+        var organizationId = await CreateOrganizationAsync();
+        var owner = await CreateMemberClientAsync(organizationId, "organization_admin", "owner24@test.com", "0900000024");
+        var userId = await RegisterUserAsync("member25@test.com", "0900000025");
+        await owner.PostAsJsonAsync($"/api/organizations/{organizationId}/members", new { userId });
+
+        var response = await owner.GetAsync($"/api/organizations/{organizationId}/members/lookup?email=MEMBER25@test.com");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var candidate = (await response.Content.ReadFromJsonAsync<ApiResponse<OrganizationMemberCandidateResponse>>())!.Data!;
+        Assert.Equal(userId, candidate.Id);
+        Assert.True(candidate.IsMember);
+    }
+
+    [Theory]
+    [InlineData("?phone=0999999999", HttpStatusCode.NotFound)]
+    [InlineData("?phone=0900000026", HttpStatusCode.NotFound)]
+    [InlineData("", HttpStatusCode.BadRequest)]
+    [InlineData("?phone=0900000026&email=owner26@test.com", HttpStatusCode.BadRequest)]
+    [InlineData("?phone=abc", HttpStatusCode.BadRequest)]
+    public async Task Lookup_UnknownOrInvalidQuery_ReturnsTheError(string queryString, HttpStatusCode expected)
+    {
+        var organizationId = await CreateOrganizationAsync();
+        var owner = await CreateMemberClientAsync(organizationId, "organization_admin", "owner26@test.com", "0900000027");
+
+        var response = await owner.GetAsync($"/api/organizations/{organizationId}/members/lookup{queryString}");
+
+        Assert.Equal(expected, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Lookup_OutOfScopeOrWithoutCreatePermission_IsRejected()
+    {
+        var ownOrganizationId = await CreateOrganizationAsync();
+        var otherOrganizationId = await CreateOrganizationAsync();
+        var owner = await CreateMemberClientAsync(ownOrganizationId, "organization_admin", "owner28@test.com", "0900000028");
+        var staff = await CreateMemberClientAsync(ownOrganizationId, "organization_staff", "staff29@test.com", "0900000029");
+
+        var otherOrganization = await owner.GetAsync($"/api/organizations/{otherOrganizationId}/members/lookup?phone=0900000029");
+        var asStaff = await staff.GetAsync($"/api/organizations/{ownOrganizationId}/members/lookup?phone=0900000028");
+
+        Assert.Equal(HttpStatusCode.NotFound, otherOrganization.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, asStaff.StatusCode);
+    }
+
+    [Fact]
+    public async Task Lookup_OverLimit_Returns429()
+    {
+        var organizationId = await CreateOrganizationAsync();
+        var owner = await CreateMemberClientAsync(organizationId, "organization_admin", "owner30@test.com", "0900000030");
+
+        for (var i = 0; i < OrganizationMemberService.LookupLimit; i++)
+        {
+            Assert.Equal(HttpStatusCode.NotFound,
+                (await owner.GetAsync($"/api/organizations/{organizationId}/members/lookup?phone=0999999999")).StatusCode);
+        }
+
+        var response = await owner.GetAsync($"/api/organizations/{organizationId}/members/lookup?phone=0999999999");
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
     }
 }

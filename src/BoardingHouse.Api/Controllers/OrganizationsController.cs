@@ -90,6 +90,17 @@ public class OrganizationsController(
         return Ok(new ApiResponse<PagedResult<OrganizationMemberResponse>> { Data = members });
     }
 
+    [HttpGet("{organizationId:guid}/members/lookup")]
+    [RequireOrganizationScopedPermission(PermissionResources.OrganizationMember, PermissionActions.Create)]
+    public async Task<ActionResult<ApiResponse<OrganizationMemberCandidateResponse>>> LookupMember(
+        Guid organizationId,
+        [FromQuery] OrganizationMemberLookupQuery query,
+        CancellationToken cancellationToken)
+    {
+        var candidate = await organizationMemberService.LookupAsync(organizationId, query, cancellationToken);
+        return Ok(new ApiResponse<OrganizationMemberCandidateResponse> { Data = candidate });
+    }
+
     [HttpPost("{organizationId:guid}/members")]
     [RequireOrganizationScopedPermission(PermissionResources.OrganizationMember, PermissionActions.Create)]
     public async Task<ActionResult<ApiResponse<OrganizationMemberResponse>>> AddMember(

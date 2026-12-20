@@ -13,4 +13,7 @@ public interface IOrganizationQueries
 
     Task<PagedResult<OrganizationMemberResponse>> SearchMembersAsync(
         Guid organizationId, OrganizationMemberListQuery query, CancellationToken cancellationToken = default);
+
+    Task<OrganizationMemberCandidateResponse?> FindMemberCandidateAsync(
+        Guid organizationId, string? phone, string? email, CancellationToken cancellationToken = default);
 }

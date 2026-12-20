@@ -10,6 +10,11 @@ public interface IOrganizationMemberService
         OrganizationMemberListQuery query,
         CancellationToken cancellationToken = default);
 
+    Task<OrganizationMemberCandidateResponse> LookupAsync(
+        Guid organizationId,
+        OrganizationMemberLookupQuery query,
+        CancellationToken cancellationToken = default);
+
     Task<OrganizationMemberResponse> AddAsync(
         Guid organizationId,
         AddOrganizationMemberRequest request,
