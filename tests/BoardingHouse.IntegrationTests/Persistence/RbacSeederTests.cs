@@ -100,6 +100,26 @@ public class RbacSeederTests(PostgresContainerFixture fixture) : IClassFixture<P
         Assert.Equal(expectedActions, actions);
     }
 
+    // Only organization admins change the member list; staff only see it
+    [Theory]
+    [InlineData("platform_admin", new[] { "create", "delete", "read", "update" })]
+    [InlineData("platform_staff", new[] { "read" })]
+    [InlineData("organization_admin", new[] { "create", "delete", "read", "update" })]
+    [InlineData("organization_staff", new[] { "read" })]
+    public async Task SeedAsync_GrantsOrganizationMemberPermissionsPerRole(string roleSlug, string[] expectedActions)
+    {
+        await using var context = fixture.CreateContext();
+
+        await RbacSeeder.SeedAsync(context);
+
+        var actions = await context.RolePermissions
+            .Where(rp => rp.Role!.Slug == roleSlug && rp.Permission!.Resource == "organization-member")
+            .Select(rp => rp.Permission!.Action)
+            .OrderBy(a => a)
+            .ToListAsync();
+        Assert.Equal(expectedActions, actions);
+    }
+
     [Fact]
     public async Task SeedAsync_RunOnSeparateContexts_StillIdempotent()
     {

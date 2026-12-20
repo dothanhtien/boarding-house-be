@@ -80,7 +80,7 @@ public class OrganizationsController(
     }
 
     [HttpGet("{organizationId:guid}/members")]
-    [RequirePermission(PermissionResources.OrganizationMember, PermissionActions.Read)]
+    [RequireOrganizationScopedPermission(PermissionResources.OrganizationMember, PermissionActions.Read)]
     public async Task<ActionResult<ApiResponse<PagedResult<OrganizationMemberResponse>>>> GetMembers(
         Guid organizationId,
         [FromQuery] OrganizationMemberListQuery query,
@@ -91,7 +91,7 @@ public class OrganizationsController(
     }
 
     [HttpPost("{organizationId:guid}/members")]
-    [RequirePermission(PermissionResources.OrganizationMember, PermissionActions.Create)]
+    [RequireOrganizationScopedPermission(PermissionResources.OrganizationMember, PermissionActions.Create)]
     public async Task<ActionResult<ApiResponse<OrganizationMemberResponse>>> AddMember(
         Guid organizationId,
         AddOrganizationMemberRequest request,
@@ -102,7 +102,7 @@ public class OrganizationsController(
     }
 
     [HttpPut("{organizationId:guid}/members/{memberId:guid}")]
-    [RequirePermission(PermissionResources.OrganizationMember, PermissionActions.Update)]
+    [RequireOrganizationScopedPermission(PermissionResources.OrganizationMember, PermissionActions.Update)]
     public async Task<ActionResult<ApiResponse<OrganizationMemberResponse>>> UpdateMemberRole(
     Guid organizationId, Guid memberId, UpdateOrganizationMemberRequest request, CancellationToken cancellationToken)
     {
@@ -111,7 +111,7 @@ public class OrganizationsController(
     }
 
     [HttpDelete("{organizationId:guid}/members/{memberId:guid}")]
-    [RequirePermission(PermissionResources.OrganizationMember, PermissionActions.Delete)]
+    [RequireOrganizationScopedPermission(PermissionResources.OrganizationMember, PermissionActions.Delete)]
     public async Task<IActionResult> RemoveMember(Guid organizationId, Guid memberId, CancellationToken cancellationToken)
     {
         await organizationMemberService.RemoveAsync(organizationId, memberId, cancellationToken);

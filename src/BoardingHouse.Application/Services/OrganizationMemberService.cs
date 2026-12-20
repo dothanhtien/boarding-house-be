@@ -20,12 +20,16 @@ public class OrganizationMemberService(
     IOrganizationQueries organizationQueries,
     IUnitOfWork unitOfWork,
     ICurrentUserAccessor currentUserAccessor,
+    IOrganizationScopeAccessor organizationScopeAccessor,
     IOrganizationMembershipCache organizationMembershipCache,
     ILogger<OrganizationMemberService> logger) : IOrganizationMemberService
 {
     public async Task<PagedResult<OrganizationMemberResponse>> GetByOrganizationIdAsync(
         Guid organizationId, OrganizationMemberListQuery query, CancellationToken cancellationToken = default)
     {
+        await organizationScopeAccessor.EnsureScopeAsync(
+            organizationId, PermissionResources.OrganizationMember, PermissionActions.Read, cancellationToken: cancellationToken);
+
         await EnsureOrganizationExistsAsync(organizationId, cancellationToken);
 
         return await organizationQueries.SearchMembersAsync(organizationId, query, cancellationToken);
@@ -36,6 +40,9 @@ public class OrganizationMemberService(
         AddOrganizationMemberRequest request,
         CancellationToken cancellationToken = default)
     {
+        await organizationScopeAccessor.EnsureScopeAsync(
+            organizationId, PermissionResources.OrganizationMember, PermissionActions.Create, cancellationToken: cancellationToken);
+
         try
         {
             var (member, user, role) = await unitOfWork.ExecuteInTransactionAsync(async ct =>
@@ -68,6 +75,9 @@ public class OrganizationMemberService(
         UpdateOrganizationMemberRequest request,
         CancellationToken cancellationToken = default)
     {
+        await organizationScopeAccessor.EnsureScopeAsync(
+            organizationId, PermissionResources.OrganizationMember, PermissionActions.Update, cancellationToken: cancellationToken);
+
         var (member, role) = await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
             var organization = await GetAggregateForUpdateAsync(organizationId, ct);
@@ -89,6 +99,9 @@ public class OrganizationMemberService(
 
     public async Task RemoveAsync(Guid organizationId, Guid memberId, CancellationToken cancellationToken = default)
     {
+        await organizationScopeAccessor.EnsureScopeAsync(
+            organizationId, PermissionResources.OrganizationMember, PermissionActions.Delete, cancellationToken: cancellationToken);
+
         var member = await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
             var organization = await GetAggregateForUpdateAsync(organizationId, ct);

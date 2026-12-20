@@ -1,15 +1,17 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using BoardingHouse.Api.Common;
-using BoardingHouse.Infrastructure.Persistence;
-using BoardingHouse.IntegrationTests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using BoardingHouse.Api.Common;
+using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Organizations;
 using BoardingHouse.Application.DTOs.Users;
-using BoardingHouse.Application.Common.Listing;
+using BoardingHouse.Infrastructure.Persistence;
+using BoardingHouse.IntegrationTests.Fixtures;
+using BoardingHouse.Domain.Common;
+using BoardingHouse.Domain.Organizations;
 
 namespace BoardingHouse.IntegrationTests.Controllers;
 
@@ -93,6 +95,42 @@ public class OrganizationMembersControllerIntegrationTests(PostgresApiFactory fa
         var role = await context.Roles.SingleAsync(r => r.Slug == slug);
 
         return role.Id;
+    }
+
+    // Logged-in member of `organizationId` holding the given organization-scoped role (an owner when organization_admin).
+    private async Task<HttpClient> CreateMemberClientAsync(Guid organizationId, string roleSlug, string email, string phone)
+    {
+        var userId = await RegisterUserAsync(email, phone);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var role = await context.Roles.SingleAsync(r => r.Slug == roleSlug);
+            context.OrganizationMembers.Add(OrganizationMember.Create(organizationId, userId, role, SentinelActors.System));
+            await context.SaveChangesAsync();
+        }
+
+        var client = factory.CreateClient();
+        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest
+        {
+            Identifier = email,
+            Password = ActorPassword
+        });
+        Assert.Equal(HttpStatusCode.OK, loginResponse.StatusCode);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
+
+        return client;
+    }
+
+    private async Task<Guid> GetMemberIdAsync(Guid organizationId, Guid userId)
+    {
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        return await context.OrganizationMembers
+            .Where(m => m.OrganizationId == organizationId && m.UserId == userId)
+            .Select(m => m.Id)
+            .SingleAsync();
     }
 
     [Fact]
@@ -252,5 +290,93 @@ public class OrganizationMembersControllerIntegrationTests(PostgresApiFactory fa
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Single(result!.Items);
         Assert.Equal(3, result.TotalItems);
+    }
+
+    [Fact]
+    public async Task OrganizationAdmin_ManagesTheMembersOfItsOwnOrganization()
+    {
+        var organizationId = await CreateOrganizationAsync();
+        var owner = await CreateMemberClientAsync(organizationId, "organization_admin", "owner10@test.com", "0900000010");
+        var userId = await RegisterUserAsync("member11@test.com", "0900000011");
+        var staffRoleId = await GetRoleIdBySlugAsync("organization_staff");
+
+        var addResponse = await owner.PostAsJsonAsync(
+            $"/api/organizations/{organizationId}/members",
+            new AddOrganizationMemberRequest { UserId = userId, RoleId = staffRoleId });
+
+        Assert.Equal(HttpStatusCode.Created, addResponse.StatusCode);
+        var member = (await addResponse.Content.ReadFromJsonAsync<ApiResponse<OrganizationMemberResponse>>())!.Data!;
+
+        var listResponse = await owner.GetAsync($"/api/organizations/{organizationId}/members");
+        Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
+        var list = (await listResponse.Content.ReadFromJsonAsync<ApiResponse<PagedResult<OrganizationMemberResponse>>>())!.Data!;
+        Assert.Contains(list.Items, m => m.Id == member.Id);
+
+        var deleteResponse = await owner.DeleteAsync($"/api/organizations/{organizationId}/members/{member.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
+    }
+
+    [Fact]
+    public async Task OrganizationAdmin_AnotherOrganization_Returns404()
+    {
+        var ownOrganizationId = await CreateOrganizationAsync();
+        var otherOrganizationId = await CreateOrganizationAsync();
+        var owner = await CreateMemberClientAsync(ownOrganizationId, "organization_admin", "owner12@test.com", "0900000012");
+        var userId = await RegisterUserAsync("member13@test.com", "0900000013");
+        var staffRoleId = await GetRoleIdBySlugAsync("organization_staff");
+        var addResponse = await _client.PostAsJsonAsync(
+            $"/api/organizations/{otherOrganizationId}/members",
+            new AddOrganizationMemberRequest { UserId = userId, RoleId = staffRoleId });
+        var member = (await addResponse.Content.ReadFromJsonAsync<ApiResponse<OrganizationMemberResponse>>())!.Data!;
+        var otherUserId = await RegisterUserAsync("member14@test.com", "0900000014");
+
+        var list = await owner.GetAsync($"/api/organizations/{otherOrganizationId}/members");
+        var add = await owner.PostAsJsonAsync(
+            $"/api/organizations/{otherOrganizationId}/members",
+            new AddOrganizationMemberRequest { UserId = otherUserId, RoleId = staffRoleId });
+        var update = await owner.PutAsJsonAsync(
+            $"/api/organizations/{otherOrganizationId}/members/{member.Id}",
+            new UpdateOrganizationMemberRequest { RoleId = staffRoleId });
+        var delete = await owner.DeleteAsync($"/api/organizations/{otherOrganizationId}/members/{member.Id}");
+
+        Assert.Equal(
+            new[] { HttpStatusCode.NotFound, HttpStatusCode.NotFound, HttpStatusCode.NotFound, HttpStatusCode.NotFound },
+            new[] { list.StatusCode, add.StatusCode, update.StatusCode, delete.StatusCode });
+        var members = await _client.GetAsync($"/api/organizations/{otherOrganizationId}/members");
+        var page = (await members.Content.ReadFromJsonAsync<ApiResponse<PagedResult<OrganizationMemberResponse>>>())!.Data!;
+        Assert.Contains(page.Items, m => m.Id == member.Id);
+        Assert.DoesNotContain(page.Items, m => m.UserId == otherUserId);
+    }
+
+    [Fact]
+    public async Task OrganizationStaff_SeesTheMembersButCannotChangeThem()
+    {
+        var organizationId = await CreateOrganizationAsync();
+        var staff = await CreateMemberClientAsync(organizationId, "organization_staff", "staff15@test.com", "0900000015");
+        var userId = await RegisterUserAsync("member16@test.com", "0900000016");
+        var staffRoleId = await GetRoleIdBySlugAsync("organization_staff");
+        var ownerMemberId = await GetMemberIdAsync(organizationId, _actorId);
+
+        var list = await staff.GetAsync($"/api/organizations/{organizationId}/members");
+        var add = await staff.PostAsJsonAsync(
+            $"/api/organizations/{organizationId}/members",
+            new AddOrganizationMemberRequest { UserId = userId, RoleId = staffRoleId });
+        var delete = await staff.DeleteAsync($"/api/organizations/{organizationId}/members/{ownerMemberId}");
+
+        Assert.Equal(
+            new[] { HttpStatusCode.OK, HttpStatusCode.Forbidden, HttpStatusCode.Forbidden },
+            new[] { list.StatusCode, add.StatusCode, delete.StatusCode });
+    }
+
+    [Fact]
+    public async Task OrganizationAdmin_RemovingTheOwner_Returns409()
+    {
+        var organizationId = await CreateOrganizationAsync();
+        var owner = await CreateMemberClientAsync(organizationId, "organization_admin", "owner17@test.com", "0900000017");
+        var firstOwnerMemberId = await GetMemberIdAsync(organizationId, _actorId);
+
+        var response = await owner.DeleteAsync($"/api/organizations/{organizationId}/members/{firstOwnerMemberId}");
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
     }
 }
