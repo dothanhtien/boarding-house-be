@@ -244,6 +244,40 @@ public class TenantsControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
+    public async Task Create_WithEmailOnly_Returns201_WithoutPhone_AndSendsConfirmationLink()
+    {
+        var response = await PostTenantAsync(_admin, ValidCreateRequest(_organizationA) with { Phone = null, Email = "email-only@test.com" });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var tenant = await ReadDataAsync<TenantResponse>(response);
+        Assert.Null(tenant.Phone);
+        Assert.Equal("email-only@test.com", tenant.Email);
+        Assert.Equal("email-only@test.com", Assert.Single(factory.Email.Sent).To);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("", " ")]
+    public async Task Create_WithoutPhoneOrEmail_Returns400_AndDoesNotCreateUser(string? phone, string? email)
+    {
+        var response = await PostTenantAsync(_admin, ValidCreateRequest(_organizationA) with { Phone = phone, Email = email });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        await WithContextAsync(async context =>
+            Assert.False(await context.Users.AnyAsync(u => u.FullName == "Nguyen Van A")));
+    }
+
+    [Fact]
+    public async Task Create_WithEmailOnly_EmailAlreadyUsed_Returns409()
+    {
+        await RegisterAsync(factory.CreateClient(), "taken@test.com", "0900000001");
+
+        var response = await PostTenantAsync(_admin, ValidCreateRequest(_organizationA) with { Phone = null, Email = "taken@test.com" });
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+    }
+
+    [Fact]
     public async Task Create_WithoutEmail_SendsNothing()
     {
         await CreateTenantAsync(_admin, ValidCreateRequest(_organizationA));

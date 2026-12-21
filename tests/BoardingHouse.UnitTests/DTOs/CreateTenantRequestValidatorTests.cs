@@ -33,13 +33,37 @@ public class CreateTenantRequestValidatorTests
     }
 
     [Theory]
+    [InlineData(null)]
     [InlineData("")]
-    [InlineData("09abc45678")]
-    public void Validate_MissingOrInvalidPhone_HasPhoneError(string phone)
+    [InlineData("   ")]
+    public void Validate_EmailOnly_IsValid(string? phone)
     {
-        var result = _validator.Validate(Valid() with { Phone = phone });
+        var result = _validator.Validate(Valid() with { Phone = phone, Email = "tenant@test.com" });
 
-        Assert.Contains(result.Errors, e => e.PropertyName == nameof(CreateTenantRequest.Phone));
+        Assert.True(result.IsValid);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("", "")]
+    [InlineData("   ", "  ")]
+    public void Validate_NeitherPhoneNorEmail_HasSinglePhoneError(string? phone, string? email)
+    {
+        var result = _validator.Validate(Valid() with { Phone = phone, Email = email });
+
+        var error = Assert.Single(result.Errors);
+        Assert.Equal(nameof(CreateTenantRequest.Phone), error.PropertyName);
+        Assert.Equal("Phone or email is required", error.ErrorMessage);
+    }
+
+    [Fact]
+    public void Validate_InvalidPhone_HasPhoneError()
+    {
+        var result = _validator.Validate(Valid() with { Phone = "09abc45678", Email = "tenant@test.com" });
+
+        var error = Assert.Single(result.Errors);
+        Assert.Equal(nameof(CreateTenantRequest.Phone), error.PropertyName);
+        Assert.Equal("Phone is invalid", error.ErrorMessage);
     }
 
     [Fact]
