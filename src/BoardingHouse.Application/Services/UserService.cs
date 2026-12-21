@@ -82,7 +82,7 @@ public class UserService(
 
         if (confirmation is not null)
         {
-            await emailVerificationService.SendAsync(confirmation, CancellationToken.None);
+            emailVerificationService.Queue(confirmation);
         }
 
         return await GetSavedAsync(user.Id, cancellationToken);
@@ -175,7 +175,7 @@ public class UserService(
 
         if (newEmailLink is not null)
         {
-            await emailVerificationService.SendAsync(newEmailLink, CancellationToken.None);
+            emailVerificationService.Queue(newEmailLink);
         }
 
         return await GetSavedAsync(id, cancellationToken);

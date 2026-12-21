@@ -390,7 +390,7 @@ public class AuthServiceTests
     }
 
     [Fact]
-    public async Task RegisterAsync_EmailVerificationRequired_StagesTheLinkBeforeTheSaveAndSendsItAfter()
+    public async Task RegisterAsync_EmailVerificationRequired_StagesTheLinkBeforeTheSaveAndQueuesItAfter()
     {
         _auth = new AuthOptions { RequireEmailVerification = true };
         var order = new List<string>();
@@ -400,8 +400,8 @@ public class AuthServiceTests
             .ReturnsAsync((User u, MessageKind kind, CancellationToken _) => new VerificationEmail(u.Id, u.Email!, "token", kind));
         _unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).Callback(() => order.Add("save")).ReturnsAsync(1);
         _emailVerification
-            .Setup(s => s.SendAfterRegistrationAsync(It.IsAny<VerificationEmail>(), "203.0.113.7", It.IsAny<CancellationToken>()))
-            .Callback(() => order.Add("send"));
+            .Setup(s => s.QueueAfterRegistrationAsync(It.IsAny<VerificationEmail>(), "203.0.113.7", It.IsAny<CancellationToken>()))
+            .Callback(() => order.Add("queue"));
 
         await _authService.RegisterAsync(new RegisterRequest
         {
@@ -411,13 +411,13 @@ public class AuthServiceTests
             FullName = "Test User"
         }, "203.0.113.7");
 
-        Assert.Equal(["stage", "save", "send"], order);
+        Assert.Equal(["stage", "save", "queue"], order);
         _userRepository.Verify(r => r.AddAsync(
             It.Is<User>(u => u.EmailVerificationRequired && u.IsAwaitingEmailVerification), It.IsAny<CancellationToken>()));
     }
 
     [Fact]
-    public async Task RegisterAsync_ClientHangsUp_StillSendsTheLink()
+    public async Task RegisterAsync_ClientHangsUp_StillQueuesTheLink()
     {
         _auth = new AuthOptions { RequireEmailVerification = true };
         _emailVerification
@@ -433,7 +433,7 @@ public class AuthServiceTests
             FullName = "Test User"
         }, null, request.Token);
 
-        _emailVerification.Verify(s => s.SendAfterRegistrationAsync(
+        _emailVerification.Verify(s => s.QueueAfterRegistrationAsync(
             It.IsAny<VerificationEmail>(), null, CancellationToken.None), Times.Once);
     }
 

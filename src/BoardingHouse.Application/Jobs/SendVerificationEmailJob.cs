@@ -11,7 +11,8 @@ namespace BoardingHouse.Application.Jobs;
 /// <summary>
 /// Sends a new link to <c>email</c> if its account has not verified it yet: the "Verify" mail to a self-registered
 /// user, the "Confirm" mail to one created by staff; does nothing otherwise. Enqueued by
-/// <c>POST /api/auth/verify-email/resend</c> once its limits passed.
+/// <c>POST /api/auth/verify-email/resend</c> once its limits passed, and after every commit that staged a link
+/// (registration, staff creating a user or tenant, email change).
 /// </summary>
 public class SendVerificationEmailJob(
     IUserRepository userRepository,
