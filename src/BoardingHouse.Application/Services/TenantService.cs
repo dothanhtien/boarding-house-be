@@ -79,10 +79,10 @@ public class TenantService(
         await organizationScopeAccessor.EnsureScopeAsync(
             organizationId, PermissionResources.Tenant, PermissionActions.Create, cancellationToken: cancellationToken);
 
-        var phone = PhoneNumber.Create(request.Phone);
+        var phone = PhoneNumber.CreateOptional(request.Phone);
         var email = EmailAddress.CreateOptional(request.Email);
 
-        if (await userRepository.ExistsByEmailOrPhoneAsync(email?.Value, phone.Value, cancellationToken))
+        if (await userRepository.ExistsByEmailOrPhoneAsync(email?.Value, phone?.Value, cancellationToken))
         {
             logger.LogWarning("Create tenant failed: phone or email already in use (organization {OrganizationId})", organizationId);
             throw new AppConflictException(DuplicateUserMessage);

@@ -50,6 +50,7 @@ public class LeaseQueries(AppDbContext context) : ILeaseQueries
                 UserId = t.UserId,
                 FullName = t.User!.FullName,
                 Phone = t.User.Phone,
+                Email = t.User.Email,
                 IsRepresentative = t.IsRepresentative,
                 JoinedDate = t.JoinedDate,
                 LeftDate = t.LeftDate
