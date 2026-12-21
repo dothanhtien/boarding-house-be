@@ -117,11 +117,14 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     // Tenants are plain self-registered users (no role); returns their id.
-    private async Task<Guid> CreateTenantUserAsync(string fullName = "Tenant")
+    private Task<Guid> CreateTenantUserAsync(string fullName = "Tenant") =>
+        CreateTenantUserAsync(fullName, $"tenant-{Guid.NewGuid():N}@test.com");
+
+    private async Task<Guid> CreateTenantUserAsync(string fullName, string? email)
     {
         var response = await factory.CreateClient().PostAsJsonAsync("/api/auth/register", new RegisterRequest
         {
-            Email = $"tenant-{Guid.NewGuid():N}@test.com",
+            Email = email,
             Phone = $"09{Random.Shared.Next(10000000, 99999999)}",
             Password = Password,
             PasswordConfirmation = Password,
@@ -336,10 +339,11 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
-    public async Task Create_WithTenants_ReturnsRepresentativeFirstWithNameAndPhone()
+    public async Task Create_WithTenants_ReturnsRepresentativeFirstWithNameAndContact()
     {
-        var memberId = await CreateTenantUserAsync("Member Tenant");
-        var representativeId = await CreateTenantUserAsync("Representative Tenant");
+        var representativeEmail = $"representative-{Guid.NewGuid():N}@test.com";
+        var memberId = await CreateTenantUserAsync("Member Tenant", email: null);
+        var representativeId = await CreateTenantUserAsync("Representative Tenant", representativeEmail);
 
         var created = await CreateLeaseAsync(ValidCreateRequest() with
         {
@@ -355,11 +359,14 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
         Assert.True(created.Tenants[0].IsRepresentative);
         Assert.Equal("Representative Tenant", created.Tenants[0].FullName);
         Assert.NotNull(created.Tenants[0].Phone);
+        Assert.Equal(representativeEmail, created.Tenants[0].Email);
         Assert.Equal(StartDate.AddDays(3), created.Tenants[0].JoinedDate);
         Assert.Equal(memberId, created.Tenants[1].UserId);
+        Assert.Null(created.Tenants[1].Email);
 
         var fetched = await ReadLeaseAsync(await _client.GetAsync($"/api/leases/{created.Id}"));
         Assert.Equal(created.Tenants.Select(t => t.Id), fetched.Tenants.Select(t => t.Id));
+        Assert.Equal([representativeEmail, null], fetched.Tenants.Select(t => t.Email));
     }
 
     [Fact]
