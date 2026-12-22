@@ -5,6 +5,7 @@ using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
+using BoardingHouse.Application.Services.Authentication;
 using BoardingHouse.Application.Services.Security;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
@@ -20,10 +21,12 @@ public class AuthService(
     ITokenService tokenService,
     IPasswordHasher passwordHasher,
     IEmailVerificationService emailVerificationService,
+    LoginThrottle loginThrottle,
     IOptions<AuthOptions> authOptions,
     ILogger<AuthService> logger) : IAuthService
 {
     public const string EmailNotVerifiedMessage = "Email is not verified";
+    public const string TooManyFailedLoginsMessage = "Too many failed sign-in attempts, please try again later";
 
     public async Task<UserResponse> RegisterAsync(RegisterRequest request, string? ipAddress, CancellationToken cancellationToken = default)
     {
@@ -77,6 +80,15 @@ public class AuthService(
     {
         var isEmail = LoginRequest.IsEmail(request.Identifier);
         var identifier = isEmail ? request.Identifier.Trim() : PhoneNumber.Normalize(request.Identifier)!;
+        var maskedIdentifier = isEmail ? EmailAddress.Mask(identifier) : PhoneNumber.Mask(identifier);
+
+        var attempt = await loginThrottle.CheckAsync(identifier, ipAddress, cancellationToken);
+        if (!attempt.Allowed)
+        {
+            logger.LogWarning("Login refused: too many failed attempts for {Identifier} from {IpAddress}", maskedIdentifier, ipAddress);
+            throw new AppTooManyRequestsException(TooManyFailedLoginsMessage, attempt.RetryAfter);
+        }
+
         var user = isEmail
             ? await userRepository.GetByEmailAsync(identifier, cancellationToken)
             : await userRepository.GetByPhoneAsync(identifier, cancellationToken);
@@ -85,7 +97,9 @@ public class AuthService(
             || !passwordHasher.Verify(request.Password, user.PasswordHash)
             || !user.IsActive)
         {
-            logger.LogWarning("Login failed for {Identifier} from {IpAddress}", isEmail ? EmailAddress.Mask(identifier) : PhoneNumber.Mask(identifier), ipAddress);
+            // Not cancellable: a client that hangs up right after a wrong password must still be counted
+            await loginThrottle.RecordFailureAsync(identifier, ipAddress, CancellationToken.None);
+            logger.LogWarning("Login failed for {Identifier} from {IpAddress}", maskedIdentifier, ipAddress);
             throw new AppUnauthorizedException("Email/phone or password is invalid");
         }
 
@@ -105,6 +119,8 @@ public class AuthService(
             lockedUser.RecordLogin(DateTimeOffset.UtcNow);
             return await IssueTokensAsync(lockedUser, ipAddress, userAgent, ct);
         }, cancellationToken);
+
+        await loginThrottle.ResetAsync(identifier, CancellationToken.None);
 
         logger.LogInformation("User {UserId} logged in from {IpAddress}", user.Id, ipAddress);
 

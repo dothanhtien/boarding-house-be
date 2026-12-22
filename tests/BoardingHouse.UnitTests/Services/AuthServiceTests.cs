@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Caching.Distributed;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -11,9 +13,11 @@ using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services;
+using BoardingHouse.Application.Services.Authentication;
 using BoardingHouse.Application.Services.EmailVerification;
 using BoardingHouse.Domain.Messaging;
 using BoardingHouse.Infrastructure.Services.Security;
+using BoardingHouse.Infrastructure.Services.Throttling;
 
 namespace BoardingHouse.UnitTests.Services;
 
@@ -63,6 +67,11 @@ public class AuthServiceTests
             _tokenService.Object,
             Hasher,
             _emailVerification.Object,
+            new LoginThrottle(
+                new DistributedAttemptLimiter(
+                    new MemoryDistributedCache(Options.Create(new MemoryDistributedCacheOptions())),
+                    NullLogger<DistributedAttemptLimiter>.Instance),
+                _authOptions.Object),
             _authOptions.Object,
             NullLogger<AuthService>.Instance);
     }

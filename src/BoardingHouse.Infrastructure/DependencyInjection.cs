@@ -192,7 +192,13 @@ public static class DependencyInjection
         services.AddSingleton<IEmailSender, SmtpEmailSender>();
         services.AddHostedService<EmailConfigurationCheck>();
 
-        services.AddOptions<AuthOptions>().Bind(configuration.GetSection(AuthOptions.SectionName));
+        services.AddOptions<AuthOptions>()
+            .Bind(configuration.GetSection(AuthOptions.SectionName))
+            .Validate(
+                o => o.LoginLimits is { FailuresPerIdentifier: > 0, FailuresPerIp: > 0 } && o.LoginLimits.Window > TimeSpan.Zero,
+                "Auth:LoginLimits must be positive")
+            .ValidateOnStart();
+
         services.AddOptions<EmailVerificationOptions>()
             .Bind(configuration.GetSection(EmailVerificationOptions.SectionName))
             .ValidateOnStart();

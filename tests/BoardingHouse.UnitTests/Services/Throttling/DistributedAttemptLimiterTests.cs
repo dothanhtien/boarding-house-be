@@ -64,4 +64,68 @@ public class DistributedAttemptLimiterTests
 
         Assert.True((await CreateSut(cache.Object).TryAcquireAsync("k", 1, TimeSpan.FromMinutes(1))).Allowed);
     }
+
+    [Fact]
+    public async Task CheckAsync_RecordsNothing()
+    {
+        var sut = CreateSut();
+
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.True((await sut.CheckAsync("k", 1)).Allowed);
+        }
+    }
+
+    [Fact]
+    public async Task RecordAsync_UpToLimit_ThenCheckRejectsWithWhatIsLeftOfTheWindow()
+    {
+        var sut = CreateSut();
+
+        await sut.RecordAsync("k", TimeSpan.FromMinutes(15));
+        Assert.True((await sut.CheckAsync("k", 2)).Allowed);
+        await sut.RecordAsync("k", TimeSpan.FromMinutes(15));
+        var result = await sut.CheckAsync("k", 2);
+
+        Assert.False(result.Allowed);
+        Assert.InRange(result.RetryAfter, TimeSpan.FromMinutes(14), TimeSpan.FromMinutes(15));
+        Assert.True((await sut.CheckAsync("other", 2)).Allowed);
+    }
+
+    [Fact]
+    public async Task ResetAsync_ForgetsTheAttempts()
+    {
+        var sut = CreateSut();
+        await sut.RecordAsync("k", TimeSpan.FromMinutes(15));
+
+        await sut.ResetAsync("k");
+
+        Assert.True((await sut.CheckAsync("k", 1)).Allowed);
+    }
+
+    [Fact]
+    public async Task RecordAsync_AfterTheWindowEnded_StartsANewOne()
+    {
+        var sut = CreateSut();
+        await sut.RecordAsync("k", TimeSpan.FromMilliseconds(50));
+        await Task.Delay(100);
+
+        await sut.RecordAsync("k", TimeSpan.FromMinutes(15));
+
+        Assert.True((await sut.CheckAsync("k", 2)).Allowed);
+    }
+
+    [Fact]
+    public async Task CheckRecordReset_CacheUnavailable_AllowAndDoNotThrow()
+    {
+        var cache = new Mock<IDistributedCache>();
+        cache.Setup(c => c.GetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Redis is down"));
+        cache.Setup(c => c.RemoveAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Redis is down"));
+        var sut = CreateSut(cache.Object);
+
+        Assert.True((await sut.CheckAsync("k", 1)).Allowed);
+        await sut.RecordAsync("k", TimeSpan.FromMinutes(1));
+        await sut.ResetAsync("k");
+    }
 }
