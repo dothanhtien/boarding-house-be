@@ -19,6 +19,8 @@ public static class UniqueIndexNames
     public const string OrganizationPaymentGatewayCredentialHistoryGatewayIdVersion =
         "ix_org_payment_gateway_credential_histories_gateway_id_version";
     public const string OrganizationPaymentGatewayOrganizationIdGateway = "ix_organization_payment_gateways_organization_id_gateway";
+    public const string PasswordResetTokenTokenHash = "ix_password_reset_tokens_token_hash";
+    public const string PasswordResetTokenUserId = "ix_password_reset_tokens_user_id";
     public const string PaymentTransactionGatewayGatewayTransactionId = "ix_payment_transactions_gateway_gateway_transaction_id";
     public const string RoomPropertyIdRoomNumber = "ix_rooms_property_id_room_number";
     public const string TaskOrganizationIdSourceKey = "ix_tasks_organization_id_source_key";

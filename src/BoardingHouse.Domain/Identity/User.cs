@@ -10,6 +10,7 @@ public class User : BaseEntity, IAggregateRoot
     public bool EmailVerificationRequired { get; private set; }
     public string? Phone { get; private set; }
     public string PasswordHash { get; private set; } = null!;
+    public DateTimeOffset? PasswordChangedAt { get; private set; }
     public string FullName { get; private set; } = null!;
     public DateTimeOffset? LastLoginAt { get; private set; }
     public bool IsActive { get; private set; } = true;
