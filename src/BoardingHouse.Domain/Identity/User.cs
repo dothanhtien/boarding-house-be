@@ -86,6 +86,15 @@ public class User : BaseEntity, IAggregateRoot
 
     public void RecordLogin(DateTimeOffset now) => LastLoginAt = now;
 
+    public void ChangePassword(string passwordHash, DateTimeOffset now) =>
+        SetPassword(passwordHash, RevokedReason.PasswordChanged, now);
+
+    public void ResetPassword(string passwordHash, DateTimeOffset now)
+    {
+        SetPassword(passwordHash, RevokedReason.PasswordReset, now);
+        VerifyEmail(now);
+    }
+
     public void VerifyEmail(DateTimeOffset now)
     {
         if (Email is null)
@@ -94,6 +103,15 @@ public class User : BaseEntity, IAggregateRoot
         }
 
         EmailVerifiedAt ??= now;
+    }
+
+    private void SetPassword(string passwordHash, RevokedReason reason, DateTimeOffset now)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(passwordHash);
+
+        PasswordHash = passwordHash;
+        PasswordChangedAt = now;
+        Raise(new PasswordChanged(Id, reason, now));
     }
 
     private static void EnsureHasContact(string? email, string? phone)

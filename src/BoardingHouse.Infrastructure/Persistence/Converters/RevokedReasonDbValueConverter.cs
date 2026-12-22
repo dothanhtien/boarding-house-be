@@ -10,6 +10,8 @@ public static class RevokedReasonDbValueConverter
         {
             [RevokedReason.Rotation] = "ROTATION",
             [RevokedReason.Logout] = "LOGOUT",
-            [RevokedReason.Suspicious] = "SUSPICIOUS"
+            [RevokedReason.Suspicious] = "SUSPICIOUS",
+            [RevokedReason.PasswordChanged] = "PASSWORD_CHANGED",
+            [RevokedReason.PasswordReset] = "PASSWORD_RESET"
         });
 }

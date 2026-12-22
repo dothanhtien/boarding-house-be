@@ -8,6 +8,7 @@ using BoardingHouse.Application.Services.EmailVerification;
 using BoardingHouse.Application.Services.Messaging;
 using BoardingHouse.Application.Services.Storage;
 using BoardingHouse.Application.Services.Tasks;
+using BoardingHouse.Domain.Identity;
 using BoardingHouse.Domain.Leasing;
 using BoardingHouse.Domain.Payments;
 
@@ -55,6 +56,7 @@ public static class DependencyInjection
         services.AddScoped<IDomainEventHandler<PaymentVoided>, InvoicePaymentHandler>();
         services.AddScoped<IDomainEventHandler<LeaseActivated>, RoomOccupancyHandler>();
         services.AddScoped<IDomainEventHandler<LeaseEnded>, RoomOccupancyHandler>();
+        services.AddScoped<IDomainEventHandler<PasswordChanged>, SessionRevocationHandler>();
 
         services.AddScoped<IVietQrService, VietQrService>();
         services.AddScoped<ITenantPortalService, TenantPortalService>();

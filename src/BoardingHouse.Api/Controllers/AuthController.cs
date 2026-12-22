@@ -104,6 +104,18 @@ public class AuthController(
         return Ok(new ApiResponse<UserResponse> { Data = response });
     }
 
+    [HttpPut("me/password")]
+    [Authorize]
+    public async Task<IActionResult> ChangeMyPassword(ChangePasswordRequest request, CancellationToken cancellationToken)
+    {
+        var tokens = await authService.ChangePasswordAsync(
+            currentUserAccessor.RequiredUser.Id, request, GetIpAddress(), GetUserAgent(), cancellationToken);
+
+        Response.AppendAuthTokenCookies(tokens);
+
+        return NoContent();
+    }
+
     [HttpPut("me/avatar")]
     [Authorize]
     [Consumes("multipart/form-data")]

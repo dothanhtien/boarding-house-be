@@ -14,6 +14,7 @@ using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services;
 using BoardingHouse.Application.Services.Authentication;
+using BoardingHouse.Application.Services.Caching;
 using BoardingHouse.Application.Services.EmailVerification;
 using BoardingHouse.Domain.Messaging;
 using BoardingHouse.Infrastructure.Services.Security;
@@ -72,6 +73,7 @@ public class AuthServiceTests
                     new MemoryDistributedCache(Options.Create(new MemoryDistributedCacheOptions())),
                     NullLogger<DistributedAttemptLimiter>.Instance),
                 _authOptions.Object),
+            new Mock<IUserCache>().Object,
             _authOptions.Object,
             NullLogger<AuthService>.Instance);
     }

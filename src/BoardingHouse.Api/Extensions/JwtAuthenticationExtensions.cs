@@ -110,6 +110,12 @@ public static class JwtAuthenticationExtensions
             return;
         }
 
+        if (user.PasswordChangedAt is { } changedAt && IssuedAt(context) < changedAt.ToUnixTimeSeconds())
+        {
+            context.Fail("Token was issued before the password changed");
+            return;
+        }
+
         services.GetRequiredService<ICurrentUserAccessor>().User = user;
     }
 
@@ -132,4 +138,7 @@ public static class JwtAuthenticationExtensions
 
         await httpContext.Response.WriteAsJsonAsync(problemDetails);
     }
+
+    private static long IssuedAt(TokenValidatedContext context) =>
+        long.TryParse(context.Principal?.FindFirst(JwtRegisteredClaimNames.Iat)?.Value, out var issuedAt) ? issuedAt : 0;
 }

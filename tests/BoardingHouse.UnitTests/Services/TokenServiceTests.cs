@@ -71,4 +71,17 @@ public class TokenServiceTests
         Assert.Equal(user.Id.ToString(), jwt.Subject);
         Assert.DoesNotContain(jwt.Claims, c => c.Type == JwtRegisteredClaimNames.Email);
     }
+
+    [Fact]
+    public void GenerateAccessToken_CarriesTheIssueTime()
+    {
+        var service = CreateService();
+        var user = TestEntities.New<User>(new { Email = "user@test.com", PasswordHash = "hashed-password", FullName = "Test User", CreatedBy = SentinelActors.System });
+        var before = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+        var (token, _) = service.GenerateAccessToken(user);
+        var issuedAt = long.Parse(new JwtSecurityTokenHandler().ReadJwtToken(token).Claims.Single(c => c.Type == JwtRegisteredClaimNames.Iat).Value);
+
+        Assert.InRange(issuedAt, before, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+    }
 }

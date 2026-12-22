@@ -6,6 +6,7 @@ using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services.Authentication;
+using BoardingHouse.Application.Services.Caching;
 using BoardingHouse.Application.Services.Security;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
@@ -22,11 +23,13 @@ public class AuthService(
     IPasswordHasher passwordHasher,
     IEmailVerificationService emailVerificationService,
     LoginThrottle loginThrottle,
+    IUserCache userCache,
     IOptions<AuthOptions> authOptions,
     ILogger<AuthService> logger) : IAuthService
 {
     public const string EmailNotVerifiedMessage = "Email is not verified";
     public const string TooManyFailedLoginsMessage = "Too many failed sign-in attempts, please try again later";
+    public const string WrongCurrentPasswordMessage = "Current password is incorrect";
 
     public async Task<UserResponse> RegisterAsync(RegisterRequest request, string? ipAddress, CancellationToken cancellationToken = default)
     {
@@ -206,6 +209,52 @@ public class AuthService(
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         logger.LogInformation("User {UserId} logged out", existingToken.UserId);
+    }
+
+    public async Task<AuthTokens> ChangePasswordAsync(
+        Guid userId,
+        ChangePasswordRequest request,
+        string? ipAddress,
+        string? userAgent,
+        CancellationToken cancellationToken = default)
+    {
+        var identifier = LoginThrottle.UserIdentifier(userId);
+        var attempt = await loginThrottle.CheckAsync(identifier, ipAddress, cancellationToken);
+        if (!attempt.Allowed)
+        {
+            logger.LogWarning("Password change refused: too many wrong current passwords ({UserId}, {IpAddress})", userId, ipAddress);
+            throw new AppTooManyRequestsException(TooManyFailedLoginsMessage, attempt.RetryAfter);
+        }
+
+        var tokens = await unitOfWork.ExecuteInTransactionAsync<AuthTokens?>(async ct =>
+        {
+            var user = await userRepository.GetByIdForUpdateAsync(userId, ct)
+                ?? throw new AppUnauthorizedException("Current user is not set on an authenticated request");
+
+            if (!passwordHasher.Verify(request.CurrentPassword, user.PasswordHash))
+            {
+                return null;
+            }
+
+            user.ChangePassword(passwordHasher.Hash(request.NewPassword), DateTimeOffset.UtcNow);
+            return await IssueTokensAsync(user, ipAddress, userAgent, ct);
+        }, cancellationToken);
+
+        if (tokens is null)
+        {
+            await loginThrottle.RecordFailureAsync(identifier, ipAddress, CancellationToken.None);
+            logger.LogWarning("Password change failed: wrong current password ({UserId})", userId);
+            throw new AppValidationException(
+                WrongCurrentPasswordMessage,
+                new Dictionary<string, string[]> { ["currentPassword"] = [WrongCurrentPasswordMessage] });
+        }
+
+        await loginThrottle.ResetAsync(identifier, CancellationToken.None);
+        await userCache.InvalidateAsync(userId, CancellationToken.None);
+
+        logger.LogInformation("Password changed ({UserId}, {IpAddress})", userId, ipAddress);
+
+        return tokens;
     }
 
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
