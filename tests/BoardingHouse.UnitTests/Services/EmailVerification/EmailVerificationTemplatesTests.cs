@@ -1,3 +1,4 @@
+using BoardingHouse.Application.Services.Email;
 using BoardingHouse.Application.Services.EmailVerification;
 using BoardingHouse.Domain.Messaging;
 
@@ -20,7 +21,7 @@ public class EmailVerificationTemplatesTests
     [InlineData("https://app.example.com/verify-email", "https://app.example.com/verify-email?token=abc")]
     [InlineData("https://app.example.com/auth?step=verify", "https://app.example.com/auth?step=verify&token=abc")]
     public void BuildLink_AppendsTheToken(string linkUrl, string expected) =>
-        Assert.Equal(expected, EmailVerificationTemplates.BuildLink(linkUrl, "abc"));
+        Assert.Equal(expected, EmailLinkLayout.BuildLink(linkUrl, "abc"));
 
     [Theory]
     [InlineData(MessageKind.EmailVerification, EmailVerificationTemplates.VerificationSubject)]

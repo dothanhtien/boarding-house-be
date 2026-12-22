@@ -25,7 +25,7 @@ public sealed class EmailVerificationOptionsValidator(IOptions<AuthOptions> auth
             failures.Add(EmailDisabledMessage);
         }
 
-        if (mode != EmailMode.Disabled && !IsLinkUrl(options.LinkUrl))
+        if (mode != EmailMode.Disabled && !FrontendLinkUrl.IsValid(options.LinkUrl))
         {
             failures.Add(LinkUrlMessage);
         }
@@ -43,9 +43,4 @@ public sealed class EmailVerificationOptionsValidator(IOptions<AuthOptions> auth
 
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }
-
-    private static bool IsLinkUrl(string value) =>
-        Uri.TryCreate(value, UriKind.Absolute, out var uri)
-        && (uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback))
-        && string.IsNullOrEmpty(uri.Fragment);
 }
