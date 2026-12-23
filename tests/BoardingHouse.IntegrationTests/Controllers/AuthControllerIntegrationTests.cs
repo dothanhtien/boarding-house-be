@@ -11,6 +11,7 @@ using BoardingHouse.Api.Common;
 using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Domain.Common;
+using BoardingHouse.Domain.Identity;
 using BoardingHouse.Domain.Media;
 using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Infrastructure.Persistence;
@@ -277,6 +278,45 @@ public class AuthControllerIntegrationTests(PostgresApiFactory factory)
             PostWithRefreshTokenCookie("/api/auth/refresh-token", ExtractCookie(first, "refreshToken")))).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await _client.SendAsync(
             PostWithRefreshTokenCookie("/api/auth/refresh-token", ExtractCookie(second, "refreshToken")))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Refresh_SameTokenPastTheReissueLimitWithinTheGracePeriod_Returns401AndRevokesAllActiveTokens()
+    {
+        var (_, _, refreshTokenCookieValue) = await RegisterAndLoginAsync();
+
+        var sessions = new List<string>();
+        for (var i = 0; i <= RefreshToken.MaxReissues; i++)
+        {
+            var response = await _client.SendAsync(PostWithRefreshTokenCookie("/api/auth/refresh-token", refreshTokenCookieValue));
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+            sessions.Add(ExtractCookie(response, "refreshToken"));
+        }
+
+        var replay = await _client.SendAsync(PostWithRefreshTokenCookie("/api/auth/refresh-token", refreshTokenCookieValue));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, replay.StatusCode);
+        foreach (var session in sessions)
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, (await _client.SendAsync(
+                PostWithRefreshTokenCookie("/api/auth/refresh-token", session))).StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task Logout_TokenJustRotated_EndsTheSessionsItMovedTo()
+    {
+        var (_, _, refreshTokenCookieValue) = await RegisterAndLoginAsync();
+        var refreshed = await _client.SendAsync(PostWithRefreshTokenCookie("/api/auth/refresh-token", refreshTokenCookieValue));
+        var reissued = await _client.SendAsync(PostWithRefreshTokenCookie("/api/auth/refresh-token", refreshTokenCookieValue));
+
+        var logoutResponse = await _client.SendAsync(PostWithRefreshTokenCookie("/api/auth/logout", refreshTokenCookieValue));
+
+        Assert.Equal(HttpStatusCode.NoContent, logoutResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _client.SendAsync(
+            PostWithRefreshTokenCookie("/api/auth/refresh-token", ExtractCookie(refreshed, "refreshToken")))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _client.SendAsync(
+            PostWithRefreshTokenCookie("/api/auth/refresh-token", ExtractCookie(reissued, "refreshToken")))).StatusCode);
     }
 
     private async Task AgeRotationsPastTheGracePeriodAsync()

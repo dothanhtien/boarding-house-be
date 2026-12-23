@@ -186,6 +186,14 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(45)")
                         .HasColumnName("ip_address");
 
+                    b.Property<int>("ReissueCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("reissue_count");
+
+                    b.Property<Guid?>("ReissuedFromId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reissued_from_id");
+
                     b.Property<Guid?>("ReplacedById")
                         .HasColumnType("uuid")
                         .HasColumnName("replaced_by_id");
@@ -214,6 +222,9 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_refresh_tokens");
+
+                    b.HasIndex("ReissuedFromId")
+                        .HasDatabaseName("ix_refresh_tokens_reissued_from_id");
 
                     b.HasIndex("TokenHash")
                         .IsUnique()

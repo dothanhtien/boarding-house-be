@@ -31,6 +31,19 @@ public class PasswordResetTokenTests
     }
 
     [Fact]
+    public void IsOutdatedBy_APasswordChangeAfterTheLinkWasMailed()
+    {
+        var token = PasswordResetToken.Issue(Guid.NewGuid(), "user@test.com", Hash, Now);
+
+        Assert.False(token.IsOutdatedBy(null));
+        Assert.False(token.IsOutdatedBy(Now.AddMinutes(-1)));
+        Assert.True(token.IsOutdatedBy(Now.AddMinutes(1)));
+
+        token.Reissue("user@test.com", Hash, Now.AddMinutes(10));
+        Assert.False(token.IsOutdatedBy(Now.AddMinutes(1)));
+    }
+
+    [Fact]
     public void Issue_WithSomethingElseThanAHash_Throws() =>
         Assert.Throws<ArgumentException>(() => PasswordResetToken.Issue(Guid.NewGuid(), "user@test.com", "raw-token", Now));
 

@@ -115,11 +115,17 @@ public class AuthService(
             throw new AppForbiddenException(EmailNotVerifiedMessage) { ErrorCode = ErrorCodes.EmailNotVerified };
         }
 
-        // Locked: the release job may be deleting this account now: a login that loses the race gets no tokens
+        // Checked again under the lock: a reset or deactivation committed since the check has already revoked every token,
+        // so a token issued now would outlive it
+        var checkedPasswordHash = user.PasswordHash;
         var tokens = await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
-            var lockedUser = await userRepository.GetByIdForUpdateAsync(user.Id, ct)
-                ?? throw new AppUnauthorizedException("Email/phone or password is invalid");
+            var lockedUser = await userRepository.GetByIdForUpdateAsync(user.Id, ct);
+            if (lockedUser is not { IsActive: true } || lockedUser.PasswordHash != checkedPasswordHash)
+            {
+                logger.LogWarning("Login refused: user {UserId} changed after the password check", user.Id);
+                throw new AppUnauthorizedException("Email/phone or password is invalid");
+            }
 
             lockedUser.RecordLogin(DateTimeOffset.UtcNow);
             return await IssueTokensAsync(lockedUser, null, ipAddress, userAgent, DateTimeOffset.UtcNow, ct);
@@ -165,15 +171,33 @@ public class AuthService(
                 // Ended by a logout or a password change: old, not copied; revoking the chain would end the new session
                 if (token.RevokedReason == RevokedReason.Rotation)
                 {
-                    // Two tabs, or a retry after a timeout, send the same token twice: no theft while its replacement
-                    // is active (a password change cannot end that one meanwhile: it waits for the user lock held here)
-                    if (token.WasRotatedWithin(authOptions.Value.RefreshTokenReuseGracePeriod, now)
-                        && token.ReplacedById is { } replacementId
-                        && await refreshTokenRepository.IsActiveAsync(replacementId, ct))
+                    var gracePeriod = authOptions.Value.RefreshTokenReuseGracePeriod;
+                    var replacement = token.WasRotatedWithin(gracePeriod, now) && token.ReplacedById is { } replacementId
+                        ? await refreshTokenRepository.GetByIdAsync(replacementId, ct)
+                        : null;
+
+                    // Tabs sharing the cookie, or a retry after a timeout, send the same token again: no theft while its
+                    // replacement is active (a password change cannot end that one meanwhile: it waits for the user lock held here)
+                    if (replacement is not null
+                        && !replacement.IsRevoked
+                        && !replacement.IsExpiredAt(now)
+                        && token.CanBeReissuedWithin(gracePeriod, now))
                     {
                         logger.LogInformation(
                             "Refresh token of user {UserId} reused within the grace period; issuing another session", user.Id);
-                        return (await IssueTokensAsync(user, null, ipAddress, userAgent, now, ct), null);
+                        var reissued = await IssueTokensAsync(
+                            user, (hash, expiresAt) => token.Reissue(hash, expiresAt, ipAddress, userAgent, now),
+                            ipAddress, userAgent, now, ct);
+                        return (reissued, null);
+                    }
+
+                    // Replacement ended on purpose (logout, password change): a late copy, not theft; revoking the chain would
+                    // end the session a password change just issued
+                    if (replacement is { IsRevoked: true, RevokedReason: not RevokedReason.Rotation })
+                    {
+                        logger.LogInformation(
+                            "Refresh token of user {UserId} sent again after its replacement was ended", user.Id);
+                        return (null, RevokedRefreshTokenMessage);
                     }
 
                     logger.LogWarning(
@@ -195,7 +219,10 @@ public class AuthService(
                 return (null, "Refresh token has expired");
             }
 
-            return (await IssueTokensAsync(user, token, ipAddress, userAgent, now, ct), null);
+            var rotated = await IssueTokensAsync(
+                user, (hash, expiresAt) => token.RotateTo(hash, expiresAt, ipAddress, userAgent, now),
+                ipAddress, userAgent, now, ct);
+            return (rotated, null);
         }, cancellationToken);
 
         if (tokens is null)
@@ -211,18 +238,50 @@ public class AuthService(
     public async Task LogoutAsync(string refreshToken, CancellationToken cancellationToken = default)
     {
         var tokenHash = tokenService.HashToken(refreshToken);
-        var existingToken = await refreshTokenRepository.GetByTokenHashAsync(tokenHash, cancellationToken);
+        var userId = await refreshTokenRepository.GetUserIdByTokenHashAsync(tokenHash, cancellationToken);
 
-        if (existingToken is null || existingToken.IsRevoked)
+        if (userId is null)
         {
             return;
         }
 
-        existingToken.Revoke(RevokedReason.Logout, DateTimeOffset.UtcNow);
+        // User, then token, like a refresh: a logout loading the token unlocked could overwrite a rotation it raced
+        var loggedOut = await unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            await userRepository.GetByIdForUpdateAsync(userId.Value, ct);
+            var token = await refreshTokenRepository.GetByTokenHashForUpdateAsync(tokenHash, ct);
+            var now = DateTimeOffset.UtcNow;
 
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+            if (token is null)
+            {
+                return false;
+            }
 
-        logger.LogInformation("User {UserId} logged out", existingToken.UserId);
+            if (!token.IsRevoked)
+            {
+                token.Revoke(RevokedReason.Logout, now);
+                return true;
+            }
+
+            // Refreshed just before by this or another tab sharing the cookie: the browser may hold any of its successors
+            if (!token.WasRotatedWithin(authOptions.Value.RefreshTokenReuseGracePeriod, now))
+            {
+                return false;
+            }
+
+            var successors = await refreshTokenRepository.GetActiveSuccessorsAsync(token, ct);
+            foreach (var successor in successors)
+            {
+                successor.Revoke(RevokedReason.Logout, now);
+            }
+
+            return successors.Count > 0;
+        }, cancellationToken);
+
+        if (loggedOut)
+        {
+            logger.LogInformation("User {UserId} logged out", userId);
+        }
     }
 
     public async Task<AuthTokens> ChangePasswordAsync(
@@ -291,13 +350,18 @@ public class AuthService(
             ?? throw new InvalidOperationException($"User {id} was not found after it was saved");
 
     private async Task<AuthTokens> IssueTokensAsync(
-        User user, RefreshToken? rotateFrom, string? ipAddress, string? userAgent, DateTimeOffset now, CancellationToken ct)
+        User user,
+        Func<string, DateTimeOffset, RefreshToken>? issueFrom,
+        string? ipAddress,
+        string? userAgent,
+        DateTimeOffset now,
+        CancellationToken ct)
     {
         var newRefreshToken = tokenService.GenerateRefreshToken();
         var newHash = tokenService.HashToken(newRefreshToken);
         var newExpiresAt = now.Add(tokenService.RefreshTokenLifetime);
         await refreshTokenRepository.AddAsync(
-            rotateFrom?.RotateTo(newHash, newExpiresAt, ipAddress, userAgent, now)
+            issueFrom?.Invoke(newHash, newExpiresAt)
                 ?? RefreshToken.Issue(user.Id, newHash, newExpiresAt, ipAddress, userAgent, now),
             ct);
 

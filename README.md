@@ -468,7 +468,7 @@ self-registered user still waiting gets the "Verify" mail, and can log in with t
 | `PasswordReset:LinkUrl` | `PASSWORD_RESET_LINK_URL` | `http://localhost:3000/reset-password` in `Development` | Frontend page that sets the new password: absolute `https` URL (`http` only on localhost). Required unless `Email:Mode = Disabled`. |
 | `PasswordReset:Limits:ResendCooldown` / `DailyPerEmail` / `HourlyPerIp` | — | `00:01:00` / `5` / `20` | Limits on reset mails. |
 | `Auth:LoginLimits:FailuresPerIdentifierFromIp` / `FailuresPerIdentifier` / `FailuresPerIp` / `Window` | — | `5` / `50` / `20` / `00:15:00` | Limits on wrong passwords. |
-| `Auth:RefreshTokenReuseGracePeriod` | — | `00:00:30` | How long a rotated refresh token still gets a new session. |
+| `Auth:RefreshTokenReuseGracePeriod` | — | `00:00:30` | How long a rotated refresh token sent again still gets another session (up to 5 times, e.g. tabs refreshing together). |
 
 ## Background jobs
 

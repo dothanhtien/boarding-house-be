@@ -37,5 +37,8 @@ public class PasswordResetToken : Entity, IAggregateRoot
 
     public bool IsExpired(DateTimeOffset now) => ExpiresAt <= now;
 
+    // A link mailed before the last password change dies with it; ExpiresAt, not CreatedAt: Reissue mails a new link
+    public bool IsOutdatedBy(DateTimeOffset? passwordChangedAt) => passwordChangedAt >= ExpiresAt - Lifetime;
+
     public bool IsFor(string? email) => string.Equals(Email, email, StringComparison.OrdinalIgnoreCase);
 }

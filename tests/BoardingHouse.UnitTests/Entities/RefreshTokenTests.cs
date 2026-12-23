@@ -54,4 +54,41 @@ public class RefreshTokenTests
         Assert.Throws<InvalidOperationException>(() => revoked.RotateTo("x", Now.AddDays(7), null, null, Now));
         Assert.Throws<InvalidOperationException>(() => NewToken().RotateTo("x", Now.AddDays(30), null, null, Now.AddDays(8)));
     }
+
+    [Fact]
+    public void Reissue_RotatedToken_IssuesATokenLinkedBackToIt_UpToTheLimit()
+    {
+        var token = NewToken();
+        var replacement = token.RotateTo("replacement-hash", Now.AddDays(7), null, null, Now);
+        var later = Now.AddSeconds(5);
+
+        var reissued = token.Reissue("reissued-hash", later.AddDays(7), "10.0.0.1", "agent-2", later);
+
+        Assert.Equal((token.UserId, "reissued-hash", later, (Guid?)token.Id),
+            (reissued.UserId, reissued.TokenHash, reissued.CreatedAt, reissued.ReissuedFromId));
+        Assert.Equal(((Guid?)replacement.Id, 1), (token.ReplacedById, token.ReissueCount));
+
+        for (var i = 1; i < RefreshToken.MaxReissues; i++)
+        {
+            Assert.True(token.CanBeReissuedWithin(TimeSpan.FromSeconds(30), later));
+            token.Reissue($"reissued-hash-{i}", later.AddDays(7), null, null, later);
+        }
+
+        Assert.False(token.CanBeReissuedWithin(TimeSpan.FromSeconds(30), later));
+        Assert.Throws<InvalidOperationException>(() => token.Reissue("x", later.AddDays(7), null, null, later));
+    }
+
+    [Fact]
+    public void CanBeReissuedWithin_OnlyARotationInsideThePeriod()
+    {
+        var rotated = NewToken();
+        rotated.RotateTo("next", Now.AddDays(7), null, null, Now);
+        var loggedOut = NewToken();
+        loggedOut.Revoke(RevokedReason.Logout, Now);
+
+        Assert.True(rotated.CanBeReissuedWithin(TimeSpan.FromSeconds(30), Now.AddSeconds(29)));
+        Assert.False(rotated.CanBeReissuedWithin(TimeSpan.FromSeconds(30), Now.AddSeconds(31)));
+        Assert.False(loggedOut.CanBeReissuedWithin(TimeSpan.FromSeconds(30), Now));
+        Assert.Throws<InvalidOperationException>(() => loggedOut.Reissue("x", Now.AddDays(7), null, null, Now));
+    }
 }

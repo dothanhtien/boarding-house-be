@@ -7,8 +7,14 @@ namespace BoardingHouse.Infrastructure.Repositories;
 
 public class RefreshTokenRepository(AppDbContext context) : IRefreshTokenRepository
 {
-    public Task<RefreshToken?> GetByTokenHashAsync(string tokenHash, CancellationToken cancellationToken = default) =>
-        context.Set<RefreshToken>().FirstOrDefaultAsync(r => r.TokenHash == tokenHash, cancellationToken);
+    public Task<List<RefreshToken>> GetActiveSuccessorsAsync(RefreshToken token, CancellationToken cancellationToken = default)
+    {
+        var (tokenId, replacedById) = (token.Id, token.ReplacedById);
+        return context.Set<RefreshToken>()
+            .Where(r => (r.Id == replacedById || r.ReissuedFromId == tokenId)
+                && r.RevokedAt == null && r.ExpiresAt > DateTimeOffset.UtcNow)
+            .ToListAsync(cancellationToken);
+    }
 
     public Task<Guid?> GetUserIdByTokenHashAsync(string tokenHash, CancellationToken cancellationToken = default) =>
         context.Set<RefreshToken>()
@@ -21,9 +27,8 @@ public class RefreshTokenRepository(AppDbContext context) : IRefreshTokenReposit
             .FromSql($"SELECT * FROM refresh_tokens WHERE token_hash = {tokenHash} FOR UPDATE")
             .FirstOrDefaultAsync(cancellationToken);
 
-    public Task<bool> IsActiveAsync(Guid id, CancellationToken cancellationToken = default) =>
-        context.Set<RefreshToken>()
-            .AnyAsync(r => r.Id == id && r.RevokedAt == null && r.ExpiresAt > DateTimeOffset.UtcNow, cancellationToken);
+    public Task<RefreshToken?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+        context.Set<RefreshToken>().FirstOrDefaultAsync(r => r.Id == id, cancellationToken);
 
     public Task<List<RefreshToken>> GetActiveByUserIdAsync(Guid userId, CancellationToken cancellationToken = default) =>
         context.Set<RefreshToken>()

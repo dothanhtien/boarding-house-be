@@ -58,7 +58,11 @@ public class PasswordResetService(
 
             // Read after both locks: time spent waiting for them must not stretch the link's lifetime
             var now = DateTimeOffset.UtcNow;
-            if (token is null || user is not { IsActive: true, Email: { } address } || token.IsExpired(now) || !token.IsFor(address))
+            if (token is null
+                || user is not { IsActive: true, Email: { } address }
+                || token.IsExpired(now)
+                || !token.IsFor(address)
+                || token.IsOutdatedBy(user.PasswordChangedAt))
             {
                 throw new AppValidationException(InvalidLinkMessage);
             }

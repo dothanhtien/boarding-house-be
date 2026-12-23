@@ -17,6 +17,19 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                 type: "timestamp with time zone",
                 nullable: true);
 
+            migrationBuilder.AddColumn<int>(
+                name: "reissue_count",
+                table: "refresh_tokens",
+                type: "integer",
+                nullable: false,
+                defaultValue: 0);
+
+            migrationBuilder.AddColumn<Guid>(
+                name: "reissued_from_id",
+                table: "refresh_tokens",
+                type: "uuid",
+                nullable: true);
+
             migrationBuilder.CreateTable(
                 name: "password_reset_tokens",
                 columns: table => new
@@ -40,6 +53,11 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                 });
 
             migrationBuilder.CreateIndex(
+                name: "ix_refresh_tokens_reissued_from_id",
+                table: "refresh_tokens",
+                column: "reissued_from_id");
+
+            migrationBuilder.CreateIndex(
                 name: "ix_password_reset_tokens_token_hash",
                 table: "password_reset_tokens",
                 column: "token_hash",
@@ -58,9 +76,21 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
             migrationBuilder.DropTable(
                 name: "password_reset_tokens");
 
+            migrationBuilder.DropIndex(
+                name: "ix_refresh_tokens_reissued_from_id",
+                table: "refresh_tokens");
+
             migrationBuilder.DropColumn(
                 name: "password_changed_at",
                 table: "users");
+
+            migrationBuilder.DropColumn(
+                name: "reissue_count",
+                table: "refresh_tokens");
+
+            migrationBuilder.DropColumn(
+                name: "reissued_from_id",
+                table: "refresh_tokens");
         }
     }
 }

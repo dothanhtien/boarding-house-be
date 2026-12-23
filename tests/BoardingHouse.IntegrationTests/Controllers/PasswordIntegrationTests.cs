@@ -74,6 +74,19 @@ public partial class PasswordIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
+    public async Task ChangePassword_RightAfterARefresh_ThenALateCopyOfTheOldToken_KeepsTheNewSession()
+    {
+        await RegisterAsync("user@test.com");
+        var session = await LoginAsync("user@test.com", Password);
+        var refreshed = await _client.SendAsync(Refresh(session.RefreshToken));
+        var change = await _client.SendAsync(ChangePassword(Cookie(refreshed, "accessToken"), Password, NewPassword));
+        Assert.Equal(HttpStatusCode.NoContent, change.StatusCode);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _client.SendAsync(Refresh(session.RefreshToken))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.SendAsync(Refresh(Cookie(change, "refreshToken")))).StatusCode);
+    }
+
+    [Fact]
     public async Task ChangePassword_WrongCurrentPassword_Returns400OnTheFieldAndKeepsThePassword()
     {
         await RegisterAsync("user@test.com");
@@ -241,6 +254,23 @@ public partial class PasswordIntegrationTests(PostgresApiFactory factory)
         await ChangeEmailAsync(userId, "someone-else@test.com");
 
         Assert.Equal(HttpStatusCode.BadRequest, (await ResetAsync(token, NewPassword)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Reset_LinkMailedBeforeAPasswordChange_IsRefused()
+    {
+        await RegisterAsync("user@test.com");
+        var token = await RequestLinkAsync("user@test.com");
+        var session = await LoginAsync("user@test.com", Password);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await _client.SendAsync(ChangePassword(session.AccessToken, Password, NewPassword))).StatusCode);
+
+        var reset = await ResetAsync(token, "another-password1");
+        Assert.Equal(HttpStatusCode.BadRequest, reset.StatusCode);
+        Assert.Equal(PasswordResetService.InvalidLinkMessage,
+            (await reset.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("title").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await _client.PostAsJsonAsync("/api/auth/login",
+            new LoginRequest { Identifier = "user@test.com", Password = NewPassword })).StatusCode);
     }
 
     [Fact]
