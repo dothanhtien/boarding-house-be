@@ -184,7 +184,7 @@ public class UserServiceTests
     }
 
     [Fact]
-    public async Task CreateAsync_WithEmail_StagesAConfirmationBeforeTheSaveAndSendsItAfter()
+    public async Task CreateAsync_WithEmail_StagesAConfirmationBeforeTheSaveAndQueuesItAfter()
     {
         var order = new List<string>();
         _emailVerificationService
@@ -193,8 +193,8 @@ public class UserServiceTests
             .ReturnsAsync((User u, MessageKind kind, CancellationToken _) => new VerificationEmail(u.Id, u.Email!, "token", kind));
         _unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).Callback(() => order.Add("save")).ReturnsAsync(1);
         _emailVerificationService
-            .Setup(s => s.SendAsync(It.IsAny<VerificationEmail>(), CancellationToken.None))
-            .Callback(() => order.Add("send"));
+            .Setup(s => s.Queue(It.IsAny<VerificationEmail>()))
+            .Callback(() => order.Add("queue"));
 
         await _userService.CreateAsync(new CreateUserRequest
         {
@@ -204,7 +204,7 @@ public class UserServiceTests
             PasswordConfirmation = "password"
         });
 
-        Assert.Equal(["stage", "save", "send"], order);
+        Assert.Equal(["stage", "save", "queue"], order);
         _userRepository.Verify(r => r.AddAsync(
             It.Is<User>(u => !u.EmailVerificationRequired && !u.IsAwaitingEmailVerification), It.IsAny<CancellationToken>()));
     }
@@ -530,7 +530,7 @@ public class UserServiceTests
     [Theory]
     [InlineData(true, MessageKind.EmailVerification)]
     [InlineData(false, MessageKind.EmailConfirmation)]
-    public async Task UpdateAsync_NewEmail_LocksTheTokenFirst_StagesALinkBeforeTheSaveAndSendsItAfter(
+    public async Task UpdateAsync_NewEmail_LocksTheTokenFirst_StagesALinkBeforeTheSaveAndQueuesItAfter(
         bool selfRegistered, MessageKind expectedKind)
     {
         var user = NewUser();
@@ -551,12 +551,12 @@ public class UserServiceTests
             .ReturnsAsync((User u, MessageKind kind, CancellationToken _) => new VerificationEmail(u.Id, u.Email!, "token", kind));
         _unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).Callback(() => order.Add("save")).ReturnsAsync(1);
         _emailVerificationService
-            .Setup(s => s.SendAsync(It.Is<VerificationEmail>(e => e.Address == "fixed@test.com"), CancellationToken.None))
-            .Callback(() => order.Add("send"));
+            .Setup(s => s.Queue(It.Is<VerificationEmail>(e => e.Address == "fixed@test.com")))
+            .Callback(() => order.Add("queue"));
 
         await _userService.UpdateAsync(user.Id, new UpdateUserRequest { Email = "fixed@test.com" });
 
-        Assert.Equal(["lock token", "lock user", "stage", "save", "send"], order);
+        Assert.Equal(["lock token", "lock user", "stage", "save", "queue"], order);
     }
 
     [Fact]

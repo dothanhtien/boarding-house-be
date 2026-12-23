@@ -109,7 +109,7 @@ public class TenantService(
 
             if (confirmation is not null)
             {
-                await emailVerificationService.SendAsync(confirmation, CancellationToken.None);
+                emailVerificationService.Queue(confirmation);
             }
 
             return user.ToNewTenantResponse(profile);

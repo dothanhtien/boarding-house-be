@@ -110,6 +110,7 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
 
         Assert.Null(created.EmailVerifiedAt);
         Assert.False(created.AwaitingEmailVerification);
+        await factory.RunBackgroundJobsAsync();
         var mail = Assert.Single(factory.Email.Sent);
         Assert.Equal("user@test.com", mail.To);
         Assert.Equal(EmailVerificationTemplates.ConfirmationSubject, mail.Subject);
@@ -131,6 +132,7 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
     public async Task Create_WithoutEmail_SendsNothing()
     {
         await CreateUserAsync(ValidCreateRequest() with { Email = null });
+        await factory.RunBackgroundJobsAsync();
 
         Assert.Empty(factory.Email.Sent);
     }
@@ -618,6 +620,7 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
         var updated = (await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())?.Data;
         Assert.Equal("changed@test.com", updated!.Email);
         Assert.Null(updated.EmailVerifiedAt);
+        await factory.RunBackgroundJobsAsync();
         var mail = Assert.Single(factory.Email.Sent, m => m.To == "changed@test.com");
         Assert.Equal(EmailVerificationTemplates.ConfirmationSubject, mail.Subject);
     }

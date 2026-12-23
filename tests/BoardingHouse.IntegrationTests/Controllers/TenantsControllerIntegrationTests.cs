@@ -226,6 +226,7 @@ public class TenantsControllerIntegrationTests(PostgresApiFactory factory)
     public async Task Create_WithEmail_SendsConfirmationLink_AndLookupShowsWhenItIsConfirmed()
     {
         await CreateTenantAsync(_admin, ValidCreateRequest(_organizationA) with { Email = "tenant@test.com" });
+        await factory.RunBackgroundJobsAsync();
 
         var mail = Assert.Single(factory.Email.Sent);
         Assert.Equal("tenant@test.com", mail.To);
@@ -244,7 +245,7 @@ public class TenantsControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
-    public async Task Create_WithEmailOnly_Returns201_WithoutPhone_AndSendsConfirmationLink()
+    public async Task Create_WithEmailOnly_Returns201_WithoutPhone_AndQueuesConfirmationLink()
     {
         var response = await PostTenantAsync(_admin, ValidCreateRequest(_organizationA) with { Phone = null, Email = "email-only@test.com" });
 
@@ -252,6 +253,10 @@ public class TenantsControllerIntegrationTests(PostgresApiFactory factory)
         var tenant = await ReadDataAsync<TenantResponse>(response);
         Assert.Null(tenant.Phone);
         Assert.Equal("email-only@test.com", tenant.Email);
+        Assert.Empty(factory.Email.Sent);
+        Assert.Equal(1, factory.BackgroundJobs.PendingCount);
+
+        await factory.RunBackgroundJobsAsync();
         Assert.Equal("email-only@test.com", Assert.Single(factory.Email.Sent).To);
     }
 
@@ -281,6 +286,7 @@ public class TenantsControllerIntegrationTests(PostgresApiFactory factory)
     public async Task Create_WithoutEmail_SendsNothing()
     {
         await CreateTenantAsync(_admin, ValidCreateRequest(_organizationA));
+        await factory.RunBackgroundJobsAsync();
 
         Assert.Empty(factory.Email.Sent);
     }
