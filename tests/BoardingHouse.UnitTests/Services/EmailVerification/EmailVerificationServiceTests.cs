@@ -1,6 +1,4 @@
 using System.Linq.Expressions;
-using Microsoft.Extensions.Caching.Distributed;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -9,10 +7,11 @@ using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services;
 using BoardingHouse.Application.Services.BackgroundJobs;
+using BoardingHouse.Application.Services.Email;
 using BoardingHouse.Application.Services.EmailVerification;
 using BoardingHouse.Application.Services.Messaging;
 using BoardingHouse.Domain.Messaging;
-using BoardingHouse.Infrastructure.Services.Throttling;
+using BoardingHouse.UnitTests.Common;
 
 namespace BoardingHouse.UnitTests.Services.EmailVerification;
 
@@ -33,11 +32,7 @@ public class EmailVerificationServiceTests
             Mock.Of<IUnitOfWork>(),
             Mock.Of<IMessageDispatcher>(),
             _jobs.Object,
-            new EmailVerificationThrottle(
-                new DistributedAttemptLimiter(
-                    new MemoryDistributedCache(Options.Create(new MemoryDistributedCacheOptions())),
-                    NullLogger<DistributedAttemptLimiter>.Instance),
-                options),
+            new EmailLinkThrottle(new InMemoryAttemptLimiter()),
             options,
             NullLogger<EmailVerificationService>.Instance);
     }
