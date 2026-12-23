@@ -250,6 +250,7 @@ public class AuthControllerIntegrationTests(PostgresApiFactory factory)
 
         var firstRefreshResponse = await _client.SendAsync(PostWithRefreshTokenCookie("/api/auth/refresh-token", refreshTokenCookieValue));
         var rotatedCookieValue = ExtractCookie(firstRefreshResponse, "refreshToken");
+        await AgeRotationsPastTheGracePeriodAsync();
 
         var reuseResponse = await _client.SendAsync(PostWithRefreshTokenCookie("/api/auth/refresh-token", refreshTokenCookieValue));
 
@@ -260,6 +261,30 @@ public class AuthControllerIntegrationTests(PostgresApiFactory factory)
 
         Assert.Equal(HttpStatusCode.Unauthorized, rotatedRefreshResponse.StatusCode);
         AssertAuthCookiesCleared(rotatedRefreshResponse);
+    }
+
+    [Fact]
+    public async Task Refresh_SameTokenTwiceWithinTheGracePeriod_KeepsBothSessions()
+    {
+        var (_, _, refreshTokenCookieValue) = await RegisterAndLoginAsync();
+
+        var first = await _client.SendAsync(PostWithRefreshTokenCookie("/api/auth/refresh-token", refreshTokenCookieValue));
+        var second = await _client.SendAsync(PostWithRefreshTokenCookie("/api/auth/refresh-token", refreshTokenCookieValue));
+
+        Assert.Equal(HttpStatusCode.NoContent, first.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, second.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.SendAsync(
+            PostWithRefreshTokenCookie("/api/auth/refresh-token", ExtractCookie(first, "refreshToken")))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.SendAsync(
+            PostWithRefreshTokenCookie("/api/auth/refresh-token", ExtractCookie(second, "refreshToken")))).StatusCode);
+    }
+
+    private async Task AgeRotationsPastTheGracePeriodAsync()
+    {
+        using var scope = factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<AppDbContext>().RefreshTokens
+            .Where(t => t.RevokedAt != null)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, DateTimeOffset.UtcNow.AddMinutes(-1)));
     }
 
     [Fact]

@@ -1,8 +1,10 @@
 using Hangfire;
 using Hangfire.PostgreSql;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Caching.StackExchangeRedis;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using StackExchange.Redis;
 using BoardingHouse.Application.Common.CurrentUser;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Queries;
@@ -118,16 +120,23 @@ public static class DependencyInjection
 
     private static IServiceCollection AddCaching(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddStackExchangeRedisCache(options =>
+        // Not aborting on a failed connect: with Redis down at startup the app still starts, and fails open
+        services.AddSingleton<IConnectionMultiplexer>(_ =>
         {
-            options.Configuration = configuration.GetConnectionString("Redis");
-            options.InstanceName = "BoardingHouse";
+            var options = ConfigurationOptions.Parse(configuration.GetConnectionString("Redis")!);
+            options.AbortOnConnectFail = false;
+            return ConnectionMultiplexer.Connect(options);
         });
+
+        services.AddStackExchangeRedisCache(options => options.InstanceName = "BoardingHouse");
+        services.AddOptions<RedisCacheOptions>()
+            .Configure<IConnectionMultiplexer>((options, redis) =>
+                options.ConnectionMultiplexerFactory = () => Task.FromResult(redis));
 
         services.AddScoped<IUserCache, UserCache>();
         services.AddScoped<IRolePermissionCache, RolePermissionCache>();
         services.AddScoped<IOrganizationMembershipCache, OrganizationMembershipCache>();
-        services.AddScoped<IAttemptLimiter, DistributedAttemptLimiter>();
+        services.AddScoped<IAttemptLimiter, RedisAttemptLimiter>();
 
         return services;
     }

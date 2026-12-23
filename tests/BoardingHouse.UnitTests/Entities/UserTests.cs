@@ -144,7 +144,8 @@ public class UserTests
         user.ChangePassword("new-hash", now);
 
         Assert.Equal("new-hash", user.PasswordHash);
-        Assert.Equal(now, user.PasswordChangedAt);
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(now.ToUnixTimeMilliseconds()), user.PasswordChangedAt);
+        Assert.Equal(now.ToUnixTimeMilliseconds(), user.PasswordVersion);
         Assert.Null(user.EmailVerifiedAt);
         var changed = Assert.IsType<PasswordChanged>(Assert.Single(user.PullDomainEvents()));
         Assert.Equal((user.Id, RevokedReason.PasswordChanged, now), (changed.UserId, changed.Reason, changed.ChangedAt));

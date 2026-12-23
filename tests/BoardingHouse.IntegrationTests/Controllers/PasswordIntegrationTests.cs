@@ -36,8 +36,6 @@ public partial class PasswordIntegrationTests(PostgresApiFactory factory)
         var userId = await RegisterAsync("user@test.com");
         var other = await LoginAsync("user@test.com", Password);
         var mine = await LoginAsync("user@test.com", Password);
-        // iat has whole seconds: a token issued in the same second as the change still passes
-        await Task.Delay(TimeSpan.FromSeconds(1.1));
 
         var response = await _client.SendAsync(ChangePassword(mine.AccessToken, Password, NewPassword));
 
@@ -57,6 +55,22 @@ public partial class PasswordIntegrationTests(PostgresApiFactory factory)
 
         var revoked = await ListRefreshTokensAsync(userId);
         Assert.Contains(revoked, t => t.RevokedReason == RevokedReason.PasswordChanged);
+    }
+
+    [Fact]
+    public async Task ChangePassword_ThenTheOtherDeviceRefreshes_IsRefusedAndKeepsTheNewSession()
+    {
+        await RegisterAsync("user@test.com");
+        var other = await LoginAsync("user@test.com", Password);
+        var mine = await LoginAsync("user@test.com", Password);
+
+        var response = await _client.SendAsync(ChangePassword(mine.AccessToken, Password, NewPassword));
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _client.SendAsync(Refresh(other.RefreshToken))).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await _client.SendAsync(Me(Cookie(response, "accessToken")))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.SendAsync(Refresh(Cookie(response, "refreshToken")))).StatusCode);
     }
 
     [Fact]
@@ -183,6 +197,30 @@ public partial class PasswordIntegrationTests(PostgresApiFactory factory)
         await ResetAsync(await RequestLinkAsync("user@test.com"), NewPassword);
 
         Assert.Equal(HttpStatusCode.OK, (await TryLoginAsync("user@test.com", NewPassword)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Reset_FromAnotherIp_LetsTheUserSignInAtOnceWhereTheyFailed()
+    {
+        await RegisterAsync("user@test.com");
+        await using var host = await factory.WithTrustedProxyAsync();
+        var mobile = host.CreateClient();
+        mobile.DefaultRequestHeaders.Add(TrustedProxy.RemoteIpHeader, "203.0.113.7");
+        var home = host.CreateClient();
+        home.DefaultRequestHeaders.Add(TrustedProxy.RemoteIpHeader, "198.51.100.1");
+        for (var i = 0; i < 5; i++)
+        {
+            await mobile.PostAsJsonAsync("/api/auth/login", new LoginRequest { Identifier = "user@test.com", Password = "wrong-password" });
+        }
+
+        var token = await RequestLinkAsync("user@test.com");
+        Assert.Equal(HttpStatusCode.NoContent, (await home.PostAsJsonAsync("/api/auth/password/reset", new ResetPasswordRequest
+        {
+            Token = token, Password = NewPassword, PasswordConfirmation = NewPassword
+        })).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await mobile.PostAsJsonAsync(
+            "/api/auth/login", new LoginRequest { Identifier = "user@test.com", Password = NewPassword })).StatusCode);
     }
 
     [Fact]

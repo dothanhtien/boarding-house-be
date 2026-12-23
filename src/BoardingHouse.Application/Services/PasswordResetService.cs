@@ -51,7 +51,7 @@ public class PasswordResetService(
         var hash = VerificationTokens.Hash(request.Token);
 
         // Token, then user, like SendPasswordResetEmailJob
-        var (userId, email) = await unitOfWork.ExecuteInTransactionAsync(async ct =>
+        var (userId, email, phone) = await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
             var token = await tokenRepository.GetByTokenHashForUpdateAsync(hash, ct);
             var user = token is null ? null : await userRepository.GetByIdForUpdateAsync(token.UserId, ct);
@@ -63,14 +63,17 @@ public class PasswordResetService(
                 throw new AppValidationException(InvalidLinkMessage);
             }
 
-            // Hashed only now: a made-up token must not cost a BCrypt round
             user.ResetPassword(passwordHasher.Hash(request.Password), now);
             tokenRepository.Remove(token);
-            return (user.Id, address);
+            return (user.Id, address, user.Phone);
         }, cancellationToken);
 
         await userCache.InvalidateAsync(userId, CancellationToken.None);
-        await loginThrottle.ResetAsync(email, CancellationToken.None);
+
+        foreach (var identifier in new[] { email, phone, LoginThrottle.UserIdentifier(userId) }.OfType<string>())
+        {
+            await loginThrottle.ResetAsync(identifier, CancellationToken.None);
+        }
 
         logger.LogInformation("Password reset ({UserId})", userId);
     }

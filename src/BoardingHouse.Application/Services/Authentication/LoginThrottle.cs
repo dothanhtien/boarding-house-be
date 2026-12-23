@@ -5,49 +5,53 @@ using Microsoft.Extensions.Options;
 
 namespace BoardingHouse.Application.Services.Authentication;
 
-/// <summary>
-/// Counts failed password checks per identifier (email, phone, or <see cref="UserIdentifier"/>) and per IP: once
-/// either limit is reached, the check is refused, even with the right password, until the window ends. Identifiers
-/// with and without an account count the same, so a refusal says nothing about who is registered.
-/// </summary>
+// Refuses even the right password once a limit is reached, or the answer would tell a guesser it found it;
+// identifiers with and without an account count the same, so a refusal does not tell who is registered
 public sealed class LoginThrottle(IAttemptLimiter attemptLimiter, IOptions<AuthOptions> options)
 {
     public static string UserIdentifier(Guid userId) => $"user:{userId}";
 
-    public async Task<AttemptResult> CheckAsync(string identifier, string? ipAddress, CancellationToken cancellationToken = default)
+    // Counted as a failure up front, so parallel guesses cannot all pass; SucceededAsync takes it back
+    public Task<AttemptResult> TryBeginAsync(string identifier, string? ipAddress, CancellationToken cancellationToken = default)
     {
-        var limit = options.Value.LoginLimits;
+        var limits = options.Value.LoginLimits;
+        var hash = Hash(identifier);
+        List<AttemptLimit> counters =
+        [
+            new(IdentifierFromIpKey(hash, ipAddress), limits.FailuresPerIdentifierFromIp, limits.Window, IdentifierGroup(hash)),
+            new(IdentifierKey(hash), limits.FailuresPerIdentifier, limits.Window, IdentifierGroup(hash))
+        ];
 
         if (ipAddress is not null)
         {
-            var ip = await attemptLimiter.CheckAsync(IpKey(ipAddress), limit.FailuresPerIp, cancellationToken);
-            if (!ip.Allowed)
-            {
-                return ip;
-            }
+            counters.Add(new AttemptLimit(IpKey(ipAddress), limits.FailuresPerIp, limits.Window));
         }
 
-        return await attemptLimiter.CheckAsync(IdentifierKey(identifier), limit.FailuresPerIdentifier, cancellationToken);
+        return attemptLimiter.TryAcquireAsync(counters, cancellationToken);
     }
 
-    public async Task RecordFailureAsync(string identifier, string? ipAddress, CancellationToken cancellationToken = default)
+    // Gives back this attempt only: the failures of others stay on the identifier and on a shared IP (office, NAT)
+    public async Task SucceededAsync(string identifier, string? ipAddress, CancellationToken cancellationToken = default)
     {
-        var window = options.Value.LoginLimits.Window;
-
-        if (ipAddress is not null)
-        {
-            await attemptLimiter.RecordAsync(IpKey(ipAddress), window, cancellationToken);
-        }
-
-        await attemptLimiter.RecordAsync(IdentifierKey(identifier), window, cancellationToken);
+        var hash = Hash(identifier);
+        await Task.WhenAll(
+            attemptLimiter.ResetAsync(IdentifierFromIpKey(hash, ipAddress), cancellationToken),
+            attemptLimiter.ReleaseAsync(IdentifierKey(hash), cancellationToken),
+            ipAddress is null ? Task.CompletedTask : attemptLimiter.ReleaseAsync(IpKey(ipAddress), cancellationToken));
     }
 
-    // The identifier only: an IP shared by many people (office, carrier NAT) keeps the failures of the others
+    // The IP counters stay: they also count failures on other identifiers
     public Task ResetAsync(string identifier, CancellationToken cancellationToken = default) =>
-        attemptLimiter.ResetAsync(IdentifierKey(identifier), cancellationToken);
+        attemptLimiter.ResetGroupAsync(IdentifierGroup(Hash(identifier)), cancellationToken);
 
     private static string IpKey(string ipAddress) => $"login:ip:{ipAddress}";
 
-    private static string IdentifierKey(string identifier) =>
-        $"login:identifier:{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(identifier.ToLowerInvariant())))}";
+    private static string IdentifierKey(string hash) => $"login:identifier:{hash}";
+
+    private static string IdentifierFromIpKey(string hash, string? ipAddress) => $"login:identifier:{hash}:ip:{ipAddress}";
+
+    private static string IdentifierGroup(string hash) => $"login:{hash}";
+
+    private static string Hash(string identifier) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(identifier.ToLowerInvariant())));
 }

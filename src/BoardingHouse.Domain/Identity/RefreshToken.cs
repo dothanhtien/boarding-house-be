@@ -20,6 +20,9 @@ public class RefreshToken : Entity, IAggregateRoot
 
     public bool IsExpiredAt(DateTimeOffset now) => ExpiresAt < now;
 
+    public bool WasRotatedWithin(TimeSpan period, DateTimeOffset now) =>
+        RevokedReason == Identity.RevokedReason.Rotation && RevokedAt > now - period;
+
     private RefreshToken() { }
 
     public static RefreshToken Issue(

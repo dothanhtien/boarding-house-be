@@ -1,6 +1,7 @@
 using BoardingHouse.UnitTests.Common;
 using System.IdentityModel.Tokens.Jwt;
 using Microsoft.Extensions.Configuration;
+using BoardingHouse.Application.Services;
 using BoardingHouse.Infrastructure.Services;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
@@ -72,16 +73,18 @@ public class TokenServiceTests
         Assert.DoesNotContain(jwt.Claims, c => c.Type == JwtRegisteredClaimNames.Email);
     }
 
-    [Fact]
-    public void GenerateAccessToken_CarriesTheIssueTime()
+    [Theory]
+    [InlineData(null, 0L)]
+    [InlineData(1_700_000_000_123L, 1_700_000_000_123L)]
+    public void GenerateAccessToken_CarriesThePasswordVersion(long? changedAtMs, long expected)
     {
         var service = CreateService();
-        var user = TestEntities.New<User>(new { Email = "user@test.com", PasswordHash = "hashed-password", FullName = "Test User", CreatedBy = SentinelActors.System });
-        var before = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        DateTimeOffset? changedAt = changedAtMs is { } ms ? DateTimeOffset.FromUnixTimeMilliseconds(ms) : null;
+        var user = TestEntities.New<User>(new { Email = "user@test.com", PasswordHash = "hashed-password", FullName = "Test User", PasswordChangedAt = changedAt, CreatedBy = SentinelActors.System });
 
         var (token, _) = service.GenerateAccessToken(user);
-        var issuedAt = long.Parse(new JwtSecurityTokenHandler().ReadJwtToken(token).Claims.Single(c => c.Type == JwtRegisteredClaimNames.Iat).Value);
+        var version = new JwtSecurityTokenHandler().ReadJwtToken(token).Claims.Single(c => c.Type == AuthClaims.PasswordVersion).Value;
 
-        Assert.InRange(issuedAt, before, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        Assert.Equal(expected.ToString(System.Globalization.CultureInfo.InvariantCulture), version);
     }
 }

@@ -1,5 +1,3 @@
-using Microsoft.Extensions.Caching.Distributed;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -18,7 +16,6 @@ using BoardingHouse.Application.Services.Caching;
 using BoardingHouse.Application.Services.EmailVerification;
 using BoardingHouse.Domain.Messaging;
 using BoardingHouse.Infrastructure.Services.Security;
-using BoardingHouse.Infrastructure.Services.Throttling;
 
 namespace BoardingHouse.UnitTests.Services;
 
@@ -60,6 +57,16 @@ public class AuthServiceTests
                 return result;
             });
 
+        _unitOfWork
+            .Setup(u => u.ExecuteInTransactionAsync(
+                It.IsAny<Func<CancellationToken, Task<(AuthTokens?, string?)>>>(), It.IsAny<CancellationToken>()))
+            .Returns(async (Func<CancellationToken, Task<(AuthTokens?, string?)>> operation, CancellationToken ct) =>
+            {
+                var result = await operation(ct);
+                await _unitOfWork.Object.SaveChangesAsync(ct);
+                return result;
+            });
+
         _authService = new AuthService(
             _userRepository.Object,
             _refreshTokenRepository.Object,
@@ -69,9 +76,7 @@ public class AuthServiceTests
             Hasher,
             _emailVerification.Object,
             new LoginThrottle(
-                new DistributedAttemptLimiter(
-                    new MemoryDistributedCache(Options.Create(new MemoryDistributedCacheOptions())),
-                    NullLogger<DistributedAttemptLimiter>.Instance),
+                new InMemoryAttemptLimiter(),
                 _authOptions.Object),
             new Mock<IUserCache>().Object,
             _authOptions.Object,
@@ -225,69 +230,111 @@ public class AuthServiceTests
         Assert.Null(user.LastLoginAt);
     }
 
+    private User NewStoredUser()
+    {
+        var user = TestEntities.New<User>(new { Email = "user@test.com", PasswordHash = "hashed-password", FullName = "Test User", IsActive = true, CreatedBy = SentinelActors.System });
+        _users[user.Id] = user;
+        return user;
+    }
+
+    private void SetupRefreshToken(string hash, RefreshToken token)
+    {
+        _refreshTokenRepository
+            .Setup(r => r.GetUserIdByTokenHashAsync(hash, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(token.UserId);
+        _refreshTokenRepository
+            .Setup(r => r.GetByTokenHashForUpdateAsync(hash, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(token);
+    }
+
     [Fact]
     public async Task RefreshTokenAsync_TokenNotFound_ThrowsAppUnauthorizedException()
     {
         _tokenService.Setup(t => t.HashToken("unknown")).Returns("unknown-hash");
         _refreshTokenRepository
-            .Setup(r => r.GetByTokenHashAsync("unknown-hash", It.IsAny<CancellationToken>()))
-            .ReturnsAsync((RefreshToken?)null);
+            .Setup(r => r.GetUserIdByTokenHashAsync("unknown-hash", It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid?)null);
 
         await Assert.ThrowsAsync<AppUnauthorizedException>(() => _authService.RefreshTokenAsync("unknown", null, null));
         _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
-    public async Task RefreshTokenAsync_AlreadyRevoked_ThrowsAppUnauthorizedException_AndRevokesActiveChain()
+    public async Task RefreshTokenAsync_RotatedTokenReused_ThrowsAppUnauthorizedException_AndRevokesActiveChain()
     {
-        var userId = Guid.NewGuid();
-        var revokedToken = TestRefreshTokens.New(userId, "revoked-hash", expiresAt: DateTimeOffset.UtcNow.AddDays(1), revokedAt: DateTimeOffset.UtcNow.AddMinutes(-1));
-        var otherActiveToken = TestRefreshTokens.New(userId, "other-active-hash", expiresAt: DateTimeOffset.UtcNow.AddDays(1));
+        var user = NewStoredUser();
+        var revokedToken = TestRefreshTokens.New(user.Id, "revoked-hash", revokedAt: DateTimeOffset.UtcNow.AddMinutes(-1), revokedReason: RevokedReason.Rotation);
+        var otherActiveToken = TestRefreshTokens.New(user.Id, "other-active-hash");
 
         _tokenService.Setup(t => t.HashToken("stolen-token")).Returns("revoked-hash");
+        SetupRefreshToken("revoked-hash", revokedToken);
         _refreshTokenRepository
-            .Setup(r => r.GetByTokenHashAsync("revoked-hash", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(revokedToken);
-        _refreshTokenRepository
-            .Setup(r => r.GetActiveByUserIdAsync(userId, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetActiveByUserIdAsync(user.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync([otherActiveToken]);
 
-        await Assert.ThrowsAsync<AppUnauthorizedException>(() => _authService.RefreshTokenAsync("stolen-token", null, null));
+        var ex = await Assert.ThrowsAsync<AppUnauthorizedException>(() => _authService.RefreshTokenAsync("stolen-token", null, null));
 
+        Assert.Equal(AuthService.RevokedRefreshTokenMessage, ex.Message);
         Assert.NotNull(otherActiveToken.RevokedAt);
         Assert.Equal(RevokedReason.Suspicious, otherActiveToken.RevokedReason);
         _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Theory]
+    [InlineData(RevokedReason.Logout)]
+    [InlineData(RevokedReason.PasswordChanged)]
+    public async Task RefreshTokenAsync_TokenEndedOnPurpose_ThrowsAppUnauthorizedException_AndKeepsTheOtherSessions(RevokedReason reason)
+    {
+        var user = NewStoredUser();
+        var revokedToken = TestRefreshTokens.New(user.Id, "revoked-hash", revokedAt: DateTimeOffset.UtcNow.AddMinutes(-1), revokedReason: reason);
+
+        _tokenService.Setup(t => t.HashToken("old-token")).Returns("revoked-hash");
+        SetupRefreshToken("revoked-hash", revokedToken);
+
+        await Assert.ThrowsAsync<AppUnauthorizedException>(() => _authService.RefreshTokenAsync("old-token", null, null));
+
+        _refreshTokenRepository.Verify(r => r.GetActiveByUserIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task RefreshTokenAsync_InactiveUser_ThrowsAppUnauthorizedException()
+    {
+        var user = NewStoredUser();
+        user.SetActive(false);
+        var token = TestRefreshTokens.New(user.Id, "token-hash");
+
+        _tokenService.Setup(t => t.HashToken("token")).Returns("token-hash");
+        SetupRefreshToken("token-hash", token);
+
+        await Assert.ThrowsAsync<AppUnauthorizedException>(() => _authService.RefreshTokenAsync("token", null, null));
+        Assert.False(token.IsRevoked);
+    }
+
     [Fact]
     public async Task RefreshTokenAsync_Expired_ThrowsAppUnauthorizedException()
     {
-        var token = TestRefreshTokens.New(Guid.NewGuid(), "expired-hash", expiresAt: DateTimeOffset.UtcNow.AddDays(-1));
+        var user = NewStoredUser();
+        var token = TestRefreshTokens.New(user.Id, "expired-hash", expiresAt: DateTimeOffset.UtcNow.AddDays(-1));
 
         _tokenService.Setup(t => t.HashToken("expired-token")).Returns("expired-hash");
-        _refreshTokenRepository
-            .Setup(r => r.GetByTokenHashAsync("expired-hash", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(token);
+        SetupRefreshToken("expired-hash", token);
 
         await Assert.ThrowsAsync<AppUnauthorizedException>(() => _authService.RefreshTokenAsync("expired-token", null, null));
-        _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _refreshTokenRepository.Verify(r => r.AddAsync(It.IsAny<RefreshToken>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
     public async Task RefreshTokenAsync_Valid_RevokesOldToken_AndReturnsNewTokens()
     {
-        var user = TestEntities.New<User>(new { Email = "user@test.com", PasswordHash = "hashed-password", FullName = "Test User", CreatedBy = SentinelActors.System });
-        var oldToken = TestRefreshTokens.New(user.Id, "old-hash", expiresAt: DateTimeOffset.UtcNow.AddDays(1));
+        var user = NewStoredUser();
+        var oldToken = TestRefreshTokens.New(user.Id, "old-hash");
 
         var accessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(15);
         _tokenService.Setup(t => t.HashToken("old-token")).Returns("old-hash");
         _tokenService.Setup(t => t.HashToken("new-token")).Returns("new-hash");
         _tokenService.Setup(t => t.GenerateRefreshToken()).Returns("new-token");
         _tokenService.Setup(t => t.GenerateAccessToken(user)).Returns(("new-access-token", accessTokenExpiresAt));
-        _refreshTokenRepository
-            .Setup(r => r.GetByTokenHashAsync("old-hash", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(oldToken);
-        _userRepository.Setup(r => r.GetByIdAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(user);
+        SetupRefreshToken("old-hash", oldToken);
 
         var beforeCall = DateTimeOffset.UtcNow;
         var response = await _authService.RefreshTokenAsync("old-token", null, null);
@@ -298,10 +345,99 @@ public class AuthServiceTests
         Assert.InRange(response.RefreshTokenExpiresAt, beforeCall.AddDays(7).AddSeconds(-5), beforeCall.AddDays(7).AddSeconds(5));
         Assert.NotNull(oldToken.RevokedAt);
         Assert.Equal(RevokedReason.Rotation, oldToken.RevokedReason);
+        _userRepository.Verify(r => r.GetByIdForUpdateAsync(user.Id, It.IsAny<CancellationToken>()), Times.Once);
         _refreshTokenRepository.Verify(r => r.AddAsync(
             It.Is<RefreshToken>(t => t.TokenHash == "new-hash"),
             It.IsAny<CancellationToken>()), Times.Once);
         _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task RefreshTokenAsync_RotatedTokenSentAgainWithinTheGracePeriod_IssuesAnotherSession_AndKeepsTheOthers()
+    {
+        var user = NewStoredUser();
+        var oldToken = TestRefreshTokens.New(user.Id, "old-hash");
+        var replacement = oldToken.RotateTo("replacement-hash", DateTimeOffset.UtcNow.AddDays(7), null, null, DateTimeOffset.UtcNow);
+
+        _tokenService.Setup(t => t.HashToken("old-token")).Returns("old-hash");
+        _tokenService.Setup(t => t.HashToken("sibling-token")).Returns("sibling-hash");
+        _tokenService.Setup(t => t.GenerateRefreshToken()).Returns("sibling-token");
+        _tokenService.Setup(t => t.GenerateAccessToken(user)).Returns(("access-token", DateTimeOffset.UtcNow.AddMinutes(15)));
+        SetupRefreshToken("old-hash", oldToken);
+        _refreshTokenRepository
+            .Setup(r => r.IsActiveAsync(replacement.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        var response = await _authService.RefreshTokenAsync("old-token", null, null);
+
+        Assert.Equal("sibling-token", response.RefreshToken);
+        Assert.False(replacement.IsRevoked);
+        _refreshTokenRepository.Verify(r => r.AddAsync(
+            It.Is<RefreshToken>(t => t.TokenHash == "sibling-hash"), It.IsAny<CancellationToken>()), Times.Once);
+        _refreshTokenRepository.Verify(r => r.GetActiveByUserIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task RefreshTokenAsync_RotatedTokenSentAgainWithinTheGracePeriod_ReplacementEnded_RevokesActiveChain()
+    {
+        var user = NewStoredUser();
+        var oldToken = TestRefreshTokens.New(user.Id, "old-hash");
+        var replacement = oldToken.RotateTo("replacement-hash", DateTimeOffset.UtcNow.AddDays(7), null, null, DateTimeOffset.UtcNow);
+        var otherActiveToken = TestRefreshTokens.New(user.Id, "other-active-hash");
+
+        _tokenService.Setup(t => t.HashToken("old-token")).Returns("old-hash");
+        SetupRefreshToken("old-hash", oldToken);
+        _refreshTokenRepository
+            .Setup(r => r.IsActiveAsync(replacement.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        _refreshTokenRepository
+            .Setup(r => r.GetActiveByUserIdAsync(user.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([otherActiveToken]);
+
+        await Assert.ThrowsAsync<AppUnauthorizedException>(() => _authService.RefreshTokenAsync("old-token", null, null));
+
+        Assert.Equal(RevokedReason.Suspicious, otherActiveToken.RevokedReason);
+        _refreshTokenRepository.Verify(r => r.AddAsync(It.IsAny<RefreshToken>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task LoginAsync_RightPasswordThenTheRequestFails_DoesNotCountAsAFailure()
+    {
+        _auth = new AuthOptions { RequireEmailVerification = false, LoginLimits = new LoginLimits { FailuresPerIdentifierFromIp = 1 } };
+        var user = TestEntities.New<User>(new { Email = "user@test.com", PasswordHash = Hasher.Hash("password1"), FullName = "Test User", IsActive = true, CreatedBy = SentinelActors.System });
+        _users[user.Id] = user;
+        _userRepository.Setup(r => r.GetByEmailAsync("user@test.com", It.IsAny<CancellationToken>())).ReturnsAsync(user);
+        _tokenService.Setup(t => t.GenerateAccessToken(It.IsAny<User>())).Returns(("access-token", DateTimeOffset.UtcNow.AddMinutes(15)));
+        _tokenService.Setup(t => t.GenerateRefreshToken()).Returns("refresh-token");
+        _refreshTokenRepository
+            .Setup(r => r.AddAsync(It.IsAny<RefreshToken>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new OperationCanceledException());
+        var request = new LoginRequest { Identifier = "user@test.com", Password = "password1" };
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => _authService.LoginAsync(request, "127.0.0.1", null));
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => _authService.LoginAsync(request, "127.0.0.1", null));
+    }
+
+    [Fact]
+    public async Task ChangePasswordAsync_RightPasswordThenTheRequestFails_DoesNotCountAsAFailure()
+    {
+        _auth = new AuthOptions { RequireEmailVerification = false, LoginLimits = new LoginLimits { FailuresPerIdentifierFromIp = 1 } };
+        var user = TestEntities.New<User>(new { Email = "user@test.com", PasswordHash = Hasher.Hash("password1"), FullName = "Test User", IsActive = true, CreatedBy = SentinelActors.System });
+        _users[user.Id] = user;
+        _tokenService.Setup(t => t.GenerateAccessToken(It.IsAny<User>())).Returns(("access-token", DateTimeOffset.UtcNow.AddMinutes(15)));
+        _tokenService.Setup(t => t.GenerateRefreshToken()).Returns("refresh-token");
+        _refreshTokenRepository
+            .Setup(r => r.AddAsync(It.IsAny<RefreshToken>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new OperationCanceledException());
+        var request = new ChangePasswordRequest { CurrentPassword = "password1", NewPassword = "password2", NewPasswordConfirmation = "password2" };
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => _authService.ChangePasswordAsync(user.Id, request, "127.0.0.1", null));
+
+        Assert.Equal(
+            AuthService.WrongCurrentPasswordMessage,
+            (await Assert.ThrowsAsync<AppValidationException>(() => _authService.ChangePasswordAsync(
+                user.Id, request with { CurrentPassword = "wrong-password" }, "127.0.0.1", null))).Message);
     }
 
     [Fact]

@@ -1,10 +1,6 @@
-using Microsoft.Extensions.Caching.Distributed;
-using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using BoardingHouse.Application.Services.Email;
 using BoardingHouse.Application.Services.Throttling;
-using BoardingHouse.Infrastructure.Services.Throttling;
+using BoardingHouse.UnitTests.Common;
 
 namespace BoardingHouse.UnitTests.Services.Email;
 
@@ -17,9 +13,7 @@ public class EmailLinkThrottleTests
     }
 
     private static Sut CreateSut(EmailLinkLimits limits) => new(
-        new EmailLinkThrottle(new DistributedAttemptLimiter(
-            new MemoryDistributedCache(Options.Create(new MemoryDistributedCacheOptions())),
-            NullLogger<DistributedAttemptLimiter>.Instance)),
+        new EmailLinkThrottle(new InMemoryAttemptLimiter()),
         limits);
 
     [Fact]
@@ -60,6 +54,17 @@ public class EmailLinkThrottleTests
 
         Assert.False((await sut.TryAcquireAsync("c@test.com", "203.0.113.7")).Allowed);
         Assert.True((await sut.TryAcquireAsync("c@test.com", "198.51.100.1")).Allowed);
+    }
+
+    [Fact]
+    public async Task RefusedByTheIpLimit_UsesUpNothingOfTheAddress()
+    {
+        var sut = CreateSut(new EmailLinkLimits { ResendCooldown = TimeSpan.FromSeconds(60), HourlyPerIp = 1 });
+        await sut.TryAcquireAsync("a@test.com", "203.0.113.7");
+
+        Assert.False((await sut.TryAcquireAsync("b@test.com", "203.0.113.7")).Allowed);
+
+        Assert.True((await sut.TryAcquireAsync("b@test.com", "198.51.100.1")).Allowed);
     }
 
     [Fact]

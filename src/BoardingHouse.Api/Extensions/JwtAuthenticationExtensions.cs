@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.IdentityModel.Tokens;
 using BoardingHouse.Application.Repositories;
+using BoardingHouse.Application.Services;
 using BoardingHouse.Application.Services.Caching;
 using BoardingHouse.Application.Common.CurrentUser;
 
@@ -88,29 +89,18 @@ public static class JwtAuthenticationExtensions
         var userCache = services.GetRequiredService<IUserCache>();
         var cancellationToken = context.HttpContext.RequestAborted;
 
-        var user = await userCache.GetAsync(userId, cancellationToken);
+        var user = await userCache.GetOrLoadAsync(
+            userId,
+            ct => services.GetRequiredService<IUserRepository>().GetByIdAsync(userId, ct),
+            cancellationToken);
 
-        if (user is null)
-        {
-            var userRepository = services.GetRequiredService<IUserRepository>();
-            user = await userRepository.GetByIdAsync(userId, cancellationToken);
-
-            if (user is null)
-            {
-                context.Fail(InvalidAccountMessage);
-                return;
-            }
-
-            await userCache.SetAsync(user, cancellationToken);
-        }
-
-        if (!user.IsActive)
+        if (user is not { IsActive: true })
         {
             context.Fail(InvalidAccountMessage);
             return;
         }
 
-        if (user.PasswordChangedAt is { } changedAt && IssuedAt(context) < changedAt.ToUnixTimeSeconds())
+        if (PasswordVersionOf(context) < user.PasswordVersion)
         {
             context.Fail("Token was issued before the password changed");
             return;
@@ -139,6 +129,6 @@ public static class JwtAuthenticationExtensions
         await httpContext.Response.WriteAsJsonAsync(problemDetails);
     }
 
-    private static long IssuedAt(TokenValidatedContext context) =>
-        long.TryParse(context.Principal?.FindFirst(JwtRegisteredClaimNames.Iat)?.Value, out var issuedAt) ? issuedAt : 0;
+    private static long PasswordVersionOf(TokenValidatedContext context) =>
+        long.TryParse(context.Principal?.FindFirst(AuthClaims.PasswordVersion)?.Value, out var version) ? version : 0;
 }

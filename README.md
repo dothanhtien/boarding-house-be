@@ -451,16 +451,24 @@ self-registered user still waiting gets the "Verify" mail, and can log in with t
   verification links (60 seconds per address, 5 per 24 hours, 20 per IP per hour, counted apart from them). The mail
   is logged whole in `message_deliveries`, link included, like every other mail.
 - Changing or resetting a password signs out every other session at once: refresh tokens are revoked
-  (`PASSWORD_CHANGED` / `PASSWORD_RESET`), and access tokens issued before `users.password_changed_at` are refused.
-- Sign-in: 5 wrong passwords in 15 minutes for one email or phone, or 20 from one IP, refuse the next attempts with
-  `429` (`Retry-After`, `errorCode: "rate_limited"`), even with the right password. A successful sign-in or a password
-  reset clears the count of that email / phone. Wrong current passwords on `PUT /api/auth/me/password` count the same.
+  (`PASSWORD_CHANGED` / `PASSWORD_RESET`), and access tokens issued before the change are refused (claim `pwv`,
+  `users.password_changed_at` to the millisecond).
+- Sign-in: 5 wrong passwords in 15 minutes for one email or phone from one IP, 50 for it from every IP together, or
+  20 from one IP, refuse the next attempts with `429` (`Retry-After`, `errorCode: "rate_limited"`), even with the
+  right password; parallel attempts cannot get past them. Wrong passwords typed from another IP do not lock the owner
+  out below 50. A successful sign-in clears the count of that email / phone for that IP; a password reset clears it
+  for every email, phone and IP of the account. A right password never counts, even when the request then fails.
+  Wrong current passwords on `PUT /api/auth/me/password` count the same.
+- A refresh token used again within 30 seconds of its rotation (two tabs, a retry after a timeout) gets a new session
+  while the token it was rotated to is still active; later, or once that session ended, it signs the user out
+  everywhere.
 
 | Setting | Env var (`docker-compose.deploy.yml`) | Default | Meaning |
 | --- | --- | --- | --- |
 | `PasswordReset:LinkUrl` | `PASSWORD_RESET_LINK_URL` | `http://localhost:3000/reset-password` in `Development` | Frontend page that sets the new password: absolute `https` URL (`http` only on localhost). Required unless `Email:Mode = Disabled`. |
 | `PasswordReset:Limits:ResendCooldown` / `DailyPerEmail` / `HourlyPerIp` | — | `00:01:00` / `5` / `20` | Limits on reset mails. |
-| `Auth:LoginLimits:FailuresPerIdentifier` / `FailuresPerIp` / `Window` | — | `5` / `20` / `00:15:00` | Limits on wrong passwords. |
+| `Auth:LoginLimits:FailuresPerIdentifierFromIp` / `FailuresPerIdentifier` / `FailuresPerIp` / `Window` | — | `5` / `50` / `20` / `00:15:00` | Limits on wrong passwords. |
+| `Auth:RefreshTokenReuseGracePeriod` | — | `00:00:30` | How long a rotated refresh token still gets a new session. |
 
 ## Background jobs
 

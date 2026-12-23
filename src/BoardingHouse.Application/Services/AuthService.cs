@@ -30,6 +30,8 @@ public class AuthService(
     public const string EmailNotVerifiedMessage = "Email is not verified";
     public const string TooManyFailedLoginsMessage = "Too many failed sign-in attempts, please try again later";
     public const string WrongCurrentPasswordMessage = "Current password is incorrect";
+    public const string InvalidRefreshTokenMessage = "Invalid refresh token";
+    public const string RevokedRefreshTokenMessage = "Refresh token has been revoked; please log in again";
 
     public async Task<UserResponse> RegisterAsync(RegisterRequest request, string? ipAddress, CancellationToken cancellationToken = default)
     {
@@ -85,7 +87,7 @@ public class AuthService(
         var identifier = isEmail ? request.Identifier.Trim() : PhoneNumber.Normalize(request.Identifier)!;
         var maskedIdentifier = isEmail ? EmailAddress.Mask(identifier) : PhoneNumber.Mask(identifier);
 
-        var attempt = await loginThrottle.CheckAsync(identifier, ipAddress, cancellationToken);
+        var attempt = await loginThrottle.TryBeginAsync(identifier, ipAddress, cancellationToken);
         if (!attempt.Allowed)
         {
             logger.LogWarning("Login refused: too many failed attempts for {Identifier} from {IpAddress}", maskedIdentifier, ipAddress);
@@ -100,11 +102,11 @@ public class AuthService(
             || !passwordHasher.Verify(request.Password, user.PasswordHash)
             || !user.IsActive)
         {
-            // Not cancellable: a client that hangs up right after a wrong password must still be counted
-            await loginThrottle.RecordFailureAsync(identifier, ipAddress, CancellationToken.None);
             logger.LogWarning("Login failed for {Identifier} from {IpAddress}", maskedIdentifier, ipAddress);
             throw new AppUnauthorizedException("Email/phone or password is invalid");
         }
+
+        await loginThrottle.SucceededAsync(identifier, ipAddress, CancellationToken.None);
 
         // After the password check: only the account's owner learns that it is waiting for verification
         if (isEmail && user.IsAwaitingEmailVerification)
@@ -120,10 +122,8 @@ public class AuthService(
                 ?? throw new AppUnauthorizedException("Email/phone or password is invalid");
 
             lockedUser.RecordLogin(DateTimeOffset.UtcNow);
-            return await IssueTokensAsync(lockedUser, ipAddress, userAgent, ct);
+            return await IssueTokensAsync(lockedUser, null, ipAddress, userAgent, DateTimeOffset.UtcNow, ct);
         }, cancellationToken);
-
-        await loginThrottle.ResetAsync(identifier, CancellationToken.None);
 
         logger.LogInformation("User {UserId} logged in from {IpAddress}", user.Id, ipAddress);
 
@@ -138,60 +138,74 @@ public class AuthService(
         string? userAgent,
         CancellationToken cancellationToken = default)
     {
-        var now = DateTimeOffset.UtcNow;
         var tokenHash = tokenService.HashToken(refreshToken);
-        var existingToken = await refreshTokenRepository.GetByTokenHashAsync(tokenHash, cancellationToken);
+        var userId = await refreshTokenRepository.GetUserIdByTokenHashAsync(tokenHash, cancellationToken);
 
-        if (existingToken is null)
+        if (userId is null)
         {
             logger.LogWarning("Refresh token failed: token not found ({IpAddress})", ipAddress);
-            throw new AppUnauthorizedException("Invalid refresh token");
+            throw new AppUnauthorizedException(InvalidRefreshTokenMessage);
         }
 
-        if (existingToken.IsRevoked)
+        // User, then token, like a password change: a refresh racing it then finds its token already revoked
+        var (tokens, failure) = await unitOfWork.ExecuteInTransactionAsync<(AuthTokens?, string?)>(async ct =>
         {
-            logger.LogWarning(
-                "Refresh token reuse detected for user {UserId}; revoking active token chain ({IpAddress})",
-                existingToken.UserId, ipAddress);
+            var user = await userRepository.GetByIdForUpdateAsync(userId.Value, ct);
+            var token = await refreshTokenRepository.GetByTokenHashForUpdateAsync(tokenHash, ct);
+            var now = DateTimeOffset.UtcNow;
 
-            var activeTokens = await refreshTokenRepository.GetActiveByUserIdAsync(existingToken.UserId, cancellationToken);
-            foreach (var activeToken in activeTokens)
+            if (token is null || user is not { IsActive: true })
             {
-                activeToken.Revoke(RevokedReason.Suspicious, now);
+                logger.LogWarning("Refresh token failed: user {UserId} is inactive or gone", userId);
+                return (null, InvalidRefreshTokenMessage);
             }
 
-            await unitOfWork.SaveChangesAsync(cancellationToken);
+            if (token.IsRevoked)
+            {
+                // Ended by a logout or a password change: old, not copied; revoking the chain would end the new session
+                if (token.RevokedReason == RevokedReason.Rotation)
+                {
+                    // Two tabs, or a retry after a timeout, send the same token twice: no theft while its replacement
+                    // is active (a password change cannot end that one meanwhile: it waits for the user lock held here)
+                    if (token.WasRotatedWithin(authOptions.Value.RefreshTokenReuseGracePeriod, now)
+                        && token.ReplacedById is { } replacementId
+                        && await refreshTokenRepository.IsActiveAsync(replacementId, ct))
+                    {
+                        logger.LogInformation(
+                            "Refresh token of user {UserId} reused within the grace period; issuing another session", user.Id);
+                        return (await IssueTokensAsync(user, null, ipAddress, userAgent, now, ct), null);
+                    }
 
-            throw new AppUnauthorizedException("Refresh token has been revoked; please log in again");
-        }
+                    logger.LogWarning(
+                        "Refresh token reuse detected for user {UserId}; revoking active token chain ({IpAddress})",
+                        user.Id, ipAddress);
 
-        if (existingToken.IsExpiredAt(now))
+                    foreach (var activeToken in await refreshTokenRepository.GetActiveByUserIdAsync(user.Id, ct))
+                    {
+                        activeToken.Revoke(RevokedReason.Suspicious, now);
+                    }
+                }
+
+                return (null, RevokedRefreshTokenMessage);
+            }
+
+            if (token.IsExpiredAt(now))
+            {
+                logger.LogWarning("Refresh token failed: token expired for user {UserId}", user.Id);
+                return (null, "Refresh token has expired");
+            }
+
+            return (await IssueTokensAsync(user, token, ipAddress, userAgent, now, ct), null);
+        }, cancellationToken);
+
+        if (tokens is null)
         {
-            logger.LogWarning("Refresh token failed: token expired for user {UserId}", existingToken.UserId);
-            throw new AppUnauthorizedException("Refresh token has expired");
+            throw new AppUnauthorizedException(failure!);
         }
 
-        var user = await userRepository.GetByIdAsync(existingToken.UserId, cancellationToken)
-            ?? throw new AppUnauthorizedException("Invalid refresh token");
+        logger.LogInformation("Refresh token rotated for user {UserId}", userId);
 
-        if (!user.IsActive)
-        {
-            logger.LogWarning("Refresh token failed: user {UserId} is inactive", user.Id);
-            throw new AppUnauthorizedException("Invalid refresh token");
-        }
-
-        var newRefreshToken = tokenService.GenerateRefreshToken();
-        var newExpiresAt = now.Add(tokenService.RefreshTokenLifetime);
-        var newRefreshTokenEntity = existingToken.RotateTo(tokenService.HashToken(newRefreshToken), newExpiresAt, ipAddress, userAgent, now);
-
-        await refreshTokenRepository.AddAsync(newRefreshTokenEntity, cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-
-        logger.LogInformation("Refresh token rotated for user {UserId}", user.Id);
-
-        var (accessToken, accessTokenExpiresAt) = tokenService.GenerateAccessToken(user);
-
-        return new AuthTokens(accessToken, accessTokenExpiresAt, newRefreshToken, newExpiresAt);
+        return tokens;
     }
 
     public async Task LogoutAsync(string refreshToken, CancellationToken cancellationToken = default)
@@ -219,37 +233,50 @@ public class AuthService(
         CancellationToken cancellationToken = default)
     {
         var identifier = LoginThrottle.UserIdentifier(userId);
-        var attempt = await loginThrottle.CheckAsync(identifier, ipAddress, cancellationToken);
+        var attempt = await loginThrottle.TryBeginAsync(identifier, ipAddress, cancellationToken);
         if (!attempt.Allowed)
         {
             logger.LogWarning("Password change refused: too many wrong current passwords ({UserId}, {IpAddress})", userId, ipAddress);
             throw new AppTooManyRequestsException(TooManyFailedLoginsMessage, attempt.RetryAfter);
         }
 
-        var tokens = await unitOfWork.ExecuteInTransactionAsync<AuthTokens?>(async ct =>
+        // In finally: a failure after the right password (cancelled request, database) is not a wrong password
+        var passwordWasRight = false;
+        AuthTokens? tokens;
+        try
         {
-            var user = await userRepository.GetByIdForUpdateAsync(userId, ct)
-                ?? throw new AppUnauthorizedException("Current user is not set on an authenticated request");
-
-            if (!passwordHasher.Verify(request.CurrentPassword, user.PasswordHash))
+            tokens = await unitOfWork.ExecuteInTransactionAsync<AuthTokens?>(async ct =>
             {
-                return null;
-            }
+                var user = await userRepository.GetByIdForUpdateAsync(userId, ct)
+                    ?? throw new AppUnauthorizedException("Current user is not set on an authenticated request");
 
-            user.ChangePassword(passwordHasher.Hash(request.NewPassword), DateTimeOffset.UtcNow);
-            return await IssueTokensAsync(user, ipAddress, userAgent, ct);
-        }, cancellationToken);
+                if (!passwordHasher.Verify(request.CurrentPassword, user.PasswordHash))
+                {
+                    return null;
+                }
+
+                passwordWasRight = true;
+                var now = DateTimeOffset.UtcNow;
+                user.ChangePassword(passwordHasher.Hash(request.NewPassword), now);
+                return await IssueTokensAsync(user, null, ipAddress, userAgent, now, ct);
+            }, cancellationToken);
+        }
+        finally
+        {
+            if (passwordWasRight)
+            {
+                await loginThrottle.SucceededAsync(identifier, ipAddress, CancellationToken.None);
+            }
+        }
 
         if (tokens is null)
         {
-            await loginThrottle.RecordFailureAsync(identifier, ipAddress, CancellationToken.None);
             logger.LogWarning("Password change failed: wrong current password ({UserId})", userId);
             throw new AppValidationException(
                 WrongCurrentPasswordMessage,
                 new Dictionary<string, string[]> { ["currentPassword"] = [WrongCurrentPasswordMessage] });
         }
 
-        await loginThrottle.ResetAsync(identifier, CancellationToken.None);
         await userCache.InvalidateAsync(userId, CancellationToken.None);
 
         logger.LogInformation("Password changed ({UserId}, {IpAddress})", userId, ipAddress);
@@ -264,21 +291,17 @@ public class AuthService(
             ?? throw new InvalidOperationException($"User {id} was not found after it was saved");
 
     private async Task<AuthTokens> IssueTokensAsync(
-        User user,
-        string? ipAddress,
-        string? userAgent,
-        CancellationToken cancellationToken = default)
+        User user, RefreshToken? rotateFrom, string? ipAddress, string? userAgent, DateTimeOffset now, CancellationToken ct)
     {
+        var newRefreshToken = tokenService.GenerateRefreshToken();
+        var newHash = tokenService.HashToken(newRefreshToken);
+        var newExpiresAt = now.Add(tokenService.RefreshTokenLifetime);
+        await refreshTokenRepository.AddAsync(
+            rotateFrom?.RotateTo(newHash, newExpiresAt, ipAddress, userAgent, now)
+                ?? RefreshToken.Issue(user.Id, newHash, newExpiresAt, ipAddress, userAgent, now),
+            ct);
+
         var (accessToken, accessTokenExpiresAt) = tokenService.GenerateAccessToken(user);
-        var now = DateTimeOffset.UtcNow;
-        var refreshToken = tokenService.GenerateRefreshToken();
-        var expiresAt = now.Add(tokenService.RefreshTokenLifetime);
-
-        var refreshTokenEntity = RefreshToken.Issue(user.Id, tokenService.HashToken(refreshToken), expiresAt, ipAddress, userAgent, now);
-
-        await refreshTokenRepository.AddAsync(refreshTokenEntity, cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-
-        return new AuthTokens(accessToken, accessTokenExpiresAt, refreshToken, expiresAt);
+        return new AuthTokens(accessToken, accessTokenExpiresAt, newRefreshToken, newExpiresAt);
     }
 }

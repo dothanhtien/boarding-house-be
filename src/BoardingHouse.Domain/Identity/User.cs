@@ -11,6 +11,7 @@ public class User : BaseEntity, IAggregateRoot
     public string? Phone { get; private set; }
     public string PasswordHash { get; private set; } = null!;
     public DateTimeOffset? PasswordChangedAt { get; private set; }
+    public long PasswordVersion => PasswordChangedAt?.ToUnixTimeMilliseconds() ?? 0;
     public string FullName { get; private set; } = null!;
     public DateTimeOffset? LastLoginAt { get; private set; }
     public bool IsActive { get; private set; } = true;
@@ -110,7 +111,8 @@ public class User : BaseEntity, IAggregateRoot
         ArgumentException.ThrowIfNullOrWhiteSpace(passwordHash);
 
         PasswordHash = passwordHash;
-        PasswordChangedAt = now;
+        // Whole ms, as PasswordVersion: Postgres keeps microseconds, so a reloaded user could disagree with a new token
+        PasswordChangedAt = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMillisecond));
         Raise(new PasswordChanged(Id, reason, now));
     }
 

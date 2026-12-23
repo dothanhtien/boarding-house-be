@@ -96,6 +96,57 @@ public class LoginLimitIntegrationTests(PostgresApiFactory factory)
         Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync(otherIp, "nobody9@test.com", Password)).StatusCode);
     }
 
+    [Fact]
+    public async Task Login_FailuresFromOneIp_DoNotLockTheOwnerOnAnotherIp()
+    {
+        await RegisterAsync("user@test.com", "0900000001");
+        await using var host = await factory.WithTrustedProxyAsync();
+        var attacker = host.CreateClient();
+        attacker.DefaultRequestHeaders.Add(TrustedProxy.RemoteIpHeader, "203.0.113.7");
+        var owner = host.CreateClient();
+        owner.DefaultRequestHeaders.Add(TrustedProxy.RemoteIpHeader, "198.51.100.1");
+
+        for (var i = 0; i < 5; i++)
+        {
+            await LoginAsync(attacker, "user@test.com", "wrong-password");
+        }
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await LoginAsync(attacker, "user@test.com", Password)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await LoginAsync(owner, "user@test.com", Password)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Login_ParallelGuesses_CheckNoMoreThanTheLimit()
+    {
+        await RegisterAsync("user@test.com", "0900000001");
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 15)
+            .Select(_ => LoginAsync(factory.CreateClient(), "user@test.com", "wrong-password")));
+
+        Assert.Equal(5, responses.Count(r => r.StatusCode == HttpStatusCode.Unauthorized));
+        Assert.Equal(10, responses.Count(r => r.StatusCode == HttpStatusCode.TooManyRequests));
+    }
+
+    [Fact]
+    public async Task Login_FailuresSpreadOverManyIps_StopAtTheLimitOfTheIdentifier()
+    {
+        await using var host = await factory.WithTrustedProxyAsync();
+        HttpClient From(int i)
+        {
+            var client = host.CreateClient();
+            client.DefaultRequestHeaders.Add(TrustedProxy.RemoteIpHeader, $"203.0.113.{i}");
+            return client;
+        }
+
+        for (var i = 1; i <= 50; i++)
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync(From(i), "nobody@test.com", "wrong-password")).StatusCode);
+        }
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await LoginAsync(From(51), "nobody@test.com", Password)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync(From(51), "other@test.com", Password)).StatusCode);
+    }
+
     private async Task RegisterAsync(string email, string phone)
     {
         var response = await _client.PostAsJsonAsync("/api/auth/register", new RegisterRequest

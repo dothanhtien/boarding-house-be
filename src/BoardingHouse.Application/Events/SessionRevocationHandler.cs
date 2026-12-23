@@ -3,9 +3,7 @@ using BoardingHouse.Domain.Identity;
 
 namespace BoardingHouse.Application.Events;
 
-// A new password ends every session: its refresh tokens stop working, and access tokens issued before
-// User.PasswordChangedAt are refused when validated. Only rows already in the database are revoked, so a token issued
-// in the same save survives (PUT /api/auth/me/password keeps the session that changed it)
+// Queries saved rows only: the token issued in the same save (the session that changed the password) survives
 public class SessionRevocationHandler(IRefreshTokenRepository refreshTokenRepository) : IDomainEventHandler<PasswordChanged>
 {
     public async Task HandleAsync(PasswordChanged domainEvent, CancellationToken cancellationToken)

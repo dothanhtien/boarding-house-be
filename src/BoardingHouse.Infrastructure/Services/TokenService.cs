@@ -20,8 +20,8 @@ public class TokenService(IConfiguration configuration) : ITokenService
         {
             new(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
-            new(JwtRegisteredClaimNames.Iat,
-                DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture),
+            new(AuthClaims.PasswordVersion,
+                user.PasswordVersion.ToString(CultureInfo.InvariantCulture),
                 ClaimValueTypes.Integer64)
         };
 
