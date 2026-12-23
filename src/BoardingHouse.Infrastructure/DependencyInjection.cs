@@ -1,8 +1,10 @@
 using Hangfire;
 using Hangfire.PostgreSql;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Caching.StackExchangeRedis;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using StackExchange.Redis;
 using BoardingHouse.Application.Common.CurrentUser;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Queries;
@@ -13,6 +15,7 @@ using BoardingHouse.Application.Services.Caching;
 using BoardingHouse.Application.Services.Email;
 using BoardingHouse.Application.Services.EmailVerification;
 using BoardingHouse.Application.Services.Messaging;
+using BoardingHouse.Application.Services.PasswordReset;
 using BoardingHouse.Application.Services.PaymentGateways;
 using BoardingHouse.Application.Services.Security;
 using BoardingHouse.Application.Services.Storage;
@@ -91,6 +94,7 @@ public static class DependencyInjection
         services.AddScoped<IDepositReturnRepository, DepositReturnRepository>();
         services.AddScoped<IMessageDeliveryRepository, MessageDeliveryRepository>();
         services.AddScoped<IEmailVerificationTokenRepository, EmailVerificationTokenRepository>();
+        services.AddScoped<IPasswordResetTokenRepository, PasswordResetTokenRepository>();
 
         services.AddScoped<ITenantPortalQueries, TenantPortalQueries>();
         services.AddScoped<IDashboardQueries, DashboardQueries>();
@@ -116,16 +120,23 @@ public static class DependencyInjection
 
     private static IServiceCollection AddCaching(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddStackExchangeRedisCache(options =>
+        // Not aborting on a failed connect: with Redis down at startup the app still starts, and fails open
+        services.AddSingleton<IConnectionMultiplexer>(_ =>
         {
-            options.Configuration = configuration.GetConnectionString("Redis");
-            options.InstanceName = "BoardingHouse";
+            var options = ConfigurationOptions.Parse(configuration.GetConnectionString("Redis")!);
+            options.AbortOnConnectFail = false;
+            return ConnectionMultiplexer.Connect(options);
         });
+
+        services.AddStackExchangeRedisCache(options => options.InstanceName = "BoardingHouse");
+        services.AddOptions<RedisCacheOptions>()
+            .Configure<IConnectionMultiplexer>((options, redis) =>
+                options.ConnectionMultiplexerFactory = () => Task.FromResult(redis));
 
         services.AddScoped<IUserCache, UserCache>();
         services.AddScoped<IRolePermissionCache, RolePermissionCache>();
         services.AddScoped<IOrganizationMembershipCache, OrganizationMembershipCache>();
-        services.AddScoped<IAttemptLimiter, DistributedAttemptLimiter>();
+        services.AddScoped<IAttemptLimiter, RedisAttemptLimiter>();
 
         return services;
     }
@@ -191,11 +202,21 @@ public static class DependencyInjection
         services.AddSingleton<IEmailSender, SmtpEmailSender>();
         services.AddHostedService<EmailConfigurationCheck>();
 
-        services.AddOptions<AuthOptions>().Bind(configuration.GetSection(AuthOptions.SectionName));
+        services.AddOptions<AuthOptions>()
+            .Bind(configuration.GetSection(AuthOptions.SectionName))
+            .Validate(
+                o => o.LoginLimits is { FailuresPerIdentifier: > 0, FailuresPerIp: > 0 } && o.LoginLimits.Window > TimeSpan.Zero,
+                "Auth:LoginLimits must be positive")
+            .ValidateOnStart();
+
         services.AddOptions<EmailVerificationOptions>()
             .Bind(configuration.GetSection(EmailVerificationOptions.SectionName))
             .ValidateOnStart();
         services.AddSingleton<IValidateOptions<EmailVerificationOptions>, EmailVerificationOptionsValidator>();
+        services.AddOptions<PasswordResetOptions>()
+            .Bind(configuration.GetSection(PasswordResetOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<PasswordResetOptions>, PasswordResetOptionsValidator>();
 
         return services;
     }

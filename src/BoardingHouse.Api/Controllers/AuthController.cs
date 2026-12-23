@@ -17,6 +17,7 @@ public class AuthController(
     IAuthService authService,
     IUserService userService,
     IEmailVerificationService emailVerificationService,
+    IPasswordResetService passwordResetService,
     ICurrentUserAccessor currentUserAccessor) : ControllerBase
 {
     [HttpPost("register")]
@@ -39,6 +40,21 @@ public class AuthController(
         ResendVerificationEmailRequest request, CancellationToken cancellationToken)
     {
         await emailVerificationService.ResendAsync(request, GetIpAddress(), cancellationToken);
+        return NoContent();
+    }
+
+    [HttpPost("password/forgot")]
+    public async Task<IActionResult> ForgotPassword(ForgotPasswordRequest request, CancellationToken cancellationToken)
+    {
+        await passwordResetService.RequestAsync(request, GetIpAddress(), cancellationToken);
+        return NoContent();
+    }
+
+    // POST from the frontend page, not GET on the link: mail scanners open every link they find
+    [HttpPost("password/reset")]
+    public async Task<IActionResult> ResetPassword(ResetPasswordRequest request, CancellationToken cancellationToken)
+    {
+        await passwordResetService.ResetAsync(request, cancellationToken);
         return NoContent();
     }
 
@@ -102,6 +118,26 @@ public class AuthController(
     {
         var response = await authService.GetCurrentUserAsync(currentUserAccessor.RequiredUser.Id, cancellationToken);
         return Ok(new ApiResponse<UserResponse> { Data = response });
+    }
+
+    [HttpPatch("me")]
+    [Authorize]
+    public async Task<ActionResult<ApiResponse<UserResponse>>> UpdateMe(UpdateMyProfileRequest request, CancellationToken cancellationToken)
+    {
+        var response = await userService.UpdateProfileAsync(currentUserAccessor.RequiredUser.Id, request, cancellationToken);
+        return Ok(new ApiResponse<UserResponse> { Data = response });
+    }
+
+    [HttpPut("me/password")]
+    [Authorize]
+    public async Task<IActionResult> ChangeMyPassword(ChangePasswordRequest request, CancellationToken cancellationToken)
+    {
+        var tokens = await authService.ChangePasswordAsync(
+            currentUserAccessor.RequiredUser.Id, request, GetIpAddress(), GetUserAgent(), cancellationToken);
+
+        Response.AppendAuthTokenCookies(tokens);
+
+        return NoContent();
     }
 
     [HttpPut("me/avatar")]

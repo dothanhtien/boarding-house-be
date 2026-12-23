@@ -11,6 +11,7 @@ public class RefreshTokenConfiguration : IEntityTypeConfiguration<RefreshToken>
     {
         builder.HasIndex(r => r.TokenHash).IsUnique();
         builder.HasIndex(r => r.UserId);
+        builder.HasIndex(r => r.ReissuedFromId);
         builder.Property(r => r.RevokedReason)
             .HasConversion(RevokedReasonDbValueConverter.Instance)
             .HasMaxLength(50);

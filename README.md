@@ -437,6 +437,39 @@ self-registered user still waiting gets the "Verify" mail, and can log in with t
 | `EmailVerification:Limits:ResendCooldown` / `DailyPerEmail` / `HourlyPerIp` | — | `00:01:00` / `5` / `20` | The limits above. |
 | `EmailVerification:UnverifiedAccountRetention` | — | `7.00:00:00` | How long an unverified self-registered account keeps its email / phone after its creation or last edit (at least 1 day). |
 
+## Passwords and sign-in limits
+
+| Endpoint | Body | Result |
+| --- | --- | --- |
+| `POST /api/auth/password/forgot` | `{ "email": "..." }` | always `204`; a background job mails `{PasswordReset:LinkUrl}?token=...` if an active account uses that email; `429` past the limits |
+| `POST /api/auth/password/reset` | `{ "token": "...", "password": "...", "passwordConfirmation": "..." }` | `204` (does not log in); `400` "Password reset link is invalid or expired" for an unknown, used or expired token |
+| `PUT /api/auth/me/password` | `{ "currentPassword": "...", "newPassword": "...", "newPasswordConfirmation": "..." }` | `204` with new auth cookies for this session; `400` with `errors.currentPassword` when the current password is wrong |
+| `PATCH /api/auth/me` | `{ "fullName": "..." }` | `200` with the user; email and phone are changed by staff (`PATCH /api/users/{id}`) |
+
+- A reset link works once, for 1 hour; a new one retires the previous one. It also verifies the email it was sent
+  to, so a self-registered user who lost the verification mail can get in this way. Mails are limited like
+  verification links (60 seconds per address, 5 per 24 hours, 20 per IP per hour, counted apart from them). The mail
+  is logged whole in `message_deliveries`, link included, like every other mail.
+- Changing or resetting a password signs out every other session at once: refresh tokens are revoked
+  (`PASSWORD_CHANGED` / `PASSWORD_RESET`), and access tokens issued before the change are refused (claim `pwv`,
+  `users.password_changed_at` to the millisecond).
+- Sign-in: 5 wrong passwords in 15 minutes for one email or phone from one IP, 50 for it from every IP together, or
+  20 from one IP, refuse the next attempts with `429` (`Retry-After`, `errorCode: "rate_limited"`), even with the
+  right password; parallel attempts cannot get past them. Wrong passwords typed from another IP do not lock the owner
+  out below 50. A successful sign-in clears the count of that email / phone for that IP; a password reset clears it
+  for every email, phone and IP of the account. A right password never counts, even when the request then fails.
+  Wrong current passwords on `PUT /api/auth/me/password` count the same.
+- A refresh token used again within 30 seconds of its rotation (two tabs, a retry after a timeout) gets a new session
+  while the token it was rotated to is still active; later, or once that session ended, it signs the user out
+  everywhere.
+
+| Setting | Env var (`docker-compose.deploy.yml`) | Default | Meaning |
+| --- | --- | --- | --- |
+| `PasswordReset:LinkUrl` | `PASSWORD_RESET_LINK_URL` | `http://localhost:3000/reset-password` in `Development` | Frontend page that sets the new password: absolute `https` URL (`http` only on localhost). Required unless `Email:Mode = Disabled`. |
+| `PasswordReset:Limits:ResendCooldown` / `DailyPerEmail` / `HourlyPerIp` | — | `00:01:00` / `5` / `20` | Limits on reset mails. |
+| `Auth:LoginLimits:FailuresPerIdentifierFromIp` / `FailuresPerIdentifier` / `FailuresPerIp` / `Window` | — | `5` / `50` / `20` / `00:15:00` | Limits on wrong passwords. |
+| `Auth:RefreshTokenReuseGracePeriod` | — | `00:00:30` | How long a rotated refresh token sent again still gets another session (up to 5 times, e.g. tabs refreshing together). |
+
 ## Background jobs
 
 Recurring jobs run on [Hangfire](https://www.hangfire.io/) inside the API process, with Postgres as storage. Hangfire

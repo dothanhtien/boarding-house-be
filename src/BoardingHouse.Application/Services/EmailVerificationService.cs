@@ -5,6 +5,7 @@ using BoardingHouse.Application.Jobs;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services.BackgroundJobs;
+using BoardingHouse.Application.Services.Email;
 using BoardingHouse.Application.Services.EmailVerification;
 using BoardingHouse.Application.Services.Messaging;
 using BoardingHouse.Domain.Common;
@@ -19,12 +20,13 @@ public class EmailVerificationService(
     IUnitOfWork unitOfWork,
     IMessageDispatcher messageDispatcher,
     IBackgroundJobQueue backgroundJobQueue,
-    EmailVerificationThrottle throttle,
+    EmailLinkThrottle throttle,
     IOptions<EmailVerificationOptions> options,
     ILogger<EmailVerificationService> logger) : IEmailVerificationService
 {
     public const string InvalidLinkMessage = "Verification link is invalid or expired";
     public const string TooManyEmailsMessage = "Too many verification emails, please try again later";
+    public const string ThrottlePurpose = "email-verification";
 
     public async Task<VerificationEmail?> StageAsync(User user, MessageKind kind, CancellationToken cancellationToken = default)
     {
@@ -66,7 +68,7 @@ public class EmailVerificationService(
     public async Task QueueAfterRegistrationAsync(
         VerificationEmail email, string? ipAddress, CancellationToken cancellationToken = default)
     {
-        if (!(await throttle.TryAcquireAsync(email.Address, ipAddress, cancellationToken)).Allowed)
+        if (!(await throttle.TryAcquireAsync(ThrottlePurpose, options.Value.Limits, email.Address, ipAddress, cancellationToken)).Allowed)
         {
             logger.LogWarning(
                 "Verification email not sent after registration: limit reached ({UserId}, {IpAddress})",
@@ -79,7 +81,7 @@ public class EmailVerificationService(
 
     public async Task SendAsync(VerificationEmail email, CancellationToken cancellationToken = default)
     {
-        var link = EmailVerificationTemplates.BuildLink(options.Value.LinkUrl, email.Token);
+        var link = EmailLinkLayout.BuildLink(options.Value.LinkUrl, email.Token);
         var result = await messageDispatcher.SendEmailAsync(
             EmailVerificationTemplates.Build(email, link), email.Kind, email.UserId, cancellationToken);
 
@@ -119,7 +121,7 @@ public class EmailVerificationService(
     {
         var email = EmailAddress.Create(request.Email).Value;
 
-        var attempt = await throttle.TryAcquireAsync(email, ipAddress, cancellationToken);
+        var attempt = await throttle.TryAcquireAsync(ThrottlePurpose, options.Value.Limits, email, ipAddress, cancellationToken);
         if (!attempt.Allowed)
         {
             logger.LogWarning(

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Options;
 using BoardingHouse.Application.Services;
+using BoardingHouse.Application.Services.Email;
 using BoardingHouse.Application.Services.EmailVerification;
 using BoardingHouse.Application.Services.Messaging;
 using BoardingHouse.Infrastructure.Services.Email;
@@ -53,7 +54,7 @@ public class EmailVerificationOptionsValidatorTests
         Assert.Contains(EmailVerificationOptionsValidator.LimitsMessage, Failures(new EmailVerificationOptions
         {
             LinkUrl = "https://app.example.com/verify-email",
-            Limits = new EmailVerificationLimits { DailyPerEmail = 0 }
+            Limits = new EmailLinkLimits { DailyPerEmail = 0 }
         }));
 
     [Fact]

@@ -3,10 +3,13 @@ using Microsoft.Extensions.DependencyInjection;
 using BoardingHouse.Application.Events;
 using BoardingHouse.Application.Jobs;
 using BoardingHouse.Application.Services;
+using BoardingHouse.Application.Services.Authentication;
+using BoardingHouse.Application.Services.Email;
 using BoardingHouse.Application.Services.EmailVerification;
 using BoardingHouse.Application.Services.Messaging;
 using BoardingHouse.Application.Services.Storage;
 using BoardingHouse.Application.Services.Tasks;
+using BoardingHouse.Domain.Identity;
 using BoardingHouse.Domain.Leasing;
 using BoardingHouse.Domain.Payments;
 
@@ -54,6 +57,7 @@ public static class DependencyInjection
         services.AddScoped<IDomainEventHandler<PaymentVoided>, InvoicePaymentHandler>();
         services.AddScoped<IDomainEventHandler<LeaseActivated>, RoomOccupancyHandler>();
         services.AddScoped<IDomainEventHandler<LeaseEnded>, RoomOccupancyHandler>();
+        services.AddScoped<IDomainEventHandler<PasswordChanged>, SessionRevocationHandler>();
 
         services.AddScoped<IVietQrService, VietQrService>();
         services.AddScoped<ITenantPortalService, TenantPortalService>();
@@ -61,7 +65,9 @@ public static class DependencyInjection
         services.AddScoped<ITaskSynchronizer, TaskSynchronizer>();
         services.AddScoped<IMessageDispatcher, MessageDispatcher>();
         services.AddScoped<IEmailVerificationService, EmailVerificationService>();
-        services.AddScoped<EmailVerificationThrottle>();
+        services.AddScoped<IPasswordResetService, PasswordResetService>();
+        services.AddScoped<EmailLinkThrottle>();
+        services.AddScoped<LoginThrottle>();
 
         services.AddScoped<ExpireLeasesJob>();
         services.AddScoped<MarkOverdueInvoicesJob>();
@@ -69,6 +75,7 @@ public static class DependencyInjection
         services.AddScoped<VoidExpiredOnlinePaymentsJob>();
         services.AddScoped<SyncTasksJob>();
         services.AddScoped<SendVerificationEmailJob>();
+        services.AddScoped<SendPasswordResetEmailJob>();
         services.AddScoped<ReleaseUnverifiedAccountsJob>();
 
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);

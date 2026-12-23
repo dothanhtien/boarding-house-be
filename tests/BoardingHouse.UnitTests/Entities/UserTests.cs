@@ -134,4 +134,42 @@ public class UserTests
 
         Assert.Equal(verifiedAt, user.EmailVerifiedAt);
     }
+
+    [Fact]
+    public void ChangePassword_ReplacesTheHashAndRaisesPasswordChanged()
+    {
+        var user = User.Register(EmailAddress.Create("user@test.com"), null, "old-hash", "A", SentinelActors.System);
+        var now = DateTimeOffset.UtcNow;
+
+        user.ChangePassword("new-hash", now);
+
+        Assert.Equal("new-hash", user.PasswordHash);
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(now.ToUnixTimeMilliseconds()), user.PasswordChangedAt);
+        Assert.Equal(now.ToUnixTimeMilliseconds(), user.PasswordVersion);
+        Assert.Null(user.EmailVerifiedAt);
+        var changed = Assert.IsType<PasswordChanged>(Assert.Single(user.PullDomainEvents()));
+        Assert.Equal((user.Id, RevokedReason.PasswordChanged, now), (changed.UserId, changed.Reason, changed.ChangedAt));
+    }
+
+    [Fact]
+    public void ResetPassword_AlsoVerifiesTheEmail()
+    {
+        var user = User.Register(
+            EmailAddress.Create("user@test.com"), null, "old-hash", "A", SentinelActors.System, requireEmailVerification: true);
+        var now = DateTimeOffset.UtcNow;
+
+        user.ResetPassword("new-hash", now);
+
+        Assert.Equal(now, user.EmailVerifiedAt);
+        Assert.False(user.IsAwaitingEmailVerification);
+        Assert.Equal(RevokedReason.PasswordReset, Assert.IsType<PasswordChanged>(Assert.Single(user.PullDomainEvents())).Reason);
+    }
+
+    [Fact]
+    public void ChangePassword_BlankHash_Throws()
+    {
+        var user = User.Register(EmailAddress.Create("user@test.com"), null, "old-hash", "A", SentinelActors.System);
+
+        Assert.Throws<ArgumentException>(() => user.ChangePassword(" ", DateTimeOffset.UtcNow));
+    }
 }

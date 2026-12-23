@@ -11,6 +11,7 @@ using BoardingHouse.Api.Common;
 using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Domain.Common;
+using BoardingHouse.Domain.Identity;
 using BoardingHouse.Domain.Media;
 using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Infrastructure.Persistence;
@@ -250,6 +251,7 @@ public class AuthControllerIntegrationTests(PostgresApiFactory factory)
 
         var firstRefreshResponse = await _client.SendAsync(PostWithRefreshTokenCookie("/api/auth/refresh-token", refreshTokenCookieValue));
         var rotatedCookieValue = ExtractCookie(firstRefreshResponse, "refreshToken");
+        await AgeRotationsPastTheGracePeriodAsync();
 
         var reuseResponse = await _client.SendAsync(PostWithRefreshTokenCookie("/api/auth/refresh-token", refreshTokenCookieValue));
 
@@ -260,6 +262,69 @@ public class AuthControllerIntegrationTests(PostgresApiFactory factory)
 
         Assert.Equal(HttpStatusCode.Unauthorized, rotatedRefreshResponse.StatusCode);
         AssertAuthCookiesCleared(rotatedRefreshResponse);
+    }
+
+    [Fact]
+    public async Task Refresh_SameTokenTwiceWithinTheGracePeriod_KeepsBothSessions()
+    {
+        var (_, _, refreshTokenCookieValue) = await RegisterAndLoginAsync();
+
+        var first = await _client.SendAsync(PostWithRefreshTokenCookie("/api/auth/refresh-token", refreshTokenCookieValue));
+        var second = await _client.SendAsync(PostWithRefreshTokenCookie("/api/auth/refresh-token", refreshTokenCookieValue));
+
+        Assert.Equal(HttpStatusCode.NoContent, first.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, second.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.SendAsync(
+            PostWithRefreshTokenCookie("/api/auth/refresh-token", ExtractCookie(first, "refreshToken")))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.SendAsync(
+            PostWithRefreshTokenCookie("/api/auth/refresh-token", ExtractCookie(second, "refreshToken")))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Refresh_SameTokenPastTheReissueLimitWithinTheGracePeriod_Returns401AndRevokesAllActiveTokens()
+    {
+        var (_, _, refreshTokenCookieValue) = await RegisterAndLoginAsync();
+
+        var sessions = new List<string>();
+        for (var i = 0; i <= RefreshToken.MaxReissues; i++)
+        {
+            var response = await _client.SendAsync(PostWithRefreshTokenCookie("/api/auth/refresh-token", refreshTokenCookieValue));
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+            sessions.Add(ExtractCookie(response, "refreshToken"));
+        }
+
+        var replay = await _client.SendAsync(PostWithRefreshTokenCookie("/api/auth/refresh-token", refreshTokenCookieValue));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, replay.StatusCode);
+        foreach (var session in sessions)
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, (await _client.SendAsync(
+                PostWithRefreshTokenCookie("/api/auth/refresh-token", session))).StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task Logout_TokenJustRotated_EndsTheSessionsItMovedTo()
+    {
+        var (_, _, refreshTokenCookieValue) = await RegisterAndLoginAsync();
+        var refreshed = await _client.SendAsync(PostWithRefreshTokenCookie("/api/auth/refresh-token", refreshTokenCookieValue));
+        var reissued = await _client.SendAsync(PostWithRefreshTokenCookie("/api/auth/refresh-token", refreshTokenCookieValue));
+
+        var logoutResponse = await _client.SendAsync(PostWithRefreshTokenCookie("/api/auth/logout", refreshTokenCookieValue));
+
+        Assert.Equal(HttpStatusCode.NoContent, logoutResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _client.SendAsync(
+            PostWithRefreshTokenCookie("/api/auth/refresh-token", ExtractCookie(refreshed, "refreshToken")))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _client.SendAsync(
+            PostWithRefreshTokenCookie("/api/auth/refresh-token", ExtractCookie(reissued, "refreshToken")))).StatusCode);
+    }
+
+    private async Task AgeRotationsPastTheGracePeriodAsync()
+    {
+        using var scope = factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<AppDbContext>().RefreshTokens
+            .Where(t => t.RevokedAt != null)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, DateTimeOffset.UtcNow.AddMinutes(-1)));
     }
 
     [Fact]
@@ -709,5 +774,56 @@ public class AuthControllerIntegrationTests(PostgresApiFactory factory)
         var response = await _client.PostAsJsonAsync("/api/auth/register", ValidRegisterRequest("other@test.com") with { Phone = "+84912345678" });
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task UpdateMe_FullName_RenamesOnlyTheCaller()
+    {
+        var (otherUserId, _, _) = await RegisterAndLoginAsync("other@test.com", "0900000001");
+        var (userId, accessToken, _) = await RegisterAndLoginAsync();
+
+        var response = await _client.SendAsync(AuthorizedPatch("/api/auth/me", accessToken, new { fullName = "New Name" }));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var me = (await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!;
+        Assert.Equal((userId, "New Name"), (me.Id, me.FullName));
+        Assert.Equal("user@test.com", me.Email);
+        var meAgain = await _client.SendAsync(AuthorizedGet("/api/auth/me", accessToken));
+        Assert.Equal("New Name", (await meAgain.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!.FullName);
+
+        using var scope = factory.Services.CreateScope();
+        var other = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users.AsNoTracking().SingleAsync(u => u.Id == otherUserId);
+        Assert.Equal("Test User", other.FullName);
+    }
+
+    [Fact]
+    public async Task UpdateMe_EmailInTheBody_IsIgnored()
+    {
+        var (_, accessToken, _) = await RegisterAndLoginAsync();
+
+        var response = await _client.SendAsync(AuthorizedPatch("/api/auth/me", accessToken, new { email = "new@test.com" }));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("user@test.com", (await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!.Email);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(null)]
+    public async Task UpdateMe_BlankFullName_Returns400(string? fullName)
+    {
+        var (_, accessToken, _) = await RegisterAndLoginAsync();
+
+        var response = await _client.SendAsync(AuthorizedPatch("/api/auth/me", accessToken, new { fullName }));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task UpdateMe_Anonymous_Returns401()
+    {
+        var response = await _client.PatchAsJsonAsync("/api/auth/me", new { fullName = "New Name" });
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 }

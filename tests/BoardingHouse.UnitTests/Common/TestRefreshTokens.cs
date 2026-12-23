@@ -6,14 +6,18 @@ namespace BoardingHouse.UnitTests.Common;
 internal static class TestRefreshTokens
 {
     public static RefreshToken New(
-        Guid userId, string tokenHash, DateTimeOffset? expiresAt = null, DateTimeOffset? revokedAt = null)
+        Guid userId,
+        string tokenHash,
+        DateTimeOffset? expiresAt = null,
+        DateTimeOffset? revokedAt = null,
+        RevokedReason revokedReason = RevokedReason.Logout)
     {
         var token = RefreshToken.Issue(
             userId, tokenHash, expiresAt ?? DateTimeOffset.UtcNow.AddDays(1), ipAddress: null, userAgent: null,
             DateTimeOffset.UtcNow);
         if (revokedAt is { } at)
         {
-            token.Revoke(RevokedReason.Logout, at);
+            token.Revoke(revokedReason, at);
         }
 
         return token;

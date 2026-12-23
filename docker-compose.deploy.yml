@@ -28,6 +28,7 @@ x-api-environment: &api-environment
   Email__Smtp__Password: ${EMAIL_SMTP_PASSWORD:-}
   Auth__RequireEmailVerification: ${AUTH_REQUIRE_EMAIL_VERIFICATION:-false}
   EmailVerification__LinkUrl: ${EMAIL_VERIFICATION_LINK_URL:-}
+  PasswordReset__LinkUrl: ${PASSWORD_RESET_LINK_URL:-}
   DOTNET_gcServer: "0"
   ForwardedHeaders__KnownNetworks__0: 10.0.0.0/8
   ForwardedHeaders__KnownNetworks__1: 172.16.0.0/12

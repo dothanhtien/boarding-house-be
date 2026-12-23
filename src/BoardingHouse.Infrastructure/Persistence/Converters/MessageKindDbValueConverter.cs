@@ -9,6 +9,7 @@ public static class MessageKindDbValueConverter
         new Dictionary<MessageKind, string>
         {
             [MessageKind.EmailVerification] = "EMAIL_VERIFICATION",
-            [MessageKind.EmailConfirmation] = "EMAIL_CONFIRMATION"
+            [MessageKind.EmailConfirmation] = "EMAIL_CONFIRMATION",
+            [MessageKind.PasswordReset] = "PASSWORD_RESET"
         });
 }

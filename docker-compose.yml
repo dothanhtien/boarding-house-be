@@ -58,6 +58,7 @@ services:
       Email__Smtp__Password: ${EMAIL_SMTP_PASSWORD:-}
       Auth__RequireEmailVerification: ${AUTH_REQUIRE_EMAIL_VERIFICATION:-true}
       EmailVerification__LinkUrl: ${EMAIL_VERIFICATION_LINK_URL:-http://localhost:3000/verify-email}
+      PasswordReset__LinkUrl: ${PASSWORD_RESET_LINK_URL:-http://localhost:3000/reset-password}
     ports:
       - "8080:8080"
     depends_on:

@@ -144,14 +144,16 @@ public class ReleaseUnverifiedAccountsJobTests(EmailVerificationApiFactory facto
         using (var scope = factory.Services.CreateScope())
         {
             var cache = scope.ServiceProvider.GetRequiredService<IUserCache>();
-            await cache.SetAsync((await FindAsync(user.Id))!);
+            var found = await FindAsync(user.Id);
+            await cache.GetOrLoadAsync(user.Id, _ => Task.FromResult<User?>(found));
         }
 
         await RunJobAsync();
 
         using (var scope = factory.Services.CreateScope())
         {
-            Assert.Null(await scope.ServiceProvider.GetRequiredService<IUserCache>().GetAsync(user.Id));
+            Assert.Null(await scope.ServiceProvider.GetRequiredService<IUserCache>()
+                .GetOrLoadAsync(user.Id, _ => Task.FromResult<User?>(null)));
         }
     }
 

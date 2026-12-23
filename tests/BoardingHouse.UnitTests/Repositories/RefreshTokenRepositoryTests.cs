@@ -27,31 +27,25 @@ public class RefreshTokenRepositoryTests
     });
 
     [Fact]
-    public async Task GetByTokenHashAsync_ExistingHash_ReturnsToken()
+    public async Task GetActiveSuccessorsAsync_ReturnsTheActiveReplacementAndReissuesOnly()
     {
         using var context = CreateContext();
         var user = NewUser("user@test.com");
         context.Users.Add(user);
-        var token = TestRefreshTokens.New(user.Id, "hash-1", expiresAt: DateTimeOffset.UtcNow.AddDays(1));
-        context.RefreshTokens.Add(token);
         await context.SaveChangesAsync();
 
-        var repository = new RefreshTokenRepository(context);
-        var result = await repository.GetByTokenHashAsync("hash-1");
+        var now = DateTimeOffset.UtcNow;
+        var token = TestRefreshTokens.New(user.Id, "rotated");
+        var replacement = token.RotateTo("replacement", now.AddDays(7), null, null, now);
+        var reissued = token.Reissue("reissued", now.AddDays(7), null, null, now);
+        var endedReissue = token.Reissue("ended", now.AddDays(7), null, null, now);
+        endedReissue.Revoke(RevokedReason.Logout, now);
+        context.RefreshTokens.AddRange(token, replacement, reissued, endedReissue, TestRefreshTokens.New(user.Id, "unrelated"));
+        await context.SaveChangesAsync();
 
-        Assert.NotNull(result);
-        Assert.Equal(token.Id, result!.Id);
-    }
+        var result = await new RefreshTokenRepository(context).GetActiveSuccessorsAsync(token);
 
-    [Fact]
-    public async Task GetByTokenHashAsync_UnknownHash_ReturnsNull()
-    {
-        using var context = CreateContext();
-        var repository = new RefreshTokenRepository(context);
-
-        var result = await repository.GetByTokenHashAsync("unknown-hash");
-
-        Assert.Null(result);
+        Assert.Equal(new[] { replacement.Id, reissued.Id }.Order(), result.Select(t => t.Id).Order());
     }
 
     [Fact]

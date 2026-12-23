@@ -181,6 +181,21 @@ public class UserService(
         return await GetSavedAsync(id, cancellationToken);
     }
 
+    public async Task<UserResponse> UpdateProfileAsync(Guid id, UpdateMyProfileRequest request, CancellationToken cancellationToken = default)
+    {
+        var user = await userRepository.GetByIdAsync(id, cancellationToken)
+            ?? throw new AppNotFoundException(NotFoundMessages.User(id));
+
+        request.FullName.ApplyIfSet(v => user.Rename(v!));
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        await userCache.InvalidateAsync(id, CancellationToken.None);
+
+        logger.LogInformation("Profile updated ({UserId})", id);
+
+        return await GetSavedAsync(id, cancellationToken);
+    }
+
     public async Task<UserResponse> UpdateAvatarAsync(Guid id, IFileUpload file, CancellationToken cancellationToken = default)
     {
         if (!await userRepository.ExistsAsync(id, cancellationToken))

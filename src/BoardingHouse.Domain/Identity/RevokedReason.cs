@@ -4,5 +4,7 @@ public enum RevokedReason
 {
     Rotation,
     Logout,
-    Suspicious
+    Suspicious,
+    PasswordChanged,
+    PasswordReset
 }

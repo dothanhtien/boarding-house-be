@@ -30,33 +30,25 @@ public class RefreshTokenRepositoryIntegrationTests(PostgresContainerFixture fix
     }
 
     [Fact]
-    public async Task GetByTokenHashAsync_ExistingHash_ReturnsToken()
+    public async Task GetActiveSuccessorsAsync_ReturnsTheActiveReplacementAndReissuesOnly()
     {
         await using var context = fixture.CreateContext();
         var user = NewUser();
         context.Users.Add(user);
         await context.SaveChangesAsync();
 
-        var repository = new RefreshTokenRepository(context);
-        var token = NewToken(user.Id, "hash-a");
-        await repository.AddAsync(token);
+        var now = DateTimeOffset.UtcNow;
+        var token = NewToken(user.Id, "rotated");
+        var replacement = token.RotateTo("replacement", now.AddDays(7), null, null, now);
+        var reissued = token.Reissue("reissued", now.AddDays(7), null, null, now);
+        var endedReissue = token.Reissue("ended", now.AddDays(7), null, null, now);
+        endedReissue.Revoke(RevokedReason.Logout, now);
+        context.RefreshTokens.AddRange(token, replacement, reissued, endedReissue, NewToken(user.Id, "unrelated"));
         await context.SaveChangesAsync();
 
-        var result = await repository.GetByTokenHashAsync("hash-a");
+        var result = await new RefreshTokenRepository(context).GetActiveSuccessorsAsync(token);
 
-        Assert.NotNull(result);
-        Assert.Equal(token.Id, result!.Id);
-    }
-
-    [Fact]
-    public async Task GetByTokenHashAsync_UnknownHash_ReturnsNull()
-    {
-        await using var context = fixture.CreateContext();
-        var repository = new RefreshTokenRepository(context);
-
-        var result = await repository.GetByTokenHashAsync("does-not-exist");
-
-        Assert.Null(result);
+        Assert.Equal(new[] { replacement.Id, reissued.Id }.Order(), result.Select(t => t.Id).Order());
     }
 
     [Fact]

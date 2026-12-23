@@ -10,6 +10,8 @@ public class User : BaseEntity, IAggregateRoot
     public bool EmailVerificationRequired { get; private set; }
     public string? Phone { get; private set; }
     public string PasswordHash { get; private set; } = null!;
+    public DateTimeOffset? PasswordChangedAt { get; private set; }
+    public long PasswordVersion => PasswordChangedAt?.ToUnixTimeMilliseconds() ?? 0;
     public string FullName { get; private set; } = null!;
     public DateTimeOffset? LastLoginAt { get; private set; }
     public bool IsActive { get; private set; } = true;
@@ -85,6 +87,15 @@ public class User : BaseEntity, IAggregateRoot
 
     public void RecordLogin(DateTimeOffset now) => LastLoginAt = now;
 
+    public void ChangePassword(string passwordHash, DateTimeOffset now) =>
+        SetPassword(passwordHash, RevokedReason.PasswordChanged, now);
+
+    public void ResetPassword(string passwordHash, DateTimeOffset now)
+    {
+        SetPassword(passwordHash, RevokedReason.PasswordReset, now);
+        VerifyEmail(now);
+    }
+
     public void VerifyEmail(DateTimeOffset now)
     {
         if (Email is null)
@@ -93,6 +104,16 @@ public class User : BaseEntity, IAggregateRoot
         }
 
         EmailVerifiedAt ??= now;
+    }
+
+    private void SetPassword(string passwordHash, RevokedReason reason, DateTimeOffset now)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(passwordHash);
+
+        PasswordHash = passwordHash;
+        // Whole ms, as PasswordVersion: Postgres keeps microseconds, so a reloaded user could disagree with a new token
+        PasswordChangedAt = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMillisecond));
+        Raise(new PasswordChanged(Id, reason, now));
     }
 
     private static void EnsureHasContact(string? email, string? phone)
