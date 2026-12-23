@@ -2,19 +2,24 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using BoardingHouse.Api.Common;
 using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Services;
+using BoardingHouse.Application.Services.EmailVerification;
+using BoardingHouse.Application.Services.PasswordReset;
+using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Messaging;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.IntegrationTests.Fixtures;
 
 namespace BoardingHouse.IntegrationTests.Controllers;
 
-public class PasswordIntegrationTests(PostgresApiFactory factory)
+public partial class PasswordIntegrationTests(PostgresApiFactory factory)
     : IClassFixture<PostgresApiFactory>, IAsyncLifetime
 {
     private const string Password = "password123";
@@ -97,6 +102,119 @@ public class PasswordIntegrationTests(PostgresApiFactory factory)
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
+    [Fact]
+    public async Task Forgot_KnownEmail_MailsALinkFromABackgroundJob()
+    {
+        var userId = await RegisterAsync("user@test.com");
+
+        var response = await ForgotAsync("user@test.com");
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Empty(factory.Email.Sent);
+        await factory.RunBackgroundJobsAsync();
+
+        var mail = Assert.Single(factory.Email.Sent);
+        Assert.Equal(("user@test.com", PasswordResetTemplates.Subject), (mail.To, mail.Subject));
+        var delivery = Assert.Single(await ListDeliveriesAsync());
+        Assert.Equal((MessageKind.PasswordReset, (Guid?)userId), (delivery.Kind, delivery.UserId));
+        Assert.Equal(mail.HtmlBody, delivery.Body);
+    }
+
+    [Fact]
+    public async Task Forgot_UnknownOrInactiveEmail_AnswersTheSameAndSendsNothing()
+    {
+        await RegisterAsync("inactive@test.com");
+        await DeactivateAsync("inactive@test.com");
+
+        Assert.Equal(HttpStatusCode.NoContent, (await ForgotAsync("nobody@test.com")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await ForgotAsync("inactive@test.com")).StatusCode);
+        await factory.RunBackgroundJobsAsync();
+
+        Assert.Empty(factory.Email.Sent);
+    }
+
+    [Fact]
+    public async Task Forgot_AgainWithinAMinute_IsRateLimitedWhetherTheEmailHasAnAccountOrNot()
+    {
+        await RegisterAsync("user@test.com");
+        await ForgotAsync("user@test.com");
+        await ForgotAsync("nobody@test.com");
+
+        var known = await ForgotAsync("user@test.com");
+        var unknown = await ForgotAsync("nobody@test.com");
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, known.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, unknown.StatusCode);
+        Assert.NotNull(known.Headers.RetryAfter);
+        Assert.NotNull(unknown.Headers.RetryAfter);
+    }
+
+    [Fact]
+    public async Task Reset_WithTheLink_ChangesThePasswordEndsSessionsAndCannotBeReused()
+    {
+        var userId = await RegisterAsync("user@test.com");
+        var session = await LoginAsync("user@test.com", Password);
+        var token = await RequestLinkAsync("user@test.com");
+
+        var reset = await ResetAsync(token, NewPassword);
+
+        Assert.Equal(HttpStatusCode.NoContent, reset.StatusCode);
+        Assert.False(reset.Headers.Contains("Set-Cookie"));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await TryLoginAsync("user@test.com", Password)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await TryLoginAsync("user@test.com", NewPassword)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _client.SendAsync(Refresh(session.RefreshToken))).StatusCode);
+        Assert.Contains(await ListRefreshTokensAsync(userId), t => t.RevokedReason == RevokedReason.PasswordReset);
+
+        var again = await ResetAsync(token, "another-password");
+        Assert.Equal(HttpStatusCode.BadRequest, again.StatusCode);
+        Assert.Equal(PasswordResetService.InvalidLinkMessage,
+            (await again.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("title").GetString());
+    }
+
+    [Fact]
+    public async Task Reset_AfterFailedLogins_LetsTheUserSignInAtOnce()
+    {
+        await RegisterAsync("user@test.com");
+        for (var i = 0; i < 5; i++)
+        {
+            await TryLoginAsync("user@test.com", "wrong-password");
+        }
+
+        await ResetAsync(await RequestLinkAsync("user@test.com"), NewPassword);
+
+        Assert.Equal(HttpStatusCode.OK, (await TryLoginAsync("user@test.com", NewPassword)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Reset_ExpiredLink_IsRefused()
+    {
+        await RegisterAsync("user@test.com");
+        var token = await RequestLinkAsync("user@test.com");
+        await ExpireResetTokensAsync();
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await ResetAsync(token, NewPassword)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Reset_AfterTheEmailChanged_IsRefused()
+    {
+        var userId = await RegisterAsync("user@test.com");
+        var token = await RequestLinkAsync("user@test.com");
+        await ChangeEmailAsync(userId, "someone-else@test.com");
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await ResetAsync(token, NewPassword)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Reset_MadeUpToken_IsRefusedWithTheSameMessage()
+    {
+        var response = await ResetAsync(VerificationTokens.Generate().Token, NewPassword);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(PasswordResetService.InvalidLinkMessage,
+            (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("title").GetString());
+    }
+
     private sealed record Session(string AccessToken, string RefreshToken);
 
     private async Task<Guid> RegisterAsync(string email)
@@ -156,5 +274,64 @@ public class PasswordIntegrationTests(PostgresApiFactory factory)
         using var scope = factory.Services.CreateScope();
         return await scope.ServiceProvider.GetRequiredService<AppDbContext>().RefreshTokens
             .AsNoTracking().Where(t => t.UserId == userId).ToListAsync();
+    }
+
+    private Task<HttpResponseMessage> ForgotAsync(string email) =>
+        _client.PostAsJsonAsync("/api/auth/password/forgot", new ForgotPasswordRequest { Email = email });
+
+    private Task<HttpResponseMessage> ResetAsync(string token, string password) =>
+        _client.PostAsJsonAsync("/api/auth/password/reset", new ResetPasswordRequest
+        {
+            Token = token, Password = password, PasswordConfirmation = password
+        });
+
+    private async Task<string> RequestLinkAsync(string email)
+    {
+        Assert.Equal(HttpStatusCode.NoContent, (await ForgotAsync(email)).StatusCode);
+        await factory.RunBackgroundJobsAsync();
+        return TokenIn(factory.Email.Sent.Last().HtmlBody);
+    }
+
+    private static string TokenIn(string body) => ResetTokenPattern().Match(body) is { Success: true } match
+        ? match.Groups[1].Value
+        : throw new InvalidOperationException("The mail holds no reset link");
+
+    [GeneratedRegex(@"reset-password\?token=([A-Za-z0-9_-]{43})")]
+    private static partial Regex ResetTokenPattern();
+
+    private async Task<List<MessageDelivery>> ListDeliveriesAsync()
+    {
+        using var scope = factory.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<AppDbContext>().MessageDeliveries.AsNoTracking().ToListAsync();
+    }
+
+    private async Task ExpireResetTokensAsync()
+    {
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        foreach (var token in await context.PasswordResetTokens.ToListAsync())
+        {
+            TestEntities.Set(token, new { ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1) });
+        }
+
+        await context.SaveChangesAsync();
+    }
+
+    private async Task ChangeEmailAsync(Guid userId, string email)
+    {
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var user = await context.Users.SingleAsync(u => u.Id == userId);
+        user.ChangeEmail(EmailAddress.Create(email));
+        await context.SaveChangesAsync();
+    }
+
+    private async Task DeactivateAsync(string email)
+    {
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var user = await context.Users.SingleAsync(u => u.Email == email);
+        user.SetActive(false);
+        await context.SaveChangesAsync();
     }
 }

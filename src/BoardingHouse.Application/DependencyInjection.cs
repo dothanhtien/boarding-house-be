@@ -65,6 +65,7 @@ public static class DependencyInjection
         services.AddScoped<ITaskSynchronizer, TaskSynchronizer>();
         services.AddScoped<IMessageDispatcher, MessageDispatcher>();
         services.AddScoped<IEmailVerificationService, EmailVerificationService>();
+        services.AddScoped<IPasswordResetService, PasswordResetService>();
         services.AddScoped<EmailLinkThrottle>();
         services.AddScoped<LoginThrottle>();
 
@@ -74,6 +75,7 @@ public static class DependencyInjection
         services.AddScoped<VoidExpiredOnlinePaymentsJob>();
         services.AddScoped<SyncTasksJob>();
         services.AddScoped<SendVerificationEmailJob>();
+        services.AddScoped<SendPasswordResetEmailJob>();
         services.AddScoped<ReleaseUnverifiedAccountsJob>();
 
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);

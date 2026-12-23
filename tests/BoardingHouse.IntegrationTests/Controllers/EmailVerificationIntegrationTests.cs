@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using BoardingHouse.Api.Common;
@@ -342,6 +343,27 @@ public class EmailVerificationIntegrationTests(EmailVerificationApiFactory facto
         PasswordConfirmation = Password,
         FullName = "Tenant"
     };
+
+    [Fact]
+    public async Task ResetPassword_WhileUnverified_VerifiesTheEmailAndLetsTheUserLogIn()
+    {
+        await RegisterAsync("tenant@example.com");
+        factory.Email.Reset();
+        await _client.PostAsJsonAsync("/api/auth/password/forgot", new ForgotPasswordRequest { Email = "tenant@example.com" });
+        await factory.RunBackgroundJobsAsync();
+        var token = Regex.Match(factory.Email.Sent.Single().HtmlBody, @"reset-password\?token=([A-Za-z0-9_-]{43})").Groups[1].Value;
+
+        var reset = await _client.PostAsJsonAsync("/api/auth/password/reset", new ResetPasswordRequest
+        {
+            Token = token, Password = "new-password456", PasswordConfirmation = "new-password456"
+        });
+
+        Assert.Equal(HttpStatusCode.NoContent, reset.StatusCode);
+        var login = await _client.PostAsJsonAsync("/api/auth/login",
+            new LoginRequest { Identifier = "tenant@example.com", Password = "new-password456" });
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        Assert.False((await login.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!.AwaitingEmailVerification);
+    }
 
     private async Task<UserResponse> RegisterAsync(string email)
     {

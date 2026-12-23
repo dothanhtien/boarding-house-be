@@ -13,6 +13,7 @@ using BoardingHouse.Application.Services.Caching;
 using BoardingHouse.Application.Services.Email;
 using BoardingHouse.Application.Services.EmailVerification;
 using BoardingHouse.Application.Services.Messaging;
+using BoardingHouse.Application.Services.PasswordReset;
 using BoardingHouse.Application.Services.PaymentGateways;
 using BoardingHouse.Application.Services.Security;
 using BoardingHouse.Application.Services.Storage;
@@ -203,6 +204,10 @@ public static class DependencyInjection
             .Bind(configuration.GetSection(EmailVerificationOptions.SectionName))
             .ValidateOnStart();
         services.AddSingleton<IValidateOptions<EmailVerificationOptions>, EmailVerificationOptionsValidator>();
+        services.AddOptions<PasswordResetOptions>()
+            .Bind(configuration.GetSection(PasswordResetOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<PasswordResetOptions>, PasswordResetOptionsValidator>();
 
         return services;
     }

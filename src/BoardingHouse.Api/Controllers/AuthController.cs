@@ -17,6 +17,7 @@ public class AuthController(
     IAuthService authService,
     IUserService userService,
     IEmailVerificationService emailVerificationService,
+    IPasswordResetService passwordResetService,
     ICurrentUserAccessor currentUserAccessor) : ControllerBase
 {
     [HttpPost("register")]
@@ -39,6 +40,21 @@ public class AuthController(
         ResendVerificationEmailRequest request, CancellationToken cancellationToken)
     {
         await emailVerificationService.ResendAsync(request, GetIpAddress(), cancellationToken);
+        return NoContent();
+    }
+
+    [HttpPost("password/forgot")]
+    public async Task<IActionResult> ForgotPassword(ForgotPasswordRequest request, CancellationToken cancellationToken)
+    {
+        await passwordResetService.RequestAsync(request, GetIpAddress(), cancellationToken);
+        return NoContent();
+    }
+
+    // POST from the frontend page, not GET on the link: mail scanners open every link they find
+    [HttpPost("password/reset")]
+    public async Task<IActionResult> ResetPassword(ResetPasswordRequest request, CancellationToken cancellationToken)
+    {
+        await passwordResetService.ResetAsync(request, cancellationToken);
         return NoContent();
     }
 
