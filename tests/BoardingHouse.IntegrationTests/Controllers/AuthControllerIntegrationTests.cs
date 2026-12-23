@@ -710,4 +710,55 @@ public class AuthControllerIntegrationTests(PostgresApiFactory factory)
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
     }
+
+    [Fact]
+    public async Task UpdateMe_FullName_RenamesOnlyTheCaller()
+    {
+        var (otherUserId, _, _) = await RegisterAndLoginAsync("other@test.com", "0900000001");
+        var (userId, accessToken, _) = await RegisterAndLoginAsync();
+
+        var response = await _client.SendAsync(AuthorizedPatch("/api/auth/me", accessToken, new { fullName = "New Name" }));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var me = (await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!;
+        Assert.Equal((userId, "New Name"), (me.Id, me.FullName));
+        Assert.Equal("user@test.com", me.Email);
+        var meAgain = await _client.SendAsync(AuthorizedGet("/api/auth/me", accessToken));
+        Assert.Equal("New Name", (await meAgain.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!.FullName);
+
+        using var scope = factory.Services.CreateScope();
+        var other = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users.AsNoTracking().SingleAsync(u => u.Id == otherUserId);
+        Assert.Equal("Test User", other.FullName);
+    }
+
+    [Fact]
+    public async Task UpdateMe_EmailInTheBody_IsIgnored()
+    {
+        var (_, accessToken, _) = await RegisterAndLoginAsync();
+
+        var response = await _client.SendAsync(AuthorizedPatch("/api/auth/me", accessToken, new { email = "new@test.com" }));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("user@test.com", (await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!.Email);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(null)]
+    public async Task UpdateMe_BlankFullName_Returns400(string? fullName)
+    {
+        var (_, accessToken, _) = await RegisterAndLoginAsync();
+
+        var response = await _client.SendAsync(AuthorizedPatch("/api/auth/me", accessToken, new { fullName }));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task UpdateMe_Anonymous_Returns401()
+    {
+        var response = await _client.PatchAsJsonAsync("/api/auth/me", new { fullName = "New Name" });
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
 }

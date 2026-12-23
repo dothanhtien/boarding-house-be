@@ -120,6 +120,14 @@ public class AuthController(
         return Ok(new ApiResponse<UserResponse> { Data = response });
     }
 
+    [HttpPatch("me")]
+    [Authorize]
+    public async Task<ActionResult<ApiResponse<UserResponse>>> UpdateMe(UpdateMyProfileRequest request, CancellationToken cancellationToken)
+    {
+        var response = await userService.UpdateProfileAsync(currentUserAccessor.RequiredUser.Id, request, cancellationToken);
+        return Ok(new ApiResponse<UserResponse> { Data = response });
+    }
+
     [HttpPut("me/password")]
     [Authorize]
     public async Task<IActionResult> ChangeMyPassword(ChangePasswordRequest request, CancellationToken cancellationToken)
