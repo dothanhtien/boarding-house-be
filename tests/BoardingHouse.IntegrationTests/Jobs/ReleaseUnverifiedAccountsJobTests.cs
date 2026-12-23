@@ -122,6 +122,7 @@ public class ReleaseUnverifiedAccountsJobTests(EmailVerificationApiFactory facto
 
         var update = await admin.PatchAsJsonAsync($"/api/users/{user.Id}", new UpdateUserRequest { Email = "fixed@example.com" });
         Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+        await factory.RunBackgroundJobsAsync();
 
         var mail = Assert.Single(factory.Email.Sent);
         Assert.Equal("fixed@example.com", mail.To);
@@ -169,6 +170,7 @@ public class ReleaseUnverifiedAccountsJobTests(EmailVerificationApiFactory facto
     {
         var response = await _client.PostAsJsonAsync("/api/auth/register", RegisterRequest(email, phone));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await factory.RunBackgroundJobsAsync();
         return (await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!;
     }
 

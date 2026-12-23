@@ -51,7 +51,21 @@ public class EmailVerificationService(
         return new VerificationEmail(user.Id, user.Email, token, kind);
     }
 
-    public async Task SendAfterRegistrationAsync(
+    // Only logged: the caller has committed, failing now would turn a saved account into an error (a retry then hits
+    // the duplicate check), and the user can still ask for a new link
+    public void Queue(VerificationEmail email)
+    {
+        try
+        {
+            backgroundJobQueue.Enqueue<SendVerificationEmailJob>(job => job.RunAsync(email.Address, CancellationToken.None));
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "{Kind} email for user {UserId} not queued", email.Kind, email.UserId);
+        }
+    }
+
+    public async Task QueueAfterRegistrationAsync(
         VerificationEmail email, string? ipAddress, CancellationToken cancellationToken = default)
     {
         if (!(await throttle.TryAcquireAsync(ThrottlePurpose, options.Value.Limits, email.Address, ipAddress, cancellationToken)).Allowed)
@@ -62,7 +76,7 @@ public class EmailVerificationService(
             return;
         }
 
-        await SendAsync(email, cancellationToken);
+        Queue(email);
     }
 
     public async Task SendAsync(VerificationEmail email, CancellationToken cancellationToken = default)

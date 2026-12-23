@@ -127,6 +127,7 @@ public class EmailVerificationIntegrationTests(EmailVerificationApiFactory facto
         await using var host = await factory.WithCooldownAsync(EmailVerificationApiFactory.ShortCooldown);
         var client = host.CreateClient();
         await client.PostAsJsonAsync("/api/auth/register", RegisterRequest("tenant@example.com"));
+        await factory.BackgroundJobs.RunPendingAsync(host.Services);
         var oldToken = EmailVerificationApiFactory.TokenIn(factory.Email.Sent.Single());
         await Task.Delay(EmailVerificationApiFactory.PastShortCooldown);
 
@@ -282,6 +283,7 @@ public class EmailVerificationIntegrationTests(EmailVerificationApiFactory facto
             new ResendVerificationEmailRequest { Email = "nobody20@example.com" })).StatusCode);
 
         var register = await client.PostAsJsonAsync("/api/auth/register", RegisterRequest("tenant@example.com"));
+        await factory.BackgroundJobs.RunPendingAsync(host.Services);
 
         Assert.Equal(HttpStatusCode.OK, register.StatusCode);
         Assert.Empty(factory.Email.Sent);
@@ -296,6 +298,7 @@ public class EmailVerificationIntegrationTests(EmailVerificationApiFactory facto
 
         var login = await _client.PostAsJsonAsync("/api/auth/login",
             new LoginRequest { Identifier = "0912345678", Password = Password });
+        await factory.RunBackgroundJobsAsync();
 
         Assert.False(user.AwaitingEmailVerification);
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
@@ -327,6 +330,7 @@ public class EmailVerificationIntegrationTests(EmailVerificationApiFactory facto
         var client = dryRun.CreateClient();
 
         await client.PostAsJsonAsync("/api/auth/register", RegisterRequest("tenant@example.com"));
+        await factory.BackgroundJobs.RunPendingAsync(dryRun.Services);
 
         Assert.Empty(factory.Email.Sent);
         var delivery = Assert.Single(await ListDeliveriesAsync());
@@ -369,6 +373,7 @@ public class EmailVerificationIntegrationTests(EmailVerificationApiFactory facto
     {
         var response = await _client.PostAsJsonAsync("/api/auth/register", RegisterRequest(email));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await factory.RunBackgroundJobsAsync();
         return (await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!;
     }
 

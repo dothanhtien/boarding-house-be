@@ -64,8 +64,8 @@ public class AuthService(
 
         if (verification is not null)
         {
-            // The account is committed: a client that hangs up mid-send must not turn the registration into an error
-            await emailVerificationService.SendAfterRegistrationAsync(verification, ipAddress, CancellationToken.None);
+            // The account is committed: a client that hangs up during the limit check must not turn the registration into an error
+            await emailVerificationService.QueueAfterRegistrationAsync(verification, ipAddress, CancellationToken.None);
         }
 
         return await GetSavedAsync(user.Id, cancellationToken);
