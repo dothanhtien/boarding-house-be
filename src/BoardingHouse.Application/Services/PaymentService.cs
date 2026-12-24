@@ -7,6 +7,8 @@ using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
+using BoardingHouse.Application.Services.Tasks;
+using BoardingHouse.Domain.Invoicing;
 using BoardingHouse.Domain.Payments;
 
 namespace BoardingHouse.Application.Services;
@@ -22,6 +24,7 @@ public class PaymentService(
     IOrganizationScopeAccessor organizationScopeAccessor,
     ICurrentUserAccessor currentUserAccessor,
     ICurrentOrganizationAccessor currentOrganizationAccessor,
+    ITaskSynchronizer taskSynchronizer,
     ILogger<PaymentService> logger) : IPaymentService
 {
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
@@ -74,7 +77,7 @@ public class PaymentService(
 
     public async Task<PaymentResponse> RecordAsync(Guid invoiceId, RecordPaymentRequest request, CancellationToken cancellationToken = default)
     {
-        var paymentId = await unitOfWork.ExecuteInTransactionAsync(async ct =>
+        var (paymentId, organizationId, roomId) = await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
             var invoice = await invoiceRepository.GetAggregateForUpdateAsync(invoiceId, ct)
                 ?? throw new AppNotFoundException(NotFoundMessages.Invoice(invoiceId));
@@ -119,36 +122,40 @@ public class PaymentService(
                 payment.ConfirmByStaff(actorId, now);
             }
 
-            return payment.Id;
+            return (payment.Id, invoice.OrganizationId, await leaseRepository.GetRoomIdAsync(invoice.LeaseId, ct));
         }, cancellationToken);
 
         logger.LogInformation("Payment recorded ({PaymentId}) for invoice {InvoiceId}", paymentId, invoiceId);
+        await SyncTasksAsync(organizationId, roomId);
 
         return await GetDetailAsync(paymentId, cancellationToken);
     }
 
     public async Task<PaymentResponse> ConfirmAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        await unitOfWork.ExecuteInTransactionAsync(async ct =>
+        var (organizationId, roomId) = await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
             var actorId = currentUserAccessor.RequiredUser.Id;
             var now = DateTimeOffset.UtcNow;
-            var payment = await LockAsync(id, PermissionActions.Confirm, ct);
+            var (payment, invoice) = await LockAsync(id, PermissionActions.Confirm, ct);
             payment.ConfirmByStaff(actorId, now);
+
+            return (invoice.OrganizationId, await leaseRepository.GetRoomIdAsync(invoice.LeaseId, ct));
         }, cancellationToken);
 
         logger.LogInformation("Payment confirmed ({PaymentId})", id);
+        await SyncTasksAsync(organizationId, roomId);
 
         return await GetDetailAsync(id, cancellationToken);
     }
 
     public async Task<PaymentResponse> VoidAsync(Guid id, VoidPaymentRequest request, CancellationToken cancellationToken = default)
     {
-        await unitOfWork.ExecuteInTransactionAsync(async ct =>
+        var (organizationId, roomId) = await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
             var actorId = currentUserAccessor.RequiredUser.Id;
             var now = DateTimeOffset.UtcNow;
-            var payment = await LockAsync(id, PermissionActions.Void, ct);
+            var (payment, invoice) = await LockAsync(id, PermissionActions.Void, ct);
 
             // A pending payment never counted in the collected deposit, so it can still be discarded
             if (payment.Status == PaymentStatus.Confirmed
@@ -158,15 +165,19 @@ public class PaymentService(
             }
 
             payment.VoidByStaff(request.Reason, actorId, now);
+
+            return (invoice.OrganizationId, await leaseRepository.GetRoomIdAsync(invoice.LeaseId, ct));
         }, cancellationToken);
 
         logger.LogInformation("Payment voided ({PaymentId})", id);
+        await SyncTasksAsync(organizationId, roomId);
 
         return await GetDetailAsync(id, cancellationToken);
     }
 
     // Locks the invoice before the payment, the order every payment flow takes
-    private async Task<Payment> LockAsync(Guid id, string action, CancellationToken cancellationToken)
+    private async Task<(Payment Payment, Invoice Invoice)> LockAsync(
+        Guid id, string action, CancellationToken cancellationToken)
     {
         var invoiceId = await paymentRepository.GetInvoiceIdAsync(id, cancellationToken)
             ?? throw new AppNotFoundException(NotFoundMessages.Payment(id));
@@ -181,8 +192,10 @@ public class PaymentService(
             NotFoundMessages.Payment(id),
             cancellationToken);
 
-        return await paymentRepository.GetForUpdateAsync(id, cancellationToken)
+        var payment = await paymentRepository.GetForUpdateAsync(id, cancellationToken)
             ?? throw new AppNotFoundException(NotFoundMessages.Payment(id));
+
+        return (payment, invoice);
     }
 
     private async Task<Guid?> ResolvePayerUserIdAsync(
@@ -206,6 +219,9 @@ public class PaymentService(
                 "The payment cannot be recorded",
                 new Dictionary<string, string[]> { ["payerUserId"] = ["PayerUserId must be a tenant of the lease"] });
     }
+
+    private Task SyncTasksAsync(Guid organizationId, Guid? roomId) =>
+        roomId is { } id ? taskSynchronizer.TrySyncRoomAsync(organizationId, id) : Task.CompletedTask;
 
     private async Task<PaymentResponse> GetDetailAsync(Guid id, CancellationToken cancellationToken) =>
         await paymentQueries.GetAsync(id, cancellationToken) ?? throw new AppNotFoundException(NotFoundMessages.Payment(id));
