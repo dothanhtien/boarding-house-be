@@ -76,6 +76,17 @@ public class InvoiceRepository(AppDbContext context) : Repository<Invoice>(conte
             .Select(i => (Guid?)i.OrganizationId)
             .FirstOrDefaultAsync(cancellationToken);
 
+    public async Task<(Guid OrganizationId, Guid RoomId)?> GetOrganizationAndRoomIdAsync(
+        Guid id, CancellationToken cancellationToken = default)
+    {
+        var row = await Context.Invoices
+            .Where(i => i.Id == id)
+            .Select(i => new { i.OrganizationId, i.Lease!.RoomId })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return row is null ? null : (row.OrganizationId, row.RoomId);
+    }
+
     public Task<List<Guid>> ListIdsToMarkOverdueAsync(DateOnly today, CancellationToken cancellationToken = default) =>
         Context.Invoices
             .Where(i => (i.Status == InvoiceStatus.Pending || i.Status == InvoiceStatus.Partial) && i.DueDate < today)

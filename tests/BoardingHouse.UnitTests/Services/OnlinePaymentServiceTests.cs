@@ -13,6 +13,7 @@ using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services;
 using BoardingHouse.Application.Services.PaymentGateways;
 using BoardingHouse.Application.Services.Security;
+using BoardingHouse.Application.Services.Tasks;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
 using BoardingHouse.Domain.Payments;
@@ -33,6 +34,7 @@ public class OnlinePaymentServiceTests
     private readonly Mock<IPropertyRepository> _propertyRepository = new();
     private readonly Mock<IOrganizationSettingsRepository> _organizationSettingsRepository = new();
     private readonly Mock<IUnitOfWork> _unitOfWork = new();
+    private readonly Mock<ITaskSynchronizer> _taskSynchronizer = new();
     private readonly CurrentUserAccessor _currentUserAccessor = new();
     private readonly List<PaymentTransaction> _transactions = [];
     private readonly Invoice _invoice;
@@ -100,6 +102,7 @@ public class OnlinePaymentServiceTests
             new InvoiceLateFeeResolver(_propertyRepository.Object, _organizationSettingsRepository.Object),
             _unitOfWork.Object,
             _currentUserAccessor,
+            _taskSynchronizer.Object,
             NullLogger<OnlinePaymentService>.Instance);
     }
 
@@ -514,6 +517,57 @@ public class OnlinePaymentServiceTests
         Assert.Equal(nameof(GatewayCallbackOutcome.InvalidSignature), response.Body);
         var transaction = Assert.Single(_transactions);
         Assert.Equal((PaymentTransactionStatus.Failed, payment.Id, false), (transaction.Status, transaction.PaymentId, transaction.NeedsReview));
+    }
+
+    private Payment SetupSignedCallbackForTheInvoiceRoom(Guid roomId)
+    {
+        var payment = SetupReturnFor(visible: true);
+        _gateway
+            .Setup(g => g.BuildCallbackResponse(It.IsAny<GatewayCallbackOutcome>()))
+            .Returns((GatewayCallbackOutcome outcome) => new GatewayHttpResponse(200, "application/json", outcome.ToString()));
+        _invoiceRepository
+            .Setup(r => r.GetOrganizationAndRoomIdAsync(_invoice.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((_invoice.OrganizationId, roomId));
+        return payment;
+    }
+
+    [Fact]
+    public async Task HandleCallback_Received_SyncsTheTasksOfTheInvoiceRoom()
+    {
+        var roomId = Guid.NewGuid();
+        SetupSignedCallbackForTheInvoiceRoom(roomId);
+        _gateway.Setup(g => g.VerifyCallback(IpnCallback, It.IsAny<GatewayCredentials>())).Returns(true);
+
+        var response = await _service.HandleCallbackAsync(PaymentGateway.VnPay, IpnCallback);
+
+        Assert.Equal(nameof(GatewayCallbackOutcome.Received), response.Body);
+        _taskSynchronizer.Verify(s => s.TrySyncRoomAsync(_invoice.OrganizationId, roomId), Times.Once);
+    }
+
+    [Fact]
+    public async Task HandleCallback_InvalidSignature_DoesNotSyncTheTasks()
+    {
+        SetupSignedCallbackForTheInvoiceRoom(Guid.NewGuid());
+        _gateway.Setup(g => g.VerifyCallback(IpnCallback, It.IsAny<GatewayCredentials>())).Returns(false);
+
+        var response = await _service.HandleCallbackAsync(PaymentGateway.VnPay, IpnCallback);
+
+        Assert.Equal(nameof(GatewayCallbackOutcome.InvalidSignature), response.Body);
+        _taskSynchronizer.Verify(s => s.TrySyncRoomAsync(It.IsAny<Guid>(), It.IsAny<Guid>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task HandleCallback_TaskSyncLookupFails_StillAnswersReceived()
+    {
+        SetupSignedCallbackForTheInvoiceRoom(Guid.NewGuid());
+        _gateway.Setup(g => g.VerifyCallback(IpnCallback, It.IsAny<GatewayCredentials>())).Returns(true);
+        _invoiceRepository
+            .Setup(r => r.GetOrganizationAndRoomIdAsync(_invoice.Id, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("database down"));
+
+        var response = await _service.HandleCallbackAsync(PaymentGateway.VnPay, IpnCallback);
+
+        Assert.Equal(nameof(GatewayCallbackOutcome.Received), response.Body);
     }
 
     [Fact]
