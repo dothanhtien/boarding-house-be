@@ -8,6 +8,7 @@ using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
+using BoardingHouse.Application.Services.Tasks;
 using BoardingHouse.Domain.Identity;
 using BoardingHouse.Domain.Leasing;
 using BoardingHouse.Domain.Payments;
@@ -25,6 +26,7 @@ public class LeaseService(
     IOrganizationScopeAccessor organizationScopeAccessor,
     ICurrentUserAccessor currentUserAccessor,
     ICurrentOrganizationAccessor currentOrganizationAccessor,
+    ITaskSynchronizer taskSynchronizer,
     ILogger<LeaseService> logger) : ILeaseService
 {
     public async Task<PagedResult<LeaseResponse>> GetAllAsync(LeaseListQuery query, CancellationToken cancellationToken = default)
@@ -115,6 +117,7 @@ public class LeaseService(
             }, cancellationToken);
 
             logger.LogInformation("Lease created ({LeaseId})", lease.Id);
+            await taskSynchronizer.TrySyncRoomAsync(lease.OrganizationId, lease.RoomId);
             return await GetDetailAsync(lease.Id, cancellationToken);
         }
         catch (UniqueConstraintViolationException ex) when (ex.ConstraintName == UniqueIndexNames.LeaseOrganizationIdLeaseCode)
@@ -194,6 +197,7 @@ public class LeaseService(
             }, cancellationToken);
 
             logger.LogInformation("Lease updated ({LeaseId})", lease.Id);
+            await taskSynchronizer.TrySyncRoomAsync(lease.OrganizationId, lease.RoomId);
             return await GetDetailAsync(lease.Id, cancellationToken);
         }
         catch (UniqueConstraintViolationException ex) when (ex.ConstraintName == UniqueIndexNames.LeaseOrganizationIdLeaseCode)
@@ -210,7 +214,7 @@ public class LeaseService(
 
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        await unitOfWork.ExecuteInTransactionAsync(async ct =>
+        var (organizationId, roomId) = await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
             var lease = await leaseRepository.GetByIdWithTenantsForDeleteAsync(id, ct)
                 ?? throw new AppNotFoundException(NotFoundMessages.Lease(id));
@@ -224,9 +228,12 @@ public class LeaseService(
 
             lease.EnsureCanBeDeleted(await leaseRepository.ExistsByPreviousLeaseIdAsync(id, cancellationToken: ct));
             leaseRepository.SoftDelete(lease);
+
+            return (lease.OrganizationId, lease.RoomId);
         }, cancellationToken);
 
         logger.LogInformation("Lease soft-deleted ({LeaseId})", id);
+        await taskSynchronizer.TrySyncRoomAsync(organizationId, roomId);
     }
 
     public async Task<LeaseResponse> ActivateAsync(Guid id, CancellationToken cancellationToken = default)
@@ -269,6 +276,7 @@ public class LeaseService(
             }, cancellationToken);
 
             logger.LogInformation("Lease activated ({LeaseId})", lease.Id);
+            await taskSynchronizer.TrySyncRoomAsync(lease.OrganizationId, lease.RoomId);
             return await GetDetailAsync(lease.Id, cancellationToken);
         }
         catch (UniqueConstraintViolationException ex) when (ex.ConstraintName == UniqueIndexNames.LeaseRoomIdActive)
@@ -310,6 +318,7 @@ public class LeaseService(
         }, cancellationToken);
 
         logger.LogInformation("Lease terminated ({LeaseId})", lease.Id);
+        await taskSynchronizer.TrySyncRoomAsync(lease.OrganizationId, lease.RoomId);
         return await GetDetailAsync(lease.Id, cancellationToken);
     }
 
