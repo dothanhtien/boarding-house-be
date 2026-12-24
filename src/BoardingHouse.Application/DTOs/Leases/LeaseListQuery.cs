@@ -10,4 +10,5 @@ public record LeaseListQuery : ListQuery
     public Guid? RoomId { get; init; }
     public LeaseStatus? Status { get; init; }
     public Guid? TenantUserId { get; init; }
+    public bool? AwaitingDepositReturn { get; init; }
 }
