@@ -8,6 +8,7 @@ using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
+using BoardingHouse.Application.Services.Tasks;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Invoicing;
 using BoardingHouse.Domain.Leasing;
@@ -26,6 +27,7 @@ public class InvoiceService(
     IOrganizationScopeAccessor organizationScopeAccessor,
     ICurrentUserAccessor currentUserAccessor,
     ICurrentOrganizationAccessor currentOrganizationAccessor,
+    ITaskSynchronizer taskSynchronizer,
     ILogger<InvoiceService> logger) : IInvoiceService
 {
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
@@ -91,6 +93,7 @@ public class InvoiceService(
             NotFoundMessages.Lease(request.LeaseId),
             cancellationToken);
 
+        var roomId = await leaseRepository.GetRoomIdAsync(request.LeaseId, cancellationToken);
         var draft = ToDraft(request);
         var result = await invoiceGenerator.GenerateAsync(draft, currentUserAccessor.RequiredUser.Id, cancellationToken);
 
@@ -104,12 +107,14 @@ public class InvoiceService(
             _ => throw new UnreachableException()
         };
 
+        await SyncTasksAsync(organizationId, roomId);
+
         return await GetDetailAsync(invoiceId, cancellationToken);
     }
 
     public async Task<InvoiceDetailResponse> UpdateAsync(Guid id, UpdateInvoiceRequest request, CancellationToken cancellationToken = default)
     {
-        await unitOfWork.ExecuteInTransactionAsync(async ct =>
+        var (organizationId, roomId) = await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
             var invoice = await invoiceRepository.GetAggregateForUpdateAsync(id, ct)
                 ?? throw new AppNotFoundException(NotFoundMessages.Invoice(id));
@@ -138,16 +143,19 @@ public class InvoiceService(
             invoice.Update(details, customItemChanges, now);
             invoice.RefreshStatus(
                 Today, await lateFeeResolver.ResolveAsync(invoice, ct), currentUserAccessor.RequiredUser.Id, now);
+
+            return (invoice.OrganizationId, await leaseRepository.GetRoomIdAsync(invoice.LeaseId, ct));
         }, cancellationToken);
 
         logger.LogInformation("Invoice updated ({InvoiceId})", id);
+        await SyncTasksAsync(organizationId, roomId);
 
         return await GetDetailAsync(id, cancellationToken);
     }
 
     public async Task<InvoiceDetailResponse> CancelAsync(Guid id, CancelInvoiceRequest request, CancellationToken cancellationToken = default)
     {
-        await unitOfWork.ExecuteInTransactionAsync(async ct =>
+        var (organizationId, roomId) = await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
             var invoice = await invoiceRepository.GetAggregateForUpdateAsync(id, ct)
                 ?? throw new AppNotFoundException(NotFoundMessages.Invoice(id));
@@ -167,9 +175,12 @@ public class InvoiceService(
             {
                 payment.VoidIfPending(Payment.InvoiceCancelledReason, actorId, now);
             }
+
+            return (invoice.OrganizationId, await leaseRepository.GetRoomIdAsync(invoice.LeaseId, ct));
         }, cancellationToken);
 
         logger.LogInformation("Invoice cancelled ({InvoiceId})", id);
+        await SyncTasksAsync(organizationId, roomId);
 
         return await GetDetailAsync(id, cancellationToken);
     }
@@ -227,6 +238,9 @@ public class InvoiceService(
 
     private static InvoiceIssueResponse ToIssueResponse(InvoiceIssue issue) =>
         new() { Code = issue.Code, Message = issue.Message, ServiceId = issue.ServiceId };
+
+    private Task SyncTasksAsync(Guid organizationId, Guid? roomId) =>
+        roomId is { } id ? taskSynchronizer.TrySyncRoomAsync(organizationId, id) : Task.CompletedTask;
 
     private async Task<InvoiceDetailResponse> GetDetailAsync(Guid id, CancellationToken cancellationToken) =>
         await invoiceQueries.GetAsync(id, cancellationToken) ?? throw new AppNotFoundException(NotFoundMessages.Invoice(id));

@@ -9,7 +9,6 @@ using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services.Tasks;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Invoicing;
-using BoardingHouse.Domain.Tasks;
 using BoardingHouse.Domain.Utilities;
 
 namespace BoardingHouse.Application.Services;
@@ -181,7 +180,7 @@ public class UtilityReadingService(
             "Utility readings recorded (room {RoomId}, {Type}, month {ReadingMonth}, {Count} readings)",
             roomId, request.Type, readingMonth, request.Items.Count);
 
-        await taskSynchronizer.TrySyncAsync(organizationId, TaskKinds.MissingUtilityReading);
+        await taskSynchronizer.TrySyncRoomAsync(organizationId, roomId);
 
         return await GetRoomMetersAsync(roomId, readingMonth, cancellationToken);
     }
@@ -223,7 +222,7 @@ public class UtilityReadingService(
 
         logger.LogInformation("Utility reading deleted (room {RoomId}, reading {UtilityReadingId})", roomId, readingId);
 
-        await taskSynchronizer.TrySyncAsync(organizationId, TaskKinds.MissingUtilityReading);
+        await taskSynchronizer.TrySyncRoomAsync(organizationId, roomId);
     }
 
     private async Task<UtilityReadingRoomMetersResponse> GetRoomMetersAsync(

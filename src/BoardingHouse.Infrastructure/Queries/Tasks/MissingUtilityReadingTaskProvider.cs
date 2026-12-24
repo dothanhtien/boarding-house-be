@@ -23,7 +23,7 @@ public class MissingUtilityReadingTaskProvider(AppDbContext context) : ITaskProv
     public string Kind => TaskKinds.MissingUtilityReading;
 
     public async Task<IReadOnlyList<TaskSystemDetails>> ListOpenAsync(
-        Guid organizationId, DateOnly today, CancellationToken cancellationToken = default)
+        Guid organizationId, DateOnly today, Guid? roomId = null, CancellationToken cancellationToken = default)
     {
         var currentMonth = BillingMonth.Of(today);
         var tasks = new List<TaskSystemDetails>();
@@ -31,7 +31,7 @@ public class MissingUtilityReadingTaskProvider(AppDbContext context) : ITaskProv
         // Next month too: with a billing day of 1–3 its lead window starts in the current month
         foreach (var month in new[] { currentMonth.AddMonths(-1), currentMonth, currentMonth.AddMonths(1) })
         {
-            foreach (var lease in await ListLeasesOfMonthAsync(organizationId, month, cancellationToken))
+            foreach (var lease in await ListLeasesOfMonthAsync(organizationId, month, roomId, cancellationToken))
             {
                 if (lease.MissingServices.Count == 0) continue;
 
@@ -63,13 +63,17 @@ public class MissingUtilityReadingTaskProvider(AppDbContext context) : ITaskProv
     }
 
     private Task<List<LeaseOfMonth>> ListLeasesOfMonthAsync(
-        Guid organizationId, BillingMonth month, CancellationToken cancellationToken)
+        Guid organizationId, BillingMonth month, Guid? roomId, CancellationToken cancellationToken)
     {
         var firstDay = month.FirstDay;
+        var leases = context.Leases.Where(l => l.OrganizationId == organizationId);
+        if (roomId is { } id)
+        {
+            leases = leases.Where(l => l.RoomId == id);
+        }
 
-        return context.Leases
-            .Where(l => l.OrganizationId == organizationId
-                && l.Status == LeaseStatus.Active
+        return leases
+            .Where(l => l.Status == LeaseStatus.Active
                 && l.StartDate < firstDay
                 && (l.EndDate == null || l.EndDate >= firstDay)
                 && !context.Invoices.Any(i => i.LeaseId == l.Id

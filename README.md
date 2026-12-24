@@ -268,11 +268,12 @@ One to-do list per organization (`task:read`, from `organizationId` or the `X-Or
 | `GET /api/tasks/{id}` | one task with its status history |
 | `POST /api/tasks`, `PATCH /api/tasks/{id}`, `POST /api/tasks/{id}/start\|complete\|cancel` | manual tasks; assign, re-prioritize and snooze any task (`task:create` / `task:update`) |
 
-System tasks (`missing-utility-reading`, `overdue-invoice`, `expiring-lease`) come from the data: the
-`sync-tasks` job (every 15 minutes, and right after a reading is recorded or deleted) opens them and resolves
-them once the work is done or their source leaves the sync window (a missing reading is only tracked for the previous,
-current and next month); they cannot be completed or cancelled by hand. Each kind is listed only to callers who
-can read its source (`utility-reading:read`, `invoice:read`, `lease:read`).
+System tasks (`missing-utility-reading`, `overdue-invoice`, `expiring-lease`) come from the data: the `sync-tasks`
+job (every 15 minutes) opens them and resolves them once the work is done or their source leaves the sync window (a
+missing reading is only tracked for the previous, current and next month); they cannot be completed or cancelled by
+hand. A write that changes a task's source (a reading, payment, invoice, lease or lease utility service) also syncs
+that room's tasks right away, so they open or close without waiting for the job. Each kind is listed only to callers
+who can read its source (`utility-reading:read`, `invoice:read`, `lease:read`).
 
 ## Online payments (VNPay)
 

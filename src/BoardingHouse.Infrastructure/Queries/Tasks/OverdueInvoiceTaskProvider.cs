@@ -12,13 +12,19 @@ public class OverdueInvoiceTaskProvider(AppDbContext context) : ITaskProvider
     public string Kind => TaskKinds.OverdueInvoice;
 
     public async Task<IReadOnlyList<TaskSystemDetails>> ListOpenAsync(
-        Guid organizationId, DateOnly today, CancellationToken cancellationToken = default)
+        Guid organizationId, DateOnly today, Guid? roomId = null, CancellationToken cancellationToken = default)
     {
-        var invoices = await context.Invoices
+        var query = context.Invoices
             .IgnoreQueryFilters()
             .Where(i => i.DeletedAt == null
                 && i.OrganizationId == organizationId
-                && i.Status == InvoiceStatus.Overdue)
+                && i.Status == InvoiceStatus.Overdue);
+        if (roomId is { } id)
+        {
+            query = query.Where(i => i.Lease!.RoomId == id);
+        }
+
+        var invoices = await query
             .Select(i => new
             {
                 i.Id,

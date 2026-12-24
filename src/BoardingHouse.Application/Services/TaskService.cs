@@ -54,8 +54,7 @@ public class TaskService(
 
     public async Task<TaskDetailResponse> GetAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        var task = await taskQueries.GetAsync(id, Today, cancellationToken)
-            ?? throw new AppNotFoundException(NotFoundMessages.Task(id));
+        var task = await LoadDetailAsync(id, cancellationToken);
 
         await EnsureCanAccessAsync(id, task.OrganizationId, task.Kind, PermissionActions.Read, cancellationToken);
 
@@ -101,7 +100,7 @@ public class TaskService(
 
         logger.LogInformation("Task created ({TaskId}, organization {OrganizationId})", task.Id, organizationId);
 
-        return await GetAsync(task.Id, cancellationToken);
+        return await LoadDetailAsync(task.Id, cancellationToken);
     }
 
     public async Task<TaskDetailResponse> UpdateAsync(
@@ -130,7 +129,7 @@ public class TaskService(
 
         logger.LogInformation("Task updated ({TaskId})", id);
 
-        return await GetAsync(id, cancellationToken);
+        return await LoadDetailAsync(id, cancellationToken);
     }
 
     public Task<TaskDetailResponse> StartAsync(Guid id, CancellationToken cancellationToken = default) =>
@@ -203,8 +202,14 @@ public class TaskService(
 
         logger.LogInformation("Task status changed ({TaskId}, {Status})", id, status);
 
-        return await GetAsync(id, cancellationToken);
+        return await LoadDetailAsync(id, cancellationToken);
     }
+
+    // After a write, whose own permission was checked: a role with task:create but not task:read must still get the
+    // task it just saved, or the client retries and creates it twice
+    private async Task<TaskDetailResponse> LoadDetailAsync(Guid id, CancellationToken cancellationToken) =>
+        await taskQueries.GetAsync(id, Today, cancellationToken)
+            ?? throw new AppNotFoundException(NotFoundMessages.Task(id));
 
     // FOR UPDATE: a concurrent sync may refresh or resolve the same task
     private async Task<TaskItem> LoadForUpdateAsync(Guid id, CancellationToken cancellationToken)

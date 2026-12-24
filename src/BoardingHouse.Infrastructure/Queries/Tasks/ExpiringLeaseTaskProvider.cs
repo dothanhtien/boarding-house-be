@@ -14,13 +14,17 @@ public class ExpiringLeaseTaskProvider(AppDbContext context) : ITaskProvider
     public string Kind => TaskKinds.ExpiringLease;
 
     public async Task<IReadOnlyList<TaskSystemDetails>> ListOpenAsync(
-        Guid organizationId, DateOnly today, CancellationToken cancellationToken = default)
+        Guid organizationId, DateOnly today, Guid? roomId = null, CancellationToken cancellationToken = default)
     {
         var until = today.AddDays(WithinDays);
+        var query = context.Leases.Where(l => l.OrganizationId == organizationId);
+        if (roomId is { } id)
+        {
+            query = query.Where(l => l.RoomId == id);
+        }
 
-        var leases = await context.Leases
-            .Where(l => l.OrganizationId == organizationId
-                && l.Status == LeaseStatus.Active
+        var leases = await query
+            .Where(l => l.Status == LeaseStatus.Active
                 && l.EndDate != null
                 && l.EndDate <= until
                 && !context.Leases.Any(renewal => renewal.PreviousLeaseId == l.Id))

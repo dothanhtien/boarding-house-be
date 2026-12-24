@@ -8,6 +8,7 @@ using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services.PaymentGateways;
 using BoardingHouse.Application.Services.Security;
+using BoardingHouse.Application.Services.Tasks;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Invoicing;
 using BoardingHouse.Domain.Payments;
@@ -25,6 +26,7 @@ public class OnlinePaymentService(
     InvoiceLateFeeResolver lateFeeResolver,
     IUnitOfWork unitOfWork,
     ICurrentUserAccessor currentUserAccessor,
+    ITaskSynchronizer taskSynchronizer,
     ILogger<OnlinePaymentService> logger) : IOnlinePaymentService
 {
     public const string PaymentInProgressMessage =
@@ -239,9 +241,10 @@ public class OnlinePaymentService(
     {
         currentUserAccessor.IsSystemActor = true;
 
+        GatewayCallbackOutcome outcome;
         try
         {
-            return await unitOfWork.ExecuteInTransactionAsync(
+            outcome = await unitOfWork.ExecuteInTransactionAsync(
                 ct => ProcessCallbackAsync(adapter, callback, data, source, ct), cancellationToken);
         }
         catch (UniqueConstraintViolationException ex)
@@ -257,6 +260,32 @@ public class OnlinePaymentService(
             logger.LogError(
                 ex, "Payment gateway {Source} failed ({Gateway}, payment {PaymentId})", source, adapter.Gateway, data.PaymentId);
             return GatewayCallbackOutcome.Error;
+        }
+
+        if (outcome == GatewayCallbackOutcome.Received)
+        {
+            await SyncTasksAfterCallbackAsync(data.PaymentId!.Value);
+        }
+
+        return outcome;
+    }
+
+    // Its own try: the money is committed, so a failure here must not answer Error (the gateway would send the
+    // callback again)
+    private async Task SyncTasksAfterCallbackAsync(Guid paymentId)
+    {
+        try
+        {
+            var invoiceId = await paymentRepository.GetInvoiceIdAsync(paymentId, CancellationToken.None);
+            if (invoiceId is { } id
+                && await invoiceRepository.GetOrganizationAndRoomIdAsync(id, CancellationToken.None) is { } target)
+            {
+                await taskSynchronizer.TrySyncRoomAsync(target.OrganizationId, target.RoomId);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Task sync after a payment gateway callback failed ({PaymentId})", paymentId);
         }
     }
 

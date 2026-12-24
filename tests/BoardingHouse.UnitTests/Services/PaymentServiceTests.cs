@@ -12,6 +12,7 @@ using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services;
+using BoardingHouse.Application.Services.Tasks;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
 using BoardingHouse.Domain.Leasing;
@@ -46,22 +47,8 @@ public class PaymentServiceTests
     {
         _currentUserAccessor.SetupGet(a => a.RequiredUser).Returns(_actor);
 
-        // What UnitOfWork does when it saves: the events of the tracked payments reach InvoicePaymentHandler
-        _unitOfWork
-            .Setup(u => u.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task<Guid>>>(), It.IsAny<CancellationToken>()))
-            .Returns(async (Func<CancellationToken, Task<Guid>> operation, CancellationToken ct) =>
-            {
-                var result = await operation(ct);
-                await DispatchDomainEventsAsync(ct);
-                return result;
-            });
-        _unitOfWork
-            .Setup(u => u.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
-            .Returns(async (Func<CancellationToken, Task> operation, CancellationToken ct) =>
-            {
-                await operation(ct);
-                await DispatchDomainEventsAsync(ct);
-            });
+        SetupTransaction<(Guid, Guid, Guid?)>();
+        SetupTransaction<(Guid, Guid?)>();
 
         _paymentRepository
             .Setup(r => r.AddAsync(It.IsAny<Payment>(), It.IsAny<CancellationToken>()))
@@ -83,6 +70,7 @@ public class PaymentServiceTests
             _organizationScopeAccessor.Object,
             _currentUserAccessor.Object,
             _currentOrganizationAccessor.Object,
+            Mock.Of<ITaskSynchronizer>(),
             NullLogger<PaymentService>.Instance);
 
         SetupSearchReturns(new PagedResult<PaymentResponse> { Items = [], Page = 1, PageSize = 20, TotalItems = 0 });
@@ -140,6 +128,17 @@ public class PaymentServiceTests
         _organizationScopeAccessor
             .Setup(a => a.GetScopeAsync(PermissionResources.Payment, action, It.IsAny<CancellationToken>()))
             .ReturnsAsync(scope);
+
+    // What UnitOfWork does when it saves: the events of the tracked payments reach InvoicePaymentHandler
+    private void SetupTransaction<T>() =>
+        _unitOfWork
+            .Setup(u => u.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task<T>>>(), It.IsAny<CancellationToken>()))
+            .Returns(async (Func<CancellationToken, Task<T>> operation, CancellationToken ct) =>
+            {
+                var result = await operation(ct);
+                await DispatchDomainEventsAsync(ct);
+                return result;
+            });
 
     private Task DispatchDomainEventsAsync(CancellationToken cancellationToken)
     {
@@ -285,7 +284,7 @@ public class PaymentServiceTests
             a => a.GetScopeAsync(PermissionResources.Payment, PermissionActions.Confirm, It.IsAny<CancellationToken>()),
             Times.Never);
         _unitOfWork.Verify(
-            u => u.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task<Guid>>>(), It.IsAny<CancellationToken>()),
+            u => u.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task<(Guid, Guid, Guid?)>>>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 

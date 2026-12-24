@@ -45,12 +45,12 @@ public class TaskSynchronizerTests
 
     private void SetupOpen(params TaskSystemDetails[] details) =>
         _provider
-            .Setup(p => p.ListOpenAsync(OrganizationId, Today, It.IsAny<CancellationToken>()))
+            .Setup(p => p.ListOpenAsync(OrganizationId, Today, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(details);
 
     private void SetupExisting(params TaskItem[] tasks) =>
         _repository
-            .Setup(r => r.ListOpenSystemForUpdateAsync(OrganizationId, Kind, It.IsAny<CancellationToken>()))
+            .Setup(r => r.ListOpenSystemForUpdateAsync(OrganizationId, Kind, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(tasks.ToList());
 
     [Fact]
@@ -76,7 +76,8 @@ public class TaskSynchronizerTests
         var result = await _synchronizer.SyncAsync(OrganizationId, TaskKinds.OverdueInvoice, Today);
 
         Assert.Equal(new TaskSyncResult(0, 0, 0), result);
-        _provider.Verify(p => p.ListOpenAsync(It.IsAny<Guid>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()), Times.Never);
+        _provider.Verify(p => p.ListOpenAsync(
+            It.IsAny<Guid>(), It.IsAny<DateOnly>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -101,7 +102,7 @@ public class TaskSynchronizerTests
         var sawSystemActor = false;
         SetupExisting();
         _provider
-            .Setup(p => p.ListOpenAsync(OrganizationId, It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
+            .Setup(p => p.ListOpenAsync(OrganizationId, It.IsAny<DateOnly>(), null, It.IsAny<CancellationToken>()))
             .Callback(() => sawSystemActor = _currentUserAccessor.IsSystemActor)
             .ThrowsAsync(new InvalidOperationException("boom"));
 
@@ -117,12 +118,30 @@ public class TaskSynchronizerTests
         var token = new CancellationToken(canceled: true);
         SetupExisting();
         _provider
-            .Setup(p => p.ListOpenAsync(OrganizationId, It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
-            .Callback((Guid _, DateOnly _, CancellationToken ct) => token = ct)
+            .Setup(p => p.ListOpenAsync(OrganizationId, It.IsAny<DateOnly>(), null, It.IsAny<CancellationToken>()))
+            .Callback((Guid _, DateOnly _, Guid? _, CancellationToken ct) => token = ct)
             .ThrowsAsync(new OperationCanceledException());
 
         await _synchronizer.TrySyncAsync(OrganizationId, Kind);
 
         Assert.False(token.CanBeCanceled);
+    }
+
+    [Fact]
+    public async Task TrySyncRoomAsync_LocksAndAsksForThatRoomOnly()
+    {
+        var roomId = Guid.NewGuid();
+        _repository
+            .Setup(r => r.ListOpenSystemForUpdateAsync(OrganizationId, Kind, roomId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        _provider
+            .Setup(p => p.ListOpenAsync(OrganizationId, It.IsAny<DateOnly>(), roomId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Details("room")]);
+
+        await _synchronizer.TrySyncRoomAsync(OrganizationId, roomId);
+
+        Assert.Equal("room", Assert.Single(_added).SourceKey);
+        _repository.Verify(r => r.ListOpenSystemForUpdateAsync(
+            It.IsAny<Guid>(), It.IsAny<string>(), null, It.IsAny<CancellationToken>()), Times.Never);
     }
 }

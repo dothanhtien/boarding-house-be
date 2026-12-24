@@ -63,23 +63,41 @@ public class TaskServiceTests
             kinds!.ToArray());
     }
 
+    private TaskDetailResponse Detail(Guid id, string kind) => new()
+    {
+        Id = id, OrganizationId = _organizationId, Kind = kind,
+        Source = kind == TaskKinds.Manual ? TaskSource.Manual : TaskSource.System,
+        Title = "Collect", Description = null, Status = TaskItemStatus.Open, Priority = TaskPriority.High,
+        DueDate = null, IsOverdue = false, SnoozedUntil = null, PropertyId = null, PropertyName = null, RoomId = null,
+        RoomNumber = null, Assignee = null, EntityType = null, EntityId = null,
+        Metadata = new Dictionary<string, string>(), CreatedAt = DateTimeOffset.UtcNow, ClosedAt = null,
+        StatusHistories = []
+    };
+
     [Fact]
     public async Task GetAsync_HiddenKind_ThrowsNotFound()
     {
         var id = Guid.NewGuid();
         _queries
             .Setup(q => q.GetAsync(id, It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TaskDetailResponse
-            {
-                Id = id, OrganizationId = _organizationId, Kind = TaskKinds.OverdueInvoice, Source = TaskSource.System,
-                Title = "Collect", Description = null, Status = TaskItemStatus.Open, Priority = TaskPriority.High,
-                DueDate = null, IsOverdue = false, SnoozedUntil = null, PropertyId = null, PropertyName = null, RoomId = null,
-                RoomNumber = null, Assignee = null, EntityType = null, EntityId = null,
-                Metadata = new Dictionary<string, string>(), CreatedAt = DateTimeOffset.UtcNow, ClosedAt = null,
-                StatusHistories = []
-            });
+            .ReturnsAsync(Detail(id, TaskKinds.OverdueInvoice));
 
         await Assert.ThrowsAsync<AppNotFoundException>(() => _service.GetAsync(id));
+    }
+
+    [Fact]
+    public async Task CreateAsync_CallerWithoutTaskRead_StillGetsTheSavedTask()
+    {
+        _scopeAccessor
+            .Setup(a => a.GetScopeAsync(PermissionResources.Task, PermissionActions.Read, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(OrganizationScope.None);
+        _queries
+            .Setup(q => q.GetAsync(It.IsAny<Guid>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid id, DateOnly _, CancellationToken _) => Detail(id, TaskKinds.Manual));
+
+        var task = await _service.CreateAsync(new CreateTaskRequest { OrganizationId = _organizationId, Title = "Fix the door" });
+
+        Assert.Equal(TaskKinds.Manual, task.Kind);
     }
 
     [Fact]

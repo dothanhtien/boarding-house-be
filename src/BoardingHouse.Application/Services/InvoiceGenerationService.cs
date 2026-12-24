@@ -6,7 +6,9 @@ using BoardingHouse.Application.DTOs.Invoices;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
+using BoardingHouse.Application.Services.Tasks;
 using BoardingHouse.Domain.Common;
+using BoardingHouse.Domain.Tasks;
 
 namespace BoardingHouse.Application.Services;
 
@@ -17,7 +19,8 @@ public class InvoiceGenerationService(
     IInvoiceGenerator invoiceGenerator,
     IOrganizationScopeAccessor organizationScopeAccessor,
     ICurrentUserAccessor currentUserAccessor,
-    ICurrentOrganizationAccessor currentOrganizationAccessor) : IInvoiceGenerationService
+    ICurrentOrganizationAccessor currentOrganizationAccessor,
+    ITaskSynchronizer taskSynchronizer) : IInvoiceGenerationService
 {
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
 
@@ -39,6 +42,8 @@ public class InvoiceGenerationService(
 
         var run = await invoiceGenerator.GenerateAllAsync(
             organizationId, propertyId, month, Today, leases, currentUserAccessor.RequiredUser.Id, cancellationToken);
+
+        await taskSynchronizer.TrySyncAsync(organizationId, TaskKinds.MissingUtilityReading);
 
         return await invoiceQueries.GetGenerationRunAsync(run.Id, cancellationToken)
             ?? throw new InvalidOperationException($"Invoice generation run '{run.Id}' was not saved");
