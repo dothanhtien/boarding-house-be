@@ -10,6 +10,8 @@ using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Invoices;
+using BoardingHouse.Application.DTOs.Leases;
+using BoardingHouse.Application.DTOs.Payments;
 using BoardingHouse.Application.DTOs.Tasks;
 using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.DTOs.UtilityReadings;
@@ -18,6 +20,7 @@ using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
 using BoardingHouse.Domain.Leasing;
 using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Domain.Payments;
 using BoardingHouse.Domain.Properties;
 using BoardingHouse.Domain.Tasks;
 using BoardingHouse.Domain.Utilities;
@@ -374,6 +377,83 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
         var task = (await TasksOfAsync(_organizationId)).Single(t => t.SourceKey == sourceKey);
         Assert.Equal(TaskItemStatus.Resolved, task.Status);
         Assert.Equal(SentinelActors.System, task.UpdatedBy);
+    }
+
+    [Fact]
+    public async Task CancelInvoice_ResolvesTheTaskRightAway()
+    {
+        await SyncAsync();
+        Assert.Contains(await TasksOfAsync(_organizationId), t => t.Kind == TaskKinds.OverdueInvoice && t.IsOpen);
+
+        var response = await _client.PostAsJsonAsync(
+            $"/api/invoices/{_invoiceAId}/cancel", new CancelInvoiceRequest { Reason = "Issued by mistake" });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var task = Assert.Single(await TasksOfAsync(_organizationId), t => t.Kind == TaskKinds.OverdueInvoice);
+        Assert.Equal(TaskItemStatus.Resolved, task.Status);
+        Assert.Equal(SentinelActors.System, task.UpdatedBy);
+    }
+
+    [Fact]
+    public async Task PayInvoiceInFull_ResolvesTheTaskRightAway_AndVoidReopensIt()
+    {
+        await SyncAsync();
+
+        var paymentId = await RecordConfirmedPaymentInFullAsync(_invoiceAId);
+        Assert.DoesNotContain(await TasksOfAsync(_organizationId), t => t.Kind == TaskKinds.OverdueInvoice && t.IsOpen);
+
+        var voided = await _client.PostAsJsonAsync(
+            $"/api/payments/{paymentId}/void", new VoidPaymentRequest { Reason = "Bounced" });
+
+        Assert.Equal(HttpStatusCode.OK, voided.StatusCode);
+        var tasks = (await TasksOfAsync(_organizationId)).Where(t => t.Kind == TaskKinds.OverdueInvoice).ToList();
+        Assert.Single(tasks, t => t.IsOpen);
+        Assert.Single(tasks, t => t.Status == TaskItemStatus.Resolved);
+    }
+
+    [Fact]
+    public async Task CreateRenewal_ResolvesTheExpiringLeaseTaskRightAway_AndDeletingItReopensIt()
+    {
+        await SyncAsync();
+        Assert.Contains(await TasksOfAsync(_organizationId), t => t.Kind == TaskKinds.ExpiringLease && t.IsOpen);
+
+        var created = await _client.PostAsJsonAsync("/api/leases", new CreateLeaseRequest
+        {
+            RoomId = await RoomOfLeaseAsync(_leaseFId),
+            PreviousLeaseId = _leaseFId,
+            StartDate = new DateOnly(2027, 1, 1),
+            MonthlyRent = 3_000_000,
+            DepositAmount = 0
+        });
+
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.DoesNotContain(await TasksOfAsync(_organizationId), t => t.Kind == TaskKinds.ExpiringLease && t.IsOpen);
+
+        var renewal = await ReadDataAsync<LeaseResponse>(created);
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.DeleteAsync($"/api/leases/{renewal.Id}")).StatusCode);
+        Assert.Contains(await TasksOfAsync(_organizationId), t => t.Kind == TaskKinds.ExpiringLease && t.IsOpen);
+    }
+
+    // RecordAsync refreshes the late fee first: pay what the invoice asks after that, not the seeded 3.000.000
+    private async Task<Guid> RecordConfirmedPaymentInFullAsync(Guid invoiceId)
+    {
+        var invoice = await ReadDataAsync<InvoiceDetailResponse>(await _client.GetAsync($"/api/invoices/{invoiceId}"));
+        var response = await _client.PostAsJsonAsync($"/api/invoices/{invoiceId}/payments", new RecordPaymentRequest
+        {
+            Amount = invoice.TotalAmount - invoice.PaidAmount,
+            Method = PaymentMethod.Cash,
+            PaymentDate = DateTimeOffset.UtcNow,
+            Confirm = true
+        });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await ReadDataAsync<PaymentResponse>(response)).Id;
+    }
+
+    private async Task<Guid> RoomOfLeaseAsync(Guid leaseId)
+    {
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return await context.Leases.Where(l => l.Id == leaseId).Select(l => l.RoomId).SingleAsync();
     }
 
     [Fact]
