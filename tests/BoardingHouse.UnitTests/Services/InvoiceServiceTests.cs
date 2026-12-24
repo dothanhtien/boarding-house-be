@@ -10,6 +10,7 @@ using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services;
+using BoardingHouse.Application.Services.Tasks;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
 using BoardingHouse.Domain.Organizations;
@@ -66,6 +67,7 @@ public class InvoiceServiceTests
             _organizationScopeAccessor.Object,
             _currentUserAccessor.Object,
             _currentOrganizationAccessor.Object,
+            Mock.Of<ITaskSynchronizer>(),
             NullLogger<InvoiceService>.Instance);
 
         SetupSearchReturns(new PagedResult<InvoiceResponse> { Items = [], Page = 1, PageSize = 20, TotalItems = 0 });
@@ -300,8 +302,8 @@ public class InvoiceServiceTests
         TestEntities.Set(invoice, new { DiscountAmount = 10_000m, DiscountReason = "Old reason", Notes = "Old note" });
 
         _unitOfWork
-            .Setup(u => u.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
-            .Returns((Func<CancellationToken, Task> operation, CancellationToken ct) => operation(ct));
+            .Setup(u => u.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task<(Guid, Guid?)>>>(), It.IsAny<CancellationToken>()))
+            .Returns((Func<CancellationToken, Task<(Guid, Guid?)>> operation, CancellationToken ct) => operation(ct));
         _invoiceRepository
             .Setup(r => r.GetAggregateForUpdateAsync(invoice.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(invoice);
@@ -358,7 +360,7 @@ public class InvoiceServiceTests
         await _invoiceService.UpdateAsync(invoice.Id, new UpdateInvoiceRequest());
 
         _unitOfWork.Verify(
-            u => u.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()), Times.Once);
+            u => u.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task<(Guid, Guid?)>>>(), It.IsAny<CancellationToken>()), Times.Once);
         _organizationScopeAccessor.Verify(
             a => a.GetScopeAsync(PermissionResources.Invoice, PermissionActions.Update, It.IsAny<CancellationToken>()), Times.Once);
         _invoiceRepository.Verify(r => r.GetAggregateForUpdateAsync(invoice.Id, It.IsAny<CancellationToken>()), Times.Once);
@@ -561,7 +563,7 @@ public class InvoiceServiceTests
             a => a.GetScopeAsync(PermissionResources.Invoice, PermissionActions.Cancel, It.IsAny<CancellationToken>()), Times.Once);
         _invoiceRepository.Verify(r => r.GetAggregateForUpdateAsync(invoice.Id, It.IsAny<CancellationToken>()), Times.Once);
         _unitOfWork.Verify(
-            u => u.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()), Times.Once);
+            u => u.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task<(Guid, Guid?)>>>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

@@ -8,6 +8,7 @@ using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services;
+using BoardingHouse.Application.Services.Tasks;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
 using BoardingHouse.Domain.Leasing;
@@ -47,7 +48,8 @@ public class InvoiceGenerationServiceTests
             _invoiceGenerator.Object,
             _organizationScopeAccessor.Object,
             _currentUserAccessor.Object,
-            _currentOrganizationAccessor.Object);
+            _currentOrganizationAccessor.Object,
+            Mock.Of<ITaskSynchronizer>());
 
         _invoiceQueries
             .Setup(q => q.GetGenerationRunAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
