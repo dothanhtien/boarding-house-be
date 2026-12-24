@@ -6,9 +6,12 @@ public interface ITaskSynchronizer
     Task<TaskSyncResult> SyncAsync(
         Guid organizationId, string? kind, DateOnly today, CancellationToken cancellationToken = default);
 
-    // After a committed business write: syncs one kind as the system actor and never throws. No cancellation token:
-    // the write is already saved, so a caller that went away must not turn it into an error or leave the tasks stale
+    // Never throws, and takes no cancellation token: the write is already saved, so a caller that went away must not
+    // turn it into an error or leave the tasks stale
     Task TrySyncAsync(Guid organizationId, string kind);
+
+    // Every kind, only the tasks of one room; never throws, like TrySyncAsync
+    Task TrySyncRoomAsync(Guid organizationId, Guid roomId);
 }
 
 public sealed record TaskSyncResult(int Created, int Resolved, int FailedKinds);

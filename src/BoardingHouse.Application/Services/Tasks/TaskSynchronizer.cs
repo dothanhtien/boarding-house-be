@@ -13,8 +13,17 @@ public class TaskSynchronizer(
     ICurrentUserAccessor currentUserAccessor,
     ILogger<TaskSynchronizer> logger) : ITaskSynchronizer
 {
-    public async Task<TaskSyncResult> SyncAsync(
-        Guid organizationId, string? kind, DateOnly today, CancellationToken cancellationToken = default)
+    public Task<TaskSyncResult> SyncAsync(
+        Guid organizationId, string? kind, DateOnly today, CancellationToken cancellationToken = default) =>
+        SyncScopeAsync(organizationId, kind, roomId: null, today, cancellationToken);
+
+    public Task TrySyncAsync(Guid organizationId, string kind) => TrySyncScopeAsync(organizationId, kind, roomId: null);
+
+    public Task TrySyncRoomAsync(Guid organizationId, Guid roomId) =>
+        TrySyncScopeAsync(organizationId, kind: null, roomId);
+
+    private async Task<TaskSyncResult> SyncScopeAsync(
+        Guid organizationId, string? kind, Guid? roomId, DateOnly today, CancellationToken cancellationToken)
     {
         var created = 0;
         var resolved = 0;
@@ -26,7 +35,8 @@ public class TaskSynchronizer(
 
             try
             {
-                var (kindCreated, kindResolved) = await SyncKindAsync(organizationId, provider, today, cancellationToken);
+                var (kindCreated, kindResolved) = await SyncKindAsync(
+                    organizationId, roomId, provider, today, cancellationToken);
                 created += kindCreated;
                 resolved += kindResolved;
             }
@@ -36,12 +46,13 @@ public class TaskSynchronizer(
                 // A concurrent sync of the same kind inserted the task first; the next run converges
                 failed++;
                 logger.LogWarning(
-                    "Task sync lost a race ({OrganizationId}, {Kind})", organizationId, provider.Kind);
+                    "Task sync lost a race ({OrganizationId}, {Kind}, room {RoomId})", organizationId, provider.Kind, roomId);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 failed++;
-                logger.LogError(ex, "Task sync failed ({OrganizationId}, {Kind})", organizationId, provider.Kind);
+                logger.LogError(
+                    ex, "Task sync failed ({OrganizationId}, {Kind}, room {RoomId})", organizationId, provider.Kind, roomId);
             }
             finally
             {
@@ -52,7 +63,7 @@ public class TaskSynchronizer(
         return new TaskSyncResult(created, resolved, failed);
     }
 
-    public async Task TrySyncAsync(Guid organizationId, string kind)
+    private async Task TrySyncScopeAsync(Guid organizationId, string? kind, Guid? roomId)
     {
         var wasSystemActor = currentUserAccessor.IsSystemActor;
         // The tasks change because of the data, not because of the staff member whose request triggered the sync
@@ -60,11 +71,13 @@ public class TaskSynchronizer(
 
         try
         {
-            await SyncAsync(organizationId, kind, DateOnly.FromDateTime(DateTime.UtcNow), CancellationToken.None);
+            await SyncScopeAsync(
+                organizationId, kind, roomId, DateOnly.FromDateTime(DateTime.UtcNow), CancellationToken.None);
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Task sync after a write failed ({OrganizationId}, {Kind})", organizationId, kind);
+            logger.LogWarning(
+                ex, "Task sync after a write failed ({OrganizationId}, {Kind}, room {RoomId})", organizationId, kind, roomId);
         }
         finally
         {
@@ -73,14 +86,14 @@ public class TaskSynchronizer(
     }
 
     private Task<(int Created, int Resolved)> SyncKindAsync(
-        Guid organizationId, ITaskProvider provider, DateOnly today, CancellationToken cancellationToken) =>
+        Guid organizationId, Guid? roomId, ITaskProvider provider, DateOnly today, CancellationToken cancellationToken) =>
         unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
-            var existing = (await taskRepository.ListOpenSystemForUpdateAsync(organizationId, provider.Kind, ct))
+            var existing = (await taskRepository.ListOpenSystemForUpdateAsync(organizationId, provider.Kind, roomId, ct))
                 .ToDictionary(t => t.SourceKey!);
             // Read after the lock: a concurrent sync that resolved a task has committed by now, so its data is seen
             // and the task is not created again
-            var open = await provider.ListOpenAsync(organizationId, today, ct);
+            var open = await provider.ListOpenAsync(organizationId, today, roomId, ct);
             var now = DateTimeOffset.UtcNow;
             var created = 0;
 
