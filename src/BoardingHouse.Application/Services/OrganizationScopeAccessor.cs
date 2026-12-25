@@ -6,9 +6,9 @@ using BoardingHouse.Application.Common.CurrentUser;
 namespace BoardingHouse.Application.Services;
 
 public class OrganizationScopeAccessor(
-    ICurrentUserAccessor currentUserAccessor,
+    IOrganizationRepository organizationRepository,
     IPermissionService permissionService,
-    IOrganizationMemberRepository organizationMemberRepository,
+    ICurrentUserAccessor currentUserAccessor,
     IOrganizationMembershipCache organizationMembershipCache) : IOrganizationScopeAccessor
 {
     private readonly Dictionary<(string Resource, string Action), Task<OrganizationScope>> _scopeCache = [];
@@ -63,7 +63,7 @@ public class OrganizationScopeAccessor(
 
         if (memberships is null)
         {
-            memberships = await organizationMemberRepository.GetActiveMembershipsByUserIdAsync(userId, cancellationToken);
+            memberships = await organizationRepository.GetActiveMembershipsByUserIdAsync(userId, cancellationToken);
             await organizationMembershipCache.SetAsync(userId, memberships, cancellationToken);
         }
 
