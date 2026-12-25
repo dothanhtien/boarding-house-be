@@ -91,8 +91,14 @@ public class PropertyService(
 
         try
         {
-            await propertyRepository.AddAsync(property, cancellationToken);
-            await unitOfWork.SaveChangesAsync(cancellationToken);
+            await unitOfWork.ExecuteInTransactionAsync(async ct =>
+            {
+                // Locked so the organization cannot be deleted between the check above and this insert
+                _ = await organizationRepository.GetByIdForShareAsync(organizationId, ct)
+                    ?? throw new AppNotFoundException(NotFoundMessages.Organization(organizationId));
+
+                await propertyRepository.AddAsync(property, ct);
+            }, cancellationToken);
         }
         catch (UniqueConstraintViolationException)
         {
