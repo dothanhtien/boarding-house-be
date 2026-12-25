@@ -44,6 +44,17 @@ public class UtilityServiceTests
         Assert.Equal(UtilityBillingMethod.PerTenant, service.BillingMethod);
     }
 
+    [Theory]
+    [InlineData(" ", "month", "Name is required")]
+    [InlineData("Internet", " ", "Unit is required")]
+    public void Create_BlankNameOrUnit_Throws(string name, string unit, string message)
+    {
+        var ex = Assert.Throws<DomainException>(() => UtilityService.Create(
+            Guid.NewGuid(), UtilityType.Other, Details() with { Name = name, Unit = unit }, SentinelActors.System));
+
+        Assert.Equal(message, ex.Message);
+    }
+
     [Fact]
     public void Create_NegativePrice_Throws()
     {

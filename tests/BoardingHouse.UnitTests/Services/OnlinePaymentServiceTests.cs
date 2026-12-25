@@ -453,6 +453,19 @@ public class OnlinePaymentServiceTests
     }
 
     [Fact]
+    public async Task HandleCallback_Unreadable_AnswersErrorInTheGatewayFormatAndChangesNothing()
+    {
+        SetupCallback(paymentId: null);
+        _gateway.Setup(g => g.ParseCallback(IpnCallback)).Throws(new FormatException("not a callback"));
+
+        var response = await _service.HandleCallbackAsync(PaymentGateway.VnPay, IpnCallback);
+
+        Assert.Equal(nameof(GatewayCallbackOutcome.Error), response.Body);
+        Assert.Empty(_transactions);
+        _unitOfWork.VerifyNoOtherCalls();
+    }
+
+    [Fact]
     public async Task HandleCallback_RunsAsTheSystemActor()
     {
         SetupCallback(paymentId: null);

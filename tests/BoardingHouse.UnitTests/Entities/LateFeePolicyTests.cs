@@ -22,6 +22,16 @@ public class LateFeePolicyTests
         Assert.Throws<DomainException>(() => new LateFeePolicy(LateFeeType.Percent, 101, graceDays: null));
     }
 
+    [Theory]
+    [InlineData(-1, null, "LateFeeValue must not be negative")]
+    [InlineData(50_000, -1, "LateFeeGraceDays must not be negative")]
+    public void New_NegativeValueOrGraceDays_Throws(int value, int? graceDays, string message)
+    {
+        var ex = Assert.Throws<DomainException>(() => new LateFeePolicy(LateFeeType.Fixed, value, graceDays));
+
+        Assert.Equal(message, ex.Message);
+    }
+
     [Fact]
     public void New_FixedAbove100_IsAllowed()
     {

@@ -153,6 +153,35 @@ public class TaskItemTests
     }
 
     [Fact]
+    public void DescriptionOrCancelReasonTooLong_ThrowsTheValidatorMessage()
+    {
+        var task = Manual();
+
+        var description = Assert.Throws<DomainException>(() =>
+            task.Update(EditOf(task) with { Description = new string('a', TaskItem.DescriptionMaxLength + 1) }, Today));
+        var reason = Assert.Throws<DomainException>(() =>
+            task.Cancel(new string('a', TaskItem.CancelReasonMaxLength + 1), UserId, Now));
+
+        Assert.Equal(TaskItem.DescriptionTooLongMessage, description.Message);
+        Assert.Equal(TaskItem.CancelReasonTooLongMessage, reason.Message);
+        Assert.Equal(TaskItemStatus.Open, task.Status);
+    }
+
+    [Fact]
+    public void CreateSystem_ManualKindOrRoomWithoutProperty_IsAProgrammingError()
+    {
+        Assert.Throws<InvalidOperationException>(() => SystemTask(Details() with { Kind = TaskKinds.Manual }));
+        Assert.Throws<InvalidOperationException>(() => SystemTask(Details() with { PropertyId = null }));
+    }
+
+    [Fact]
+    public void Refresh_WithTheDetailsOfAnotherTask_IsAProgrammingError()
+    {
+        Assert.Throws<InvalidOperationException>(() => SystemTask().Refresh(Details() with { SourceKey = "another" }));
+        Assert.Throws<InvalidOperationException>(() => Manual().Refresh(Details()));
+    }
+
+    [Fact]
     public void Complete_Manual_ClosesWithActor()
     {
         var task = Manual();

@@ -63,6 +63,7 @@ public static class ApiServiceCollectionExtensions
             options.AddDocumentTransformer<BearerSecuritySchemeTransformer>();
             options.AddOperationTransformer<CamelCaseParameterNameTransformer>();
             options.AddSchemaTransformer<OptionalSchemaTransformer>();
+            options.CreateSchemaReferenceId = OptionalSchemaTransformer.CreateSchemaReferenceId;
         });
 
         return services;

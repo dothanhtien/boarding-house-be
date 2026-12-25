@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
 using BoardingHouse.Application.Common;
@@ -9,6 +10,20 @@ namespace BoardingHouse.Api.OpenApi;
 /// <summary>Shows <see cref="Optional{T}"/> as the wrapped type instead of its IsSet / Value shape.</summary>
 public sealed class OptionalSchemaTransformer : IOpenApiSchemaTransformer
 {
+    // The default id is the same for Optional<int> and Optional<int?>: one of them would get the schema of the other
+    public static string? CreateSchemaReferenceId(JsonTypeInfo typeInfo)
+    {
+        var id = OpenApiOptions.CreateDefaultSchemaReferenceId(typeInfo);
+        var type = typeInfo.Type;
+
+        return id is not null
+            && type.IsGenericType
+            && type.GetGenericTypeDefinition() == typeof(Optional<>)
+            && Nullable.GetUnderlyingType(type.GetGenericArguments()[0]) is not null
+                ? id.Replace("OptionalOf", "OptionalOfNullable")
+                : id;
+    }
+
     public async Task TransformAsync(OpenApiSchema schema, OpenApiSchemaTransformerContext context, CancellationToken cancellationToken)
     {
         var type = context.JsonTypeInfo.Type;

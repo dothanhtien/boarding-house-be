@@ -186,6 +186,24 @@ public class OrganizationMembersControllerIntegrationTests(PostgresApiFactory fa
     }
 
     [Fact]
+    public async Task GetMembers_SearchesByEmailAndName()
+    {
+        var organizationId = await CreateOrganizationAsync();
+        var (annaId, _) = await _client.RegisterAsync("Anna Nguyen", "first@test.com");
+        var (binhId, _) = await _client.RegisterAsync("Binh Tran", "second@test.com");
+        await factory.AddOrganizationMemberAsync(organizationId, annaId, "organization_staff");
+        await factory.AddOrganizationMemberAsync(organizationId, binhId, "organization_staff");
+
+        async Task<IEnumerable<Guid>> SearchAsync(string search) =>
+            (await TestJson.ReadDataAsync<PagedResult<OrganizationMemberResponse>>(
+                await _client.GetAsync($"/api/organizations/{organizationId}/members?search={search}"))).Items.Select(m => m.UserId);
+
+        Assert.Equal([annaId], await SearchAsync("anna"));
+        Assert.Equal([binhId], await SearchAsync("SECOND@"));
+        Assert.Empty(await SearchAsync("nobody"));
+    }
+
+    [Fact]
     public async Task GetMembers_PageSizeSmallerThanTotal_ReturnsCorrectPageAndTotalItems()
     {
         var organizationId = await CreateOrganizationAsync();

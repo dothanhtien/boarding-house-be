@@ -418,6 +418,89 @@ public class LeaseTests
     }
 
     [Fact]
+    public void UpdateTenants_AddWithoutUser_Throws()
+    {
+        var lease = NewLease(LeaseStatus.Draft);
+
+        var ex = Assert.Throws<DomainException>(() => UpdateTenants(lease, [new TenantChange()]));
+
+        Assert.Equal("UserId is required to add a tenant", ex.Message);
+    }
+
+    [Fact]
+    public void UpdateTenants_RemoveATenantNotYetAdded_Throws()
+    {
+        var lease = NewLease(LeaseStatus.Draft);
+        var user = NewUser();
+
+        var ex = Assert.Throws<DomainException>(() =>
+            UpdateTenants(lease, [NewTenantChange(user) with { IsDeleted = true }], user));
+
+        Assert.Equal("Only existing tenants can be removed", ex.Message);
+    }
+
+    [Fact]
+    public void UpdateTenants_ClearJoinedDateOnActiveLease_Throws()
+    {
+        var tenant = NewTenant(isRepresentative: true);
+        var lease = NewLease(LeaseStatus.Active, tenant);
+
+        var ex = Assert.Throws<DomainException>(() =>
+            UpdateTenants(lease, [new TenantChange { TenantId = Of(lease, tenant).Id, JoinedDate = (DateOnly?)null }]));
+
+        Assert.Equal("JoinedDate cannot be cleared on an active lease", ex.Message);
+    }
+
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    public void UpdateTenants_Rejoin_OnlyFromTheDayTheyLeft(int daysAfterLeaving, bool allowed)
+    {
+        var leftDate = Today.AddDays(-30);
+        var tenant = NewTenant(leftDate: leftDate);
+        var lease = NewLease(LeaseStatus.Active, tenant);
+
+        var ex = Record.Exception(() => UpdateTenants(
+            lease, [NewTenantChange(tenant.User, joinedDate: leftDate.AddDays(daysAfterLeaving))], tenant.User));
+
+        if (allowed)
+        {
+            Assert.Null(ex);
+            Assert.Equal(2, lease.Tenants.Count(t => t.UserId == tenant.User.Id));
+        }
+        else
+        {
+            Assert.Contains("cannot rejoin before the LeftDate", Assert.IsType<DomainException>(ex).Message);
+        }
+    }
+
+    [Fact]
+    public void UpdateTenants_MoreThanTheLeaseMaximum_Throws()
+    {
+        var lease = NewLease(LeaseStatus.Draft);
+        var users = Enumerable.Range(0, Lease.MaxTenants + 1).Select(_ => NewUser()).ToArray();
+
+        var ex = Assert.Throws<DomainException>(() =>
+            UpdateTenants(lease, users.Select(u => NewTenantChange(u)).ToList(), users));
+
+        Assert.Equal($"A lease must not have more than {Lease.MaxTenants} current tenants", ex.Message);
+    }
+
+    [Theory]
+    [InlineData(null, "A tenant who has moved out cannot be the representative")]
+    [InlineData(false, "An active lease must keep at least one tenant who has not moved out")]
+    public void UpdateTenants_LastTenantMovesOut_Throws(bool? isRepresentative, string message)
+    {
+        var tenant = NewTenant(isRepresentative: true);
+        var lease = NewLease(LeaseStatus.Active, tenant);
+
+        var ex = Assert.Throws<DomainException>(() => UpdateTenants(
+            lease, [new TenantChange { TenantId = Of(lease, tenant).Id, LeftDate = Today, IsRepresentative = isRepresentative }]));
+
+        Assert.Equal(message, ex.Message);
+    }
+
+    [Fact]
     public void UpdateTenants_RemoveFromDraft_RemovesFromCollection()
     {
         var tenant = NewTenant();

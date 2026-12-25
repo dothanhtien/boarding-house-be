@@ -120,6 +120,18 @@ public class DepositReturnTests
     }
 
     [Fact]
+    public void Open_ReasonOrNoteTooLong_Throws()
+    {
+        var reason = Assert.Throws<DomainException>(() =>
+            Open(Details(500_000, new string('a', DepositReturn.DeductionReasonMaxLength + 1))));
+        var note = Assert.Throws<DomainException>(() =>
+            Open(Details(note: new string('a', DepositReturn.NoteMaxLength + 1))));
+
+        Assert.Equal(DepositReturn.DeductionReasonTooLongMessage, reason.Message);
+        Assert.Equal(DepositReturn.NoteTooLongMessage, note.Message);
+    }
+
+    [Fact]
     public void Open_NoDeduction_DropsTheReasonAndBlankNote()
     {
         var depositReturn = Open(Details(0, "Nothing", "  "));

@@ -230,22 +230,36 @@ public class RoomTests
         Assert.Equal(RoomStatus.Maintenance, room.RoomStatus);
     }
 
-    [Theory]
-    [InlineData(" ", null, null, "RoomNumber is required")]
-    [InlineData("101", 0, null, "Capacity must be greater than 0")]
-    [InlineData("101", null, 0d, "MonthlyRent must be greater than 0")]
-    public void Update_InvalidDetails_Throws(string roomNumber, int? capacity, double? monthlyRent, string message)
+    public static TheoryData<RoomDetails, string> InvalidDetails()
     {
-        var room = NewRoom();
-
-        var ex = Assert.Throws<DomainException>(() => room.Update(room.Details with
+        var valid = TestRooms.New().Details;
+        return new TheoryData<RoomDetails, string>
         {
-            RoomNumber = roomNumber,
-            Capacity = capacity,
-            MonthlyRent = (decimal?)monthlyRent
-        }));
+            { valid with { RoomNumber = " " }, "RoomNumber is required" },
+            { valid with { FloorNumber = -1 }, "FloorNumber must not be negative" },
+            { valid with { Area = 0 }, "Area must be greater than 0" },
+            { valid with { Capacity = 0 }, "Capacity must be greater than 0" },
+            { valid with { MonthlyRent = 0 }, "MonthlyRent must be greater than 0" },
+            { valid with { DepositAmount = 0 }, "DepositAmount must be greater than 0" }
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(InvalidDetails))]
+    public void Update_InvalidDetails_Throws(RoomDetails details, string message)
+    {
+        var ex = Assert.Throws<DomainException>(() => TestRooms.New().Update(details));
 
         Assert.Equal(message, ex.Message);
+    }
+
+    [Fact]
+    public void ApplyAmenityChanges_QuantityBelowOne_Throws()
+    {
+        var ex = Assert.Throws<DomainException>(() =>
+            NewRoom().ApplyAmenityChanges([new AmenityChange { Name = "Fan", Quantity = 0 }], ActorId));
+
+        Assert.Equal("Quantity must be at least 1", ex.Message);
     }
 
     [Fact]

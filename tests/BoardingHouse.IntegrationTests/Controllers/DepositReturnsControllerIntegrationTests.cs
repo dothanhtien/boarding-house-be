@@ -226,6 +226,22 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
     }
 
     [Fact]
+    public async Task GetAll_SearchesByLeaseCodeAndRoomNumber()
+    {
+        var first = await CreateOkAsync(await CreateEndedLeaseWithPaidDepositAsync());
+        var second = await CreateOkAsync(await CreateEndedLeaseWithPaidDepositAsync());
+        var leaseCode = (await ReadDataAsync<LeaseResponse>(await _client.GetAsync($"/api/leases/{first.LeaseId}"))).LeaseCode;
+
+        async Task<IEnumerable<Guid>> SearchAsync(string search) =>
+            (await ReadDataAsync<PagedResult<DepositReturnResponse>>(
+                await _client.GetAsync($"/api/deposit-returns?search={search}"))).Items.Select(d => d.Id);
+
+        Assert.Equal([first.Id], await SearchAsync(leaseCode.ToLowerInvariant()));
+        Assert.Equal([second.Id], await SearchAsync(second.RoomNumber));
+        Assert.Empty(await SearchAsync("nothing"));
+    }
+
+    [Fact]
     public async Task Writes_MemberOfAnotherOrganization_Return404AndChangeNothing()
     {
         var (outsider, _) = await factory.CreateOtherOrganizationMemberClientAsync();

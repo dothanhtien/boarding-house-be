@@ -460,6 +460,23 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
+    public async Task List_FiltersByAssigneeAndSearch()
+    {
+        var (memberId, member) = await CreateOrganizationMemberAsync(_organizationId, RoleSlugs.OrganizationStaff);
+        var assigned = await CreateManualOkAsync(new CreateTaskRequest { Title = "Fix the water pump", AssigneeId = memberId });
+        var unassigned = await CreateManualOkAsync(new CreateTaskRequest { Title = "Paint 100% of the gate" });
+
+        async Task<IEnumerable<Guid>> IdsAsync(string queryString, HttpClient? client = null) =>
+            (await GetTasksOkAsync(queryString, client)).Items.Select(t => t.Id);
+
+        Assert.Equal([assigned.Id], await IdsAsync($"assigneeId={memberId}"));
+        Assert.Equal([assigned.Id], await IdsAsync("assignedToMe=true", member));
+        Assert.Empty(await IdsAsync("assignedToMe=true"));
+        Assert.Equal([assigned.Id], await IdsAsync("search=WATER"));
+        Assert.Equal([unassigned.Id], await IdsAsync("search=%25"));
+    }
+
+    [Fact]
     public async Task List_UnknownKind_Returns400()
     {
         var response = await _client.GetAsync($"/api/tasks?organizationId={_organizationId}&kind=nope");
