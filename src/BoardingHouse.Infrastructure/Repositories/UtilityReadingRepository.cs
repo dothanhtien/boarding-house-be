@@ -64,8 +64,8 @@ public class UtilityReadingRepository(AppDbContext context) : IUtilityReadingRep
                 && r.DeletedAt == null
                 && !liveUtilityItems.Any(i => i.SourceId == r.Id));
 
-        // A move-out reading is the lease's last on its meter: it waits until the periodic readings before it are billed,
-        // so a meter's consumption is never invoiced out of order
+        // A move-out reading is the lease's last on its meter: it waits until the periodic readings before it are
+        // billed, so a meter's consumption is never invoiced out of order
         return uninvoiced
             .AsNoTracking()
             .Include(r => r.Service)

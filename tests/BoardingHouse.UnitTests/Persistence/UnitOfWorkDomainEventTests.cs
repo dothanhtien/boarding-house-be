@@ -3,7 +3,7 @@ using BoardingHouse.Application.Events;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
 using BoardingHouse.Infrastructure.Persistence;
-using BoardingHouse.UnitTests.Common;
+using BoardingHouse.UnitTests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 

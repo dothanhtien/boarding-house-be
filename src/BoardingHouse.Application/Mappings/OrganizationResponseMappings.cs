@@ -6,7 +6,7 @@ namespace BoardingHouse.Application.Mappings;
 
 public static class OrganizationResponseMappings
 {
-    // One mapping for both sides: IOrganizationQueries projects with it, a service maps the organization it just created
+    // One mapping for both sides: IOrganizationQueries projects with it, a service maps the one it just created
     public static readonly Expression<Func<Organization, OrganizationResponse>> Projection = o => new OrganizationResponse
     {
         Id = o.Id,

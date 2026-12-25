@@ -1,18 +1,14 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using BoardingHouse.IntegrationTests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using BoardingHouse.Api.Common;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Domain.Identity;
-using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.TenantProfiles;
-using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Services;
+using static BoardingHouse.IntegrationTests.Fixtures.TestJson;
 
 namespace BoardingHouse.IntegrationTests.Controllers;
 
@@ -20,42 +16,18 @@ public class TenantProfileControllerIntegrationTests(PostgresApiFactory factory)
     : IClassFixture<PostgresApiFactory>, IAsyncLifetime
 {
     private const string Url = "/api/auth/me/tenant-profile";
-    private const string Password = "password123";
-
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
-    {
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
-    };
 
     public Task InitializeAsync() => factory.ResetAsync();
 
     public Task DisposeAsync() => Task.CompletedTask;
 
-    private static string ExtractAccessTokenCookie(HttpResponseMessage response)
-    {
-        var setCookieHeader = response.Headers.GetValues("Set-Cookie")
-            .Single(h => h.StartsWith("accessToken=", StringComparison.Ordinal));
-
-        return setCookieHeader.Split(';')[0]["accessToken=".Length..];
-    }
-
     private async Task<(HttpClient Client, Guid UserId)> CreateAuthenticatedClientAsync(string email, string phone)
     {
         var client = factory.CreateClient();
-        var registerResponse = await client.PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = email,
-            Phone = phone,
-            Password = Password,
-            PasswordConfirmation = Password,
-            FullName = "Tenant User"
-        });
-        var user = (await registerResponse.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())?.Data;
+        var (userId, _) = await client.RegisterAsync("Tenant User", email, phone);
 
-        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest { Identifier = email, Password = Password });
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
-
-        return (client, user!.Id);
+        await client.LoginAsync(email);
+        return (client, userId);
     }
 
     private static async Task<HttpResponseMessage> PatchAsync(HttpClient client, UpdateTenantProfileRequest request) =>

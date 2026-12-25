@@ -4,7 +4,7 @@ using BoardingHouse.Application.Repositories;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Leasing;
 using BoardingHouse.Domain.Properties;
-using BoardingHouse.UnitTests.Common;
+using BoardingHouse.UnitTests.Fixtures;
 using Moq;
 
 namespace BoardingHouse.UnitTests.Events;

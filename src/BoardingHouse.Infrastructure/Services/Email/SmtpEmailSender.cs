@@ -36,6 +36,7 @@ public sealed class SmtpEmailSender(IOptions<EmailOptions> emailOptions, IOption
         }
         catch (Exception)
         {
+            // The server already took the mail: failing here would log it as failed
         }
 
         return message.MessageId;

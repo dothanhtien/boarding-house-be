@@ -9,7 +9,7 @@ using BoardingHouse.Infrastructure.Services.Email;
 
 namespace BoardingHouse.UnitTests.Services.Email;
 
-// The rules AddInfrastructure attaches to EmailVerificationOptions; ValidateOnStart runs the same ones when the API starts
+// The rules AddInfrastructure attaches to EmailVerificationOptions; ValidateOnStart runs the same ones on startup
 public class EmailVerificationOptionsRegistrationTests
 {
     private static EmailVerificationOptions Resolve(Dictionary<string, string?> settings)

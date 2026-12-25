@@ -18,7 +18,7 @@ using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
 using BoardingHouse.Domain.Payments;
 using BoardingHouse.Domain.Invoicing;
-using BoardingHouse.UnitTests.Common;
+using BoardingHouse.UnitTests.Fixtures;
 
 namespace BoardingHouse.UnitTests.Services;
 
@@ -73,8 +73,8 @@ public class OnlinePaymentServiceTests
             .Setup(r => r.AddAsync(It.IsAny<PaymentTransaction>(), It.IsAny<CancellationToken>()))
             .Callback((PaymentTransaction transaction, CancellationToken _) => _transactions.Add(transaction));
 
-        // Run the delegates inline, as the real unit of work does inside its transaction, then hand the payment's events
-        // to InvoicePaymentHandler as the save does
+        // Run the delegates inline, as the real unit of work does inside its transaction, then hand the payment's
+        // events to InvoicePaymentHandler as the save does
         _unitOfWork
             .Setup(u => u.ExecuteInTransactionAsync(
                 It.IsAny<Func<CancellationToken, Task<It.IsAnyType>>>(), It.IsAny<CancellationToken>()))
@@ -450,6 +450,19 @@ public class OnlinePaymentServiceTests
     {
         await Assert.ThrowsAsync<AppNotFoundException>(
             () => _service.HandleCallbackAsync((PaymentGateway)99, IpnCallback));
+    }
+
+    [Fact]
+    public async Task HandleCallback_Unreadable_AnswersErrorInTheGatewayFormatAndChangesNothing()
+    {
+        SetupCallback(paymentId: null);
+        _gateway.Setup(g => g.ParseCallback(IpnCallback)).Throws(new FormatException("not a callback"));
+
+        var response = await _service.HandleCallbackAsync(PaymentGateway.VnPay, IpnCallback);
+
+        Assert.Equal(nameof(GatewayCallbackOutcome.Error), response.Body);
+        Assert.Empty(_transactions);
+        _unitOfWork.VerifyNoOtherCalls();
     }
 
     [Fact]

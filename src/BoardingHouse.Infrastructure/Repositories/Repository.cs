@@ -18,8 +18,6 @@ public class Repository<T>(AppDbContext context) : IRepository<T> where T : Base
     public async Task AddAsync(T entity, CancellationToken cancellationToken = default) =>
         await context.Set<T>().AddAsync(entity, cancellationToken);
 
-    // Soft-delete is enforced centrally by AuditableEntitySaveChangesInterceptor, which
-    // converts this EntityState.Deleted into a soft delete for any ISoftDeletable entity —
-    // including entities removed directly via context.Set<T>().Remove() elsewhere.
+    // AuditableEntitySaveChangesInterceptor turns this delete into a soft delete
     public void SoftDelete(T entity) => context.Set<T>().Remove(entity);
 }

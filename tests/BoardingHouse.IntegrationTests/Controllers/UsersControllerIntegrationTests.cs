@@ -1,8 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using BoardingHouse.IntegrationTests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,12 +12,11 @@ using BoardingHouse.Domain.Media;
 using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Leases;
-using BoardingHouse.Application.DTOs.Properties;
-using BoardingHouse.Application.DTOs.Rooms;
 using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.Services.EmailVerification;
+using static BoardingHouse.IntegrationTests.Fixtures.TestJson;
 
 namespace BoardingHouse.IntegrationTests.Controllers;
 
@@ -28,57 +25,17 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
 {
     private readonly HttpClient _client = factory.CreateClient();
 
-    private const string ActorEmail = "actor@test.com";
-    private const string ActorPassword = "password123";
-
     private static readonly byte[] PngBytes = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52];
-
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
-    {
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
-    };
 
     private Guid _actorId;
 
     public async Task InitializeAsync()
     {
         await factory.ResetAsync();
-        await AuthenticateAsync();
+        _actorId = await factory.LoginAsPlatformAdminAsync(_client);
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
-
-    private static string ExtractAccessTokenCookie(HttpResponseMessage response)
-    {
-        var setCookieHeader = response.Headers.GetValues("Set-Cookie")
-            .Single(h => h.StartsWith("accessToken=", StringComparison.Ordinal));
-
-        return setCookieHeader.Split(';')[0]["accessToken=".Length..];
-    }
-
-    private async Task AuthenticateAsync()
-    {
-        var registerResponse = await _client.PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = ActorEmail,
-            Phone = "0900000099",
-            Password = ActorPassword,
-            PasswordConfirmation = ActorPassword,
-            FullName = "Actor User"
-        });
-        var actor = (await registerResponse.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())?.Data;
-        _actorId = actor!.Id;
-
-        await factory.GrantPlatformAdminRoleAsync(actor.Id);
-
-        var loginResponse = await _client.PostAsJsonAsync("/api/auth/login", new LoginRequest
-        {
-            Identifier = ActorEmail,
-            Password = ActorPassword
-        });
-
-        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
-    }
 
     private static CreateUserRequest ValidCreateRequest(string email = "user@test.com") => new()
     {
@@ -212,23 +169,8 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
 
     private async Task<Guid> CreateRoomAsync(Guid organizationId)
     {
-        var property = await _client.PostAsJsonAsync("/api/properties", new CreatePropertyRequest
-        {
-            OrganizationId = organizationId,
-            Name = $"Property {Guid.NewGuid():N}"
-        });
-        Assert.Equal(HttpStatusCode.Created, property.StatusCode);
-        var propertyId = (await property.Content.ReadFromJsonAsync<ApiResponse<PropertyResponse>>())!.Data!.Id;
-
-        var room = await _client.PostAsJsonAsync("/api/rooms", new CreateRoomRequest
-        {
-            PropertyId = propertyId,
-            RoomNumber = "101",
-            MonthlyRent = 3_000_000,
-            DepositAmount = 2_000_000
-        }, JsonOptions);
-        Assert.Equal(HttpStatusCode.Created, room.StatusCode);
-        return (await room.Content.ReadFromJsonAsync<ApiResponse<RoomResponse>>(JsonOptions))!.Data!.Id;
+        var propertyId = await _client.CreatePropertyAsync(organizationId, $"Property {Guid.NewGuid():N}");
+        return await _client.CreateRoomAsync(propertyId, "101");
     }
 
     private async Task<Guid> CreateLeaseAsync(Guid roomId, Guid tenantUserId)
@@ -338,7 +280,7 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
         var body = (await response.Content.ReadFromJsonAsync<ApiResponse<PagedResult<UserResponse>>>())?.Data;
         Assert.NotNull(body);
         Assert.Single(body!.Items);
-        Assert.Equal(ActorEmail, body.Items[0].Email);
+        Assert.Equal(TestAuth.AdminEmail, body.Items[0].Email);
     }
 
     [Fact]
@@ -693,6 +635,7 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
         var updated = (await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())?.Data;
         Assert.Equal("Only Name Changed", updated!.FullName);
         Assert.Equal(created.Email, updated.Email);
+        Assert.Equal(created.Phone, updated.Phone);
         Assert.Equal(created.IsActive, updated.IsActive);
     }
 
@@ -762,6 +705,7 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
         var updated = (await updateResponse.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())?.Data;
 
         Assert.Equal("Updated Name", updated!.FullName);
+        Assert.Equal("0911111111", updated.Phone);
         Assert.False(updated.IsActive);
 
         var deleteResponse = await _client.DeleteAsync($"/api/users/{created.Id}");

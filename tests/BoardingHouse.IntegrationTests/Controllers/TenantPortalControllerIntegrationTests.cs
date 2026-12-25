@@ -1,17 +1,12 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using BoardingHouse.Api.Common;
-using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.Listing;
-using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Organizations;
 using BoardingHouse.Application.DTOs.TenantPortal;
-using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.DTOs.VietQr;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
@@ -24,19 +19,13 @@ using BoardingHouse.Domain.Properties;
 using BoardingHouse.Domain.Utilities;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.IntegrationTests.Fixtures;
+using static BoardingHouse.IntegrationTests.Fixtures.TestJson;
 
 namespace BoardingHouse.IntegrationTests.Controllers;
 
 public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     : IClassFixture<PostgresApiFactory>, IAsyncLifetime
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
-    {
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
-    };
-
-    private const string Password = "password123";
-
     private Guid _staffId;
     private Guid _organizationId;
     private Guid _propertyId;
@@ -62,33 +51,6 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
-
-    private static string ExtractAccessTokenCookie(HttpResponseMessage response) =>
-        response.Headers.GetValues("Set-Cookie")
-            .Single(h => h.StartsWith("accessToken=", StringComparison.Ordinal))
-            .Split(';')[0]["accessToken=".Length..];
-
-    private async Task<(HttpClient Client, Guid UserId)> RegisterAndLoginAsync(string fullName)
-    {
-        var email = $"user-{Guid.NewGuid():N}@test.com";
-        var client = factory.CreateClient();
-        var registerResponse = await client.PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = email,
-            Phone = $"09{Random.Shared.Next(10000000, 99999999)}",
-            Password = Password,
-            PasswordConfirmation = Password,
-            FullName = fullName
-        });
-        var user = (await registerResponse.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!;
-
-        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest { Identifier = email, Password = Password });
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
-        return (client, user.Id);
-    }
-
-    private static async Task<T> ReadDataAsync<T>(HttpResponseMessage response) =>
-        (await response.Content.ReadFromJsonAsync<ApiResponse<T>>(JsonOptions))!.Data!;
 
     // A lease in _room with the given tenants (first one is the representative), moved to `status`
     private Task<Guid> SeedLeaseAsync(
@@ -142,7 +104,7 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
         await context.SaveChangesAsync();
     }
 
-    // The tenant moves out on `leftDate`, then comes back to the same lease on `rejoinedDate`: a second lease_tenants row
+    // The tenant moves out on `leftDate`, then comes back to the same lease on `rejoinedDate`: a second tenant row
     private async Task RejoinAsync(Guid leaseId, Guid userId, DateOnly leftDate, DateOnly rejoinedDate)
     {
         await SetTenantDatesAsync(leaseId, userId, joinedDate: null, leftDate);
@@ -308,11 +270,12 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
         return await context.Invoices.Where(i => i.Id == invoiceId).Select(i => i.InvoiceNumber).SingleAsync();
     }
 
-    // The organization's bank account, set by a platform admin like VietQrControllerIntegrationTests.ConfigureBankAccountAsync.
-    // Permissions are read per request (IRolePermissionCache), so a token issued before the grant still works.
+    // The organization's bank account, set by a platform admin like
+    // VietQrControllerIntegrationTests.ConfigureBankAccountAsync. Permissions are read per request
+    // (IRolePermissionCache), so a token issued before the grant still works.
     private async Task ConfigureBankAccountAsync()
     {
-        var (admin, adminId) = await RegisterAndLoginAsync("Admin");
+        var (admin, adminId) = await factory.RegisterAndLoginAsync("Admin");
         await factory.GrantPlatformAdminRoleAsync(adminId);
 
         var response = await admin.PatchAsJsonAsync($"/api/organizations/{_organizationId}/settings", new UpdateOrganizationSettingsRequest
@@ -380,7 +343,7 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetTenancy_UserWithoutLeases_IsZero()
     {
-        var (client, _) = await RegisterAndLoginAsync("Staff");
+        var (client, _) = await factory.RegisterAndLoginAsync("Staff");
 
         var tenancy = await ReadDataAsync<TenancyResponse>(await client.GetAsync("/api/me/tenancy"));
 
@@ -391,7 +354,7 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetTenancy_ActiveAndPastLeases_CountsThem_IgnoringDraft()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
         await SeedLeaseAsync(LeaseStatus.Active, "HD-ACTIVE", new DateOnly(2026, 1, 1), tenantA);
         await SeedLeaseAsync(LeaseStatus.Expired, "HD-EXPIRED", new DateOnly(2025, 1, 1), tenantA);
         await SeedLeaseAsync(LeaseStatus.Draft, "HD-DRAFT", new DateOnly(2027, 1, 1), tenantA);
@@ -406,8 +369,8 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetTenancy_LeasesOfOtherUsers_NotCounted()
     {
-        var (client, _) = await RegisterAndLoginAsync("Tenant A");
-        var (_, tenantB) = await RegisterAndLoginAsync("Tenant B");
+        var (client, _) = await factory.RegisterAndLoginAsync("Tenant A");
+        var (_, tenantB) = await factory.RegisterAndLoginAsync("Tenant B");
         await SeedLeaseAsync(LeaseStatus.Active, "HD-B", new DateOnly(2026, 1, 1), tenantB);
 
         var tenancy = await ReadDataAsync<TenancyResponse>(await client.GetAsync("/api/me/tenancy"));
@@ -419,8 +382,8 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetTenancy_TenantWhoLeftActiveLease_IsNotActive()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
-        var (_, tenantB) = await RegisterAndLoginAsync("Tenant B");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
+        var (_, tenantB) = await factory.RegisterAndLoginAsync("Tenant B");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-AB", new DateOnly(2026, 1, 1), tenantB, tenantA);
         var yesterday = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1);
         await SetTenantDatesAsync(leaseId, tenantA, joinedDate: null, leftDate: yesterday);
@@ -434,8 +397,8 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetTenancy_TenantLeavingToday_IsStillActive()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
-        var (_, tenantB) = await RegisterAndLoginAsync("Tenant B");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
+        var (_, tenantB) = await factory.RegisterAndLoginAsync("Tenant B");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-AB", new DateOnly(2026, 1, 1), tenantB, tenantA);
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         await SetTenantDatesAsync(leaseId, tenantA, joinedDate: null, leftDate: today);
@@ -450,8 +413,8 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetTenancy_TenantMovingInLater_IsNotActiveYet()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
-        var (_, tenantB) = await RegisterAndLoginAsync("Tenant B");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
+        var (_, tenantB) = await factory.RegisterAndLoginAsync("Tenant B");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-AB", new DateOnly(2026, 1, 1), tenantB, tenantA);
         var tomorrow = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(1);
         await SetTenantDatesAsync(leaseId, tenantA, joinedDate: tomorrow, leftDate: null);
@@ -466,8 +429,8 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetTenancy_TenantWhoRejoinedSameLease_CountedOnce()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
-        var (_, tenantB) = await RegisterAndLoginAsync("Tenant B");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
+        var (_, tenantB) = await factory.RegisterAndLoginAsync("Tenant B");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-AB", new DateOnly(2026, 1, 1), tenantB, tenantA);
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         // the old stay ends in the future too, so a row-based count would give ActiveLeaseCount 2
@@ -482,8 +445,8 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetTenancy_SoftDeletedLeaseOrTenantRow_NotCounted()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
-        var (_, tenantB) = await RegisterAndLoginAsync("Tenant B");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
+        var (_, tenantB) = await factory.RegisterAndLoginAsync("Tenant B");
         var deletedLeaseId = await SeedLeaseAsync(LeaseStatus.Expired, "HD-DELETED", new DateOnly(2024, 1, 1), tenantA);
         var removedFromLeaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-REMOVED", new DateOnly(2026, 1, 1), tenantB, tenantA);
         await SoftDeleteLeaseAsync(deletedLeaseId);
@@ -499,7 +462,7 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task AdminEndpoint_CalledByTenantOnly_Returns403()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
         await SeedLeaseAsync(LeaseStatus.Active, "HD-A", new DateOnly(2026, 1, 1), tenantA);
 
         var response = await client.GetAsync("/api/leases");
@@ -518,8 +481,8 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetLeases_ReturnsOnlyCallersNonDraftLeases()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
-        var (_, tenantB) = await RegisterAndLoginAsync("Tenant B");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
+        var (_, tenantB) = await factory.RegisterAndLoginAsync("Tenant B");
         var mine = await SeedLeaseAsync(LeaseStatus.Active, "HD-A", new DateOnly(2026, 1, 1), tenantA);
         await SeedLeaseAsync(LeaseStatus.Draft, "HD-A-DRAFT", new DateOnly(2026, 6, 1), tenantA);
         await SeedLeaseAsync(LeaseStatus.Expired, "HD-B", new DateOnly(2025, 1, 1), tenantB);
@@ -541,7 +504,7 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetLeases_FilterByStatus_NewestFirst()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
         var active = await SeedLeaseAsync(LeaseStatus.Active, "HD-ACTIVE", new DateOnly(2026, 1, 1), tenantA);
         var older = await SeedLeaseAsync(LeaseStatus.Expired, "HD-2024", new DateOnly(2024, 1, 1), tenantA);
         var newer = await SeedLeaseAsync(LeaseStatus.Expired, "HD-2025", new DateOnly(2025, 1, 1), tenantA);
@@ -557,8 +520,8 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetLeases_TenantWhoRejoined_ListsBothStays()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
-        var (_, tenantB) = await RegisterAndLoginAsync("Tenant B");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
+        var (_, tenantB) = await factory.RegisterAndLoginAsync("Tenant B");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-AB", new DateOnly(2026, 1, 1), tenantB, tenantA);
         await RejoinAsync(leaseId, tenantA, leftDate: new DateOnly(2026, 3, 10), rejoinedDate: new DateOnly(2026, 5, 20));
 
@@ -575,8 +538,8 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetLease_OfAnotherTenant_Returns404()
     {
-        var (client, _) = await RegisterAndLoginAsync("Tenant A");
-        var (_, tenantB) = await RegisterAndLoginAsync("Tenant B");
+        var (client, _) = await factory.RegisterAndLoginAsync("Tenant A");
+        var (_, tenantB) = await factory.RegisterAndLoginAsync("Tenant B");
         var othersLease = await SeedLeaseAsync(LeaseStatus.Active, "HD-B", new DateOnly(2026, 1, 1), tenantB);
 
         var response = await client.GetAsync($"/api/me/leases/{othersLease}");
@@ -587,7 +550,7 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetLease_Draft_Returns404()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
         var draft = await SeedLeaseAsync(LeaseStatus.Draft, "HD-DRAFT", new DateOnly(2026, 1, 1), tenantA);
 
         var response = await client.GetAsync($"/api/me/leases/{draft}");
@@ -598,8 +561,8 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetLease_RoommatesExposeNameOnly()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
-        var (_, tenantB) = await RegisterAndLoginAsync("Tenant B");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
+        var (_, tenantB) = await factory.RegisterAndLoginAsync("Tenant B");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-AB", new DateOnly(2026, 1, 1), tenantA, tenantB);
 
         var response = await client.GetAsync($"/api/me/leases/{leaseId}");
@@ -619,7 +582,7 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetLease_UtilityServices_OnlyBillableOnes_WithEffectivePrice()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
         var leaseId = await SeedLeaseAsync(
             LeaseStatus.Active, "HD-A", new DateOnly(2026, 1, 1),
             [
@@ -642,9 +605,9 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetLeases_StaffWhoIsAlsoTenantElsewhere_SeesOnlyOwnLeases_IgnoringOrganizationHeader()
     {
-        var (client, staffTenant) = await RegisterAndLoginAsync("Staff Tenant");
+        var (client, staffTenant) = await factory.RegisterAndLoginAsync("Staff Tenant");
         await factory.GrantPlatformAdminRoleAsync(staffTenant);
-        var (_, other) = await RegisterAndLoginAsync("Other");
+        var (_, other) = await factory.RegisterAndLoginAsync("Other");
         var mine = await SeedLeaseAsync(LeaseStatus.Active, "HD-MINE", new DateOnly(2026, 1, 1), staffTenant);
         await SeedLeaseAsync(LeaseStatus.Expired, "HD-OTHER", new DateOnly(2025, 1, 1), other);
         client.DefaultRequestHeaders.Add("X-Organization-Id", _organizationId.ToString());
@@ -657,7 +620,7 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetLeases_StaffWhoIsNotTenant_ReturnsEmptyPage()
     {
-        var (client, staff) = await RegisterAndLoginAsync("Staff");
+        var (client, staff) = await factory.RegisterAndLoginAsync("Staff");
         await factory.GrantPlatformAdminRoleAsync(staff);
 
         var response = await client.GetAsync("/api/me/leases");
@@ -669,8 +632,8 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetInvoices_TenantWhoMovedOut_DoesNotSeeLaterMonths()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
-        var (_, tenantB) = await RegisterAndLoginAsync("Tenant B");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
+        var (_, tenantB) = await factory.RegisterAndLoginAsync("Tenant B");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-AB", new DateOnly(2026, 1, 1), tenantB, tenantA);
         await SetTenantDatesAsync(leaseId, tenantA, joinedDate: null, leftDate: new DateOnly(2026, 6, 15));
         var june = await SeedInvoiceAsync(leaseId, new DateOnly(2026, 6, 1));
@@ -685,8 +648,8 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetInvoices_TenantWhoJoinedLater_DoesNotSeeEarlierMonths()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
-        var (_, tenantB) = await RegisterAndLoginAsync("Tenant B");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
+        var (_, tenantB) = await factory.RegisterAndLoginAsync("Tenant B");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-AB", new DateOnly(2026, 1, 1), tenantB, tenantA);
         await SetTenantDatesAsync(leaseId, tenantA, joinedDate: new DateOnly(2026, 8, 20), leftDate: null);
         await SeedInvoiceAsync(leaseId, new DateOnly(2026, 7, 1));
@@ -700,8 +663,8 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetInvoices_TenantWhoRejoined_SeesOnlyMonthsLivedThere()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
-        var (_, tenantB) = await RegisterAndLoginAsync("Tenant B");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
+        var (_, tenantB) = await factory.RegisterAndLoginAsync("Tenant B");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-AB", new DateOnly(2026, 1, 1), tenantB, tenantA);
         await RejoinAsync(leaseId, tenantA, leftDate: new DateOnly(2026, 3, 10), rejoinedDate: new DateOnly(2026, 5, 20));
         var march = await SeedInvoiceAsync(leaseId, new DateOnly(2026, 3, 1));
@@ -717,8 +680,8 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetInvoices_StayBoundaries_OneDayInTheMonthIsEnough()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
-        var (_, tenantB) = await RegisterAndLoginAsync("Tenant B");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
+        var (_, tenantB) = await factory.RegisterAndLoginAsync("Tenant B");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-AB", new DateOnly(2026, 1, 1), tenantB, tenantA);
         // moved in on the last day of January, left on the first day of March
         await SetTenantDatesAsync(leaseId, tenantA, joinedDate: new DateOnly(2026, 1, 31), leftDate: new DateOnly(2026, 3, 1));
@@ -737,7 +700,7 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetInvoices_OfDraftLease_NotVisible()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
         var draft = await SeedLeaseAsync(LeaseStatus.Draft, "HD-DRAFT", new DateOnly(2026, 1, 1), tenantA);
         var invoiceId = await SeedInvoiceAsync(draft, new DateOnly(2026, 1, 1));
 
@@ -750,8 +713,8 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetInvoices_FilterByLeaseAndBillingMonth()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
-        var (_, tenantB) = await RegisterAndLoginAsync("Tenant B");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
+        var (_, tenantB) = await factory.RegisterAndLoginAsync("Tenant B");
         var older = await SeedLeaseAsync(LeaseStatus.Expired, "HD-2025", new DateOnly(2025, 1, 1), tenantA);
         var current = await SeedLeaseAsync(LeaseStatus.Active, "HD-2026", new DateOnly(2026, 1, 1), tenantA);
         var others = await SeedLeaseAsync(LeaseStatus.Expired, "HD-B", new DateOnly(2024, 1, 1), tenantB);
@@ -772,7 +735,7 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetInvoices_HidesCancelledUnlessAskedFor()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-A", new DateOnly(2026, 1, 1), tenantA);
         var cancelled = await SeedInvoiceAsync(leaseId, new DateOnly(2026, 2, 1), InvoiceStatus.Cancelled);
         var pending = await SeedInvoiceAsync(leaseId, new DateOnly(2026, 3, 1));
@@ -787,7 +750,7 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetInvoices_BillingMonthNotFirstDay_Returns400()
     {
-        var (client, _) = await RegisterAndLoginAsync("Tenant A");
+        var (client, _) = await factory.RegisterAndLoginAsync("Tenant A");
 
         var response = await client.GetAsync("/api/me/invoices?billingMonth=2026-06-15");
 
@@ -797,7 +760,7 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetInvoice_ReturnsItemsInOrder_AndRemainingAmount()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-A", new DateOnly(2026, 1, 1), tenantA);
         var invoiceId = await SeedInvoiceAsync(leaseId, new DateOnly(2026, 2, 1), InvoiceStatus.Partial, paidAmount: 1_000_000m);
         await AddInvoiceItemAsync(invoiceId, "Water", 200_000m, sortOrder: 2, InvoiceItemSourceType.Utility);
@@ -815,7 +778,7 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetInvoice_DoesNotExposeInternalFields()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-A", new DateOnly(2026, 1, 1), tenantA);
         var invoiceId = await SeedInvoiceAsync(leaseId, new DateOnly(2026, 2, 1));
         await AddInvoiceItemAsync(invoiceId, "Rent", 3_000_000m, sortOrder: 1, InvoiceItemSourceType.Rent);
@@ -837,8 +800,8 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetUtilityReadings_TenantWhoMovedOut_SeesOnlyMonthsLivedThere()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
-        var (_, tenantB) = await RegisterAndLoginAsync("Tenant B");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
+        var (_, tenantB) = await factory.RegisterAndLoginAsync("Tenant B");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-AB", new DateOnly(2026, 1, 1), tenantB, tenantA);
         await SetTenantDatesAsync(leaseId, tenantA, joinedDate: null, leftDate: new DateOnly(2026, 6, 15));
         var electricity = await SeedElectricityServiceAsync();
@@ -859,8 +822,8 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetUtilityReadings_TenantWhoRejoined_DoesNotSeeMonthsBetweenStays()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
-        var (_, tenantB) = await RegisterAndLoginAsync("Tenant B");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
+        var (_, tenantB) = await factory.RegisterAndLoginAsync("Tenant B");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-AB", new DateOnly(2026, 1, 1), tenantB, tenantA);
         await RejoinAsync(leaseId, tenantA, leftDate: new DateOnly(2026, 3, 10), rejoinedDate: new DateOnly(2026, 5, 20));
         var electricity = await SeedElectricityServiceAsync();
@@ -877,8 +840,8 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetUtilityReadings_MoveOutReading_IsListedForTheMonthItWasTaken()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
-        var (leftClient, tenantB) = await RegisterAndLoginAsync("Tenant B");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
+        var (leftClient, tenantB) = await factory.RegisterAndLoginAsync("Tenant B");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-AB", new DateOnly(2026, 1, 1), tenantA, tenantB);
         await SetTenantDatesAsync(leaseId, tenantB, joinedDate: null, leftDate: new DateOnly(2026, 5, 20));
         var electricity = await SeedElectricityServiceAsync();
@@ -899,8 +862,8 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task ClosedLease_MoveOutReadingAndInvoiceOfTheMonthAfter_AreShownToTenantsWhoStayedToTheEnd()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
-        var (leftClient, tenantB) = await RegisterAndLoginAsync("Tenant B");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
+        var (leftClient, tenantB) = await factory.RegisterAndLoginAsync("Tenant B");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Terminated, "HD-END", new DateOnly(2026, 1, 1), tenantA, tenantB);
         await SetTenantDatesAsync(leaseId, tenantA, joinedDate: null, leftDate: new DateOnly(2026, 6, 30));
         await SetTenantDatesAsync(leaseId, tenantB, joinedDate: null, leftDate: new DateOnly(2026, 5, 20));
@@ -926,7 +889,7 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetUtilityReadings_WithImageAndInvoice_ReturnsUrlAndLiveInvoiceNumber()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-A", new DateOnly(2026, 1, 1), tenantA);
         var electricity = await SeedElectricityServiceAsync();
         var readingId = await SeedReadingAsync(leaseId, electricity, new DateOnly(2026, 2, 1));
@@ -949,7 +912,7 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetUtilityReadings_FilterByServiceAndMonths()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-A", new DateOnly(2026, 1, 1), tenantA);
         var electricity = await SeedElectricityServiceAsync();
         var water = await SeedWaterServiceAsync();
@@ -968,7 +931,7 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetUtilityReadings_SoftDeletedReading_NotListed()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-A", new DateOnly(2026, 1, 1), tenantA);
         var electricity = await SeedElectricityServiceAsync();
         var deleted = await SeedReadingAsync(leaseId, electricity, new DateOnly(2026, 2, 1));
@@ -984,8 +947,8 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetUtilityReadings_OfAnotherTenantsLease_Returns404()
     {
-        var (client, _) = await RegisterAndLoginAsync("Tenant A");
-        var (_, tenantB) = await RegisterAndLoginAsync("Tenant B");
+        var (client, _) = await factory.RegisterAndLoginAsync("Tenant A");
+        var (_, tenantB) = await factory.RegisterAndLoginAsync("Tenant B");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-B", new DateOnly(2026, 1, 1), tenantB);
 
         var response = await client.GetAsync($"/api/me/leases/{leaseId}/utility-readings");
@@ -996,7 +959,7 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetUtilityReadings_OfDraftLease_Returns404()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
         var draft = await SeedLeaseAsync(LeaseStatus.Draft, "HD-DRAFT", new DateOnly(2026, 1, 1), tenantA);
 
         var response = await client.GetAsync($"/api/me/leases/{draft}/utility-readings");
@@ -1007,7 +970,7 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetUtilityReadings_ToBeforeFrom_Returns400()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-A", new DateOnly(2026, 1, 1), tenantA);
 
         var response = await client.GetAsync($"/api/me/leases/{leaseId}/utility-readings?from=2026-06-01&to=2026-05-01");
@@ -1018,8 +981,8 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetPayments_OnlyPaymentsOfVisibleInvoices()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
-        var (_, tenantB) = await RegisterAndLoginAsync("Tenant B");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
+        var (_, tenantB) = await factory.RegisterAndLoginAsync("Tenant B");
         var leaseA = await SeedLeaseAsync(LeaseStatus.Active, "HD-A", new DateOnly(2026, 1, 1), tenantA);
         var leaseB = await SeedLeaseAsync(LeaseStatus.Expired, "HD-B", new DateOnly(2025, 1, 1), tenantB);
         var mine = await SeedPaymentAsync(await SeedInvoiceAsync(leaseA, new DateOnly(2026, 2, 1)), note: "internal note");
@@ -1039,8 +1002,8 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetPayments_TenantWhoMovedOut_DoesNotSeePaymentsOfLaterMonths()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
-        var (_, tenantB) = await RegisterAndLoginAsync("Tenant B");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
+        var (_, tenantB) = await factory.RegisterAndLoginAsync("Tenant B");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-AB", new DateOnly(2026, 1, 1), tenantB, tenantA);
         await SetTenantDatesAsync(leaseId, tenantA, joinedDate: null, leftDate: new DateOnly(2026, 6, 15));
         var june = await SeedPaymentAsync(await SeedInvoiceAsync(leaseId, new DateOnly(2026, 6, 1)));
@@ -1054,7 +1017,7 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetPayments_FilterByInvoiceAndStatus_NewestFirst()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-A", new DateOnly(2026, 1, 1), tenantA);
         var february = await SeedInvoiceAsync(leaseId, new DateOnly(2026, 2, 1));
         var march = await SeedInvoiceAsync(leaseId, new DateOnly(2026, 3, 1));
@@ -1076,7 +1039,7 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetPayments_PayerName_OverrideOrUserName()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-A", new DateOnly(2026, 1, 1), tenantA);
         var invoiceId = await SeedInvoiceAsync(leaseId, new DateOnly(2026, 2, 1));
         var day = new DateTimeOffset(2026, 3, 1, 0, 0, 0, TimeSpan.Zero);
@@ -1092,7 +1055,7 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetPayments_DoesNotExposeStaffFields()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-A", new DateOnly(2026, 1, 1), tenantA);
         await SeedPaymentAsync(await SeedInvoiceAsync(leaseId, new DateOnly(2026, 2, 1)), PaymentStatus.Voided, note: "internal note");
 
@@ -1111,7 +1074,7 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetPaymentQr_OwnInvoice_ReturnsQr()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-A", new DateOnly(2026, 1, 1), tenantA);
         var invoiceId = await SeedInvoiceAsync(leaseId, new DateOnly(2026, 2, 1));
         await ConfigureBankAccountAsync();
@@ -1128,7 +1091,7 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetPaymentQr_PartiallyPaidInvoice_RequestsTheRemainingAmount()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-A", new DateOnly(2026, 1, 1), tenantA);
         var invoiceId = await SeedInvoiceAsync(leaseId, new DateOnly(2026, 2, 1), InvoiceStatus.Partial, paidAmount: 1_200_000m);
         await ConfigureBankAccountAsync();
@@ -1141,8 +1104,8 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetPaymentQr_OfAnotherTenantsInvoice_Returns404()
     {
-        var (client, _) = await RegisterAndLoginAsync("Tenant A");
-        var (_, tenantB) = await RegisterAndLoginAsync("Tenant B");
+        var (client, _) = await factory.RegisterAndLoginAsync("Tenant A");
+        var (_, tenantB) = await factory.RegisterAndLoginAsync("Tenant B");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-B", new DateOnly(2026, 1, 1), tenantB);
         var invoiceId = await SeedInvoiceAsync(leaseId, new DateOnly(2026, 2, 1));
         await ConfigureBankAccountAsync();
@@ -1155,8 +1118,8 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetPaymentQr_InvoiceOfMonthAfterMovingOut_Returns404()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
-        var (_, tenantB) = await RegisterAndLoginAsync("Tenant B");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
+        var (_, tenantB) = await factory.RegisterAndLoginAsync("Tenant B");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-AB", new DateOnly(2026, 1, 1), tenantB, tenantA);
         await SetTenantDatesAsync(leaseId, tenantA, joinedDate: null, leftDate: new DateOnly(2026, 6, 15));
         var july = await SeedInvoiceAsync(leaseId, new DateOnly(2026, 7, 1));
@@ -1171,7 +1134,7 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetPaymentQr_OwnCancelledInvoice_Returns409()
     {
-        var (client, tenantA) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantA) = await factory.RegisterAndLoginAsync("Tenant A");
         var leaseId = await SeedLeaseAsync(LeaseStatus.Active, "HD-A", new DateOnly(2026, 1, 1), tenantA);
         var invoiceId = await SeedInvoiceAsync(leaseId, new DateOnly(2026, 2, 1), InvoiceStatus.Cancelled);
         await ConfigureBankAccountAsync();

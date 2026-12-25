@@ -1,20 +1,14 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using BoardingHouse.Api.Common;
-using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Organizations;
 using BoardingHouse.Application.DTOs.PaymentGateways;
-using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Services.Security;
-using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Domain.Payments;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.IntegrationTests.Fixtures;
+using static BoardingHouse.IntegrationTests.Fixtures.TestJson;
 
 namespace BoardingHouse.IntegrationTests.Controllers;
 
@@ -23,12 +17,6 @@ public class OrganizationPaymentGatewaysControllerIntegrationTests(PostgresApiFa
 {
     private readonly HttpClient _client = factory.CreateClient();
 
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
-    {
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
-    };
-
-    private const string Password = "password123";
     private const string Secret = "TESTSECRET0123456789";
 
     private Guid _actorId;
@@ -45,44 +33,22 @@ public class OrganizationPaymentGatewaysControllerIntegrationTests(PostgresApiFa
 
     public Task DisposeAsync() => Task.CompletedTask;
 
-    private static string ExtractAccessTokenCookie(HttpResponseMessage response) =>
-        response.Headers.GetValues("Set-Cookie")
-            .Single(h => h.StartsWith("accessToken=", StringComparison.Ordinal))
-            .Split(';')[0]["accessToken=".Length..];
-
     private async Task<(HttpClient Client, Guid UserId)> CreateAuthenticatedClientAsync(
         string email, string phone, Func<Guid, Task>? beforeLogin = null)
     {
         var client = factory.CreateClient();
-        var registerResponse = await client.PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = email,
-            Phone = phone,
-            Password = Password,
-            PasswordConfirmation = Password,
-            FullName = "Test User"
-        });
-        var user = (await registerResponse.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!;
+        var (userId, _) = await client.RegisterAsync("Test User", email, phone);
 
         if (beforeLogin is not null)
         {
-            await beforeLogin(user.Id);
+            await beforeLogin(userId);
         }
 
-        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest { Identifier = email, Password = Password });
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
-        return (client, user.Id);
+        await client.LoginAsync(email);
+        return (client, userId);
     }
 
-    private async Task<Guid> CreateOrganizationAsync()
-    {
-        var response = await _client.PostAsJsonAsync("/api/organizations", new CreateOrganizationRequest
-        {
-            Name = "Test Organization",
-            OwnerId = _actorId
-        });
-        return (await response.Content.ReadFromJsonAsync<ApiResponse<OrganizationResponse>>())!.Data!.Id;
-    }
+    private Task<Guid> CreateOrganizationAsync() => _client.CreateOrganizationAsync("Test Organization", _actorId);
 
     private async Task AddMemberAsync(Guid organizationId, Guid userId, string roleSlug)
     {
@@ -97,9 +63,6 @@ public class OrganizationPaymentGatewaysControllerIntegrationTests(PostgresApiFa
 
     private Task<HttpResponseMessage> PutVnPayAsync(Guid organizationId, object body, HttpClient? client = null) =>
         (client ?? _client).PutAsJsonAsync($"/api/organizations/{organizationId}/payment-gateways/vnpay", body);
-
-    private static async Task<T> ReadDataAsync<T>(HttpResponseMessage response) =>
-        (await response.Content.ReadFromJsonAsync<ApiResponse<T>>(JsonOptions))!.Data!;
 
     private async Task<string> ReadSavedSecretAsync(Guid organizationId)
     {

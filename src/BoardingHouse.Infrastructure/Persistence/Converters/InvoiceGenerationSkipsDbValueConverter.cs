@@ -5,7 +5,8 @@ using BoardingHouse.Domain.Invoicing;
 
 namespace BoardingHouse.Infrastructure.Persistence.Converters;
 
-// invoice_generation_runs.skipped (jsonb): [{ "leaseId", "leaseCode", "roomNumber", "reasons": [{ "code", "message" }] }]
+// invoice_generation_runs.skipped (jsonb):
+// [{ "leaseId", "leaseCode", "roomNumber", "reasons": [{ "code", "message" }] }]
 public static class InvoiceGenerationSkipsDbValueConverter
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);

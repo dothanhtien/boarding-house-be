@@ -1,4 +1,4 @@
-namespace BoardingHouse.UnitTests.Common;
+namespace BoardingHouse.UnitTests.Fixtures;
 
 internal static class TestEntities
 {

@@ -50,7 +50,7 @@ public class Lease : BaseEntity, IAggregateRoot
 
     public bool IsEditable => Status == LeaseStatus.Draft;
 
-    // Not LastDayOfStay: a reading recorded while the lease was still active was billed to it, even with an earlier leftDate
+    // Not LastDayOfStay: a reading recorded while the lease was active was billed to it, even if leftDate is earlier
     public DateOnly? ClosedOn => Status switch
     {
         LeaseStatus.Expired => EndDate,

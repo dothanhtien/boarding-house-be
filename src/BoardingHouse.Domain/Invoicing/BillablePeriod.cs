@@ -2,7 +2,6 @@ using BoardingHouse.Domain.Common;
 
 namespace BoardingHouse.Domain.Invoicing;
 
-// The part of a billing month a lease is billed for, prorated by days
 public sealed record BillablePeriod(DateOnly From, DateOnly To, int Days, int DaysInMonth)
 {
     public bool IsFullMonth => Days == DaysInMonth;

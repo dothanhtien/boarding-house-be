@@ -113,7 +113,7 @@ public class UserService(
         try
         {
             // Locked like EmailVerificationService.VerifyAsync, token then user: a verification committed after an
-            // unlocked read would survive a change of email, since EF only writes EmailVerifiedAt when this read saw it set
+            // unlocked read would survive a change of email, as EF only writes EmailVerifiedAt if this read saw it set
             newEmailLink = await unitOfWork.ExecuteInTransactionAsync(async ct =>
             {
                 await emailVerificationTokenRepository.GetByUserIdForUpdateAsync(id, ct);

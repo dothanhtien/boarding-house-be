@@ -127,10 +127,8 @@ public class MoMoGateway(HttpClient httpClient, IOptions<MoMoOptions> options) :
             && MoMoSignature.Verify(fields, accessKey, credentials.Secret);
     }
 
-    // MoMo only needs to know the IPN arrived (204 within its time limit): a decided outcome (even a bad signature or
-    // amount) is in payment_transactions, and sending it again changes nothing. Error is the exception: processing
-    // failed and was rolled back (an unreadable body is PaymentNotFound, ParseCallback never throws), so a non-2xx
-    // lets MoMo deliver the IPN again instead of losing it.
+    // 204 for every decided outcome, even a rejected one: a resend changes nothing. Only Error (rolled back) is
+    // non-2xx, so MoMo sends the IPN again.
     public GatewayHttpResponse BuildCallbackResponse(GatewayCallbackOutcome outcome) =>
         outcome == GatewayCallbackOutcome.Error
             ? new((int)HttpStatusCode.InternalServerError, ContentType: null, Body: null)

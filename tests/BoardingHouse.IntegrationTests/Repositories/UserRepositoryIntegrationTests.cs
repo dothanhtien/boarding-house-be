@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Infrastructure.Repositories;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
@@ -12,6 +13,17 @@ public class UserRepositoryIntegrationTests(PostgresContainerFixture fixture)
     public Task InitializeAsync() => fixture.ResetAsync();
 
     public Task DisposeAsync() => Task.CompletedTask;
+
+    private static async Task<User> AddUserAsync(AppDbContext context, string? email, string? phone = null)
+    {
+        var user = TestEntities.New<User>(new
+        {
+            Email = email, Phone = phone, PasswordHash = "hashed-password", FullName = "Test User", CreatedBy = SentinelActors.System
+        });
+        context.Users.Add(user);
+        await context.SaveChangesAsync();
+        return user;
+    }
 
     [Fact]
     public async Task AddAsync_PersistsUser_WithSnakeCaseColumns()
@@ -87,6 +99,60 @@ public class UserRepositoryIntegrationTests(PostgresContainerFixture fixture)
             .SingleAsync();
 
         Assert.NotNull(deletedAt);
+    }
+
+    [Fact]
+    public async Task GetByEmailAsync_DifferentCasing_ReturnsUser()
+    {
+        await using var context = fixture.CreateContext();
+        var user = await AddUserAsync(context, "User@Test.com");
+
+        var result = await new UserRepository(context).GetByEmailAsync("user@test.com");
+
+        Assert.Equal(user.Id, result?.Id);
+    }
+
+    [Theory]
+    [InlineData("taken@test.com", null, true)]
+    [InlineData(null, "0900000000", true)]
+    [InlineData("new@test.com", "0900000000", true)]
+    [InlineData("new@test.com", "0911111111", false)]
+    [InlineData(null, null, false)]
+    public async Task ExistsByEmailOrPhoneAsync_MatchesEitherOne_IgnoringEmailCasing(string? email, string? phone, bool expected)
+    {
+        await using var context = fixture.CreateContext();
+        await AddUserAsync(context, "Taken@Test.com", "0900000000");
+        await AddUserAsync(context, email: null);
+
+        Assert.Equal(expected, await new UserRepository(context).ExistsByEmailOrPhoneAsync(email, phone));
+    }
+
+    [Fact]
+    public async Task ExistsExcludingUserAsync_IgnoresOnlyTheExcludedUser()
+    {
+        await using var context = fixture.CreateContext();
+        var user = await AddUserAsync(context, "Taken@Test.com", "0900000000");
+        var other = await AddUserAsync(context, "other@test.com", "0911111111");
+        var repository = new UserRepository(context);
+
+        Assert.True(await repository.ExistsByEmailExcludingUserAsync("taken@test.com", other.Id));
+        Assert.False(await repository.ExistsByEmailExcludingUserAsync("taken@test.com", user.Id));
+        Assert.True(await repository.ExistsByPhoneExcludingUserAsync("0900000000", other.Id));
+        Assert.False(await repository.ExistsByPhoneExcludingUserAsync("0900000000", user.Id));
+    }
+
+    [Fact]
+    public async Task SoftDeletedUser_IsNotFound_AndFreesItsEmailAndPhone()
+    {
+        await using var context = fixture.CreateContext();
+        var user = await AddUserAsync(context, "gone@test.com", "0900000000");
+        var repository = new UserRepository(context);
+
+        repository.SoftDelete(user);
+        await context.SaveChangesAsync();
+
+        Assert.Null(await repository.GetByEmailAsync("gone@test.com"));
+        Assert.False(await repository.ExistsByEmailOrPhoneAsync("gone@test.com", "0900000000"));
     }
 
     [Fact]

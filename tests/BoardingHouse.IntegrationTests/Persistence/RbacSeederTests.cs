@@ -1,4 +1,9 @@
+using System.Reflection;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
 using Microsoft.EntityFrameworkCore;
+using BoardingHouse.Api.Authorization;
 using BoardingHouse.Infrastructure.Persistence.Seed;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
@@ -50,6 +55,26 @@ public class RbacSeederTests(PostgresContainerFixture fixture) : IClassFixture<P
             .ToListAsync()).ToHashSet();
 
         Assert.Equal(allPermissions, grants);
+    }
+
+    // A permission no role can hold would lock everyone out of its endpoint
+    [Fact]
+    public async Task SeedAsync_CreatesEveryPermissionTheEndpointsRequire()
+    {
+        await using var context = fixture.CreateContext();
+        await RbacSeeder.SeedAsync(context);
+        var seeded = (await context.Permissions.ToListAsync()).Select(p => $"{p.Resource}:{p.Action}").ToHashSet();
+
+        var required = typeof(RequirePermissionAttribute).Assembly.GetTypes()
+            .Where(t => t.IsSubclassOf(typeof(ControllerBase)))
+            .SelectMany(t => t.GetMethods().SelectMany(m => m.GetCustomAttributes<AuthorizeAttribute>())
+                .Concat(t.GetCustomAttributes<AuthorizeAttribute>()))
+            .Where(a => a.Policy is not null)
+            .Select(a => a.Policy!.Replace("organization-scoped:", ""))
+            .ToHashSet();
+
+        Assert.NotEmpty(required);
+        Assert.Empty(required.Except(seeded));
     }
 
     [Fact]

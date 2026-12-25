@@ -61,7 +61,7 @@ public class DepositReturnService(
         {
             var id = await unitOfWork.ExecuteInTransactionAsync(async ct =>
             {
-                // FOR UPDATE, not FOR SHARE: a renewal reads this lease FOR SHARE, so the two cannot pass each other's check
+                // FOR UPDATE, not FOR SHARE: a renewal reads this lease FOR SHARE, so they cannot pass each other
                 var lease = await leaseRepository.GetByIdForUpdateAsync(leaseId, ct)
                     ?? throw new AppNotFoundException(NotFoundMessages.Lease(leaseId));
 

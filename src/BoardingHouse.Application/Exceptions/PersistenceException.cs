@@ -2,7 +2,7 @@ namespace BoardingHouse.Application.Exceptions;
 
 /// <summary>
 /// A database write failed. Thrown by <see cref="Persistence.IUnitOfWork"/> in place of the EF Core exception so
-/// handlers can react to write failures without referencing EF Core; the original exception is kept as
+/// services can react to write failures without referencing EF Core; the original exception is kept as
 /// <see cref="Exception.InnerException"/>.
 /// </summary>
 public class PersistenceException(string message, Exception innerException) : Exception(message, innerException);

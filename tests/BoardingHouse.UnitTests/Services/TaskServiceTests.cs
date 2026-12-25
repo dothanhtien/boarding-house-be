@@ -12,7 +12,7 @@ using BoardingHouse.Application.Services;
 using BoardingHouse.Api.Common.CurrentUser;
 using BoardingHouse.Domain.Identity;
 using BoardingHouse.Domain.Tasks;
-using BoardingHouse.UnitTests.Common;
+using BoardingHouse.UnitTests.Fixtures;
 
 namespace BoardingHouse.UnitTests.Services;
 

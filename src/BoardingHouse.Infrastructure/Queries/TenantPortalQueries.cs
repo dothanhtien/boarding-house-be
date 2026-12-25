@@ -16,7 +16,6 @@ namespace BoardingHouse.Infrastructure.Queries;
 
 public class TenantPortalQueries(AppDbContext context, IStorageProvider storageProvider) : ITenantPortalQueries
 {
-
     private sealed class Stay
     {
         public Guid LeaseId { get; init; }

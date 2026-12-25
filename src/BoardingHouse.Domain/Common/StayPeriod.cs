@@ -4,6 +4,5 @@ namespace BoardingHouse.Domain.Common;
 // A tenant who moved out and came back has one StayPeriod per lease_tenants row.
 public readonly record struct StayPeriod(DateOnly From, DateOnly? To)
 {
-    // Lived there at least one day of the month
     public bool Covers(BillingMonth month) => From <= month.LastDay && (To is null || To >= month.FirstDay);
 }

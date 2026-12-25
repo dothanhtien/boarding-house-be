@@ -1,29 +1,18 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using BoardingHouse.Api.Common;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.Listing;
-using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.DepositReturns;
 using BoardingHouse.Application.DTOs.Invoices;
 using BoardingHouse.Application.DTOs.Leases;
-using BoardingHouse.Application.DTOs.Organizations;
 using BoardingHouse.Application.DTOs.Payments;
-using BoardingHouse.Application.DTOs.Properties;
-using BoardingHouse.Application.DTOs.Rooms;
-using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Identity;
-using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Domain.Payments;
 using BoardingHouse.Infrastructure.Persistence;
-using BoardingHouse.Infrastructure.Persistence.Seed;
 using BoardingHouse.IntegrationTests.Fixtures;
+using static BoardingHouse.IntegrationTests.Fixtures.TestJson;
 
 namespace BoardingHouse.IntegrationTests.Controllers;
 
@@ -32,13 +21,6 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
 {
     private readonly HttpClient _client = factory.CreateClient();
 
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
-    {
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
-    };
-
-    private const string ActorEmail = "deposit-return-actor@test.com";
-    private const string Password = "password123";
     private const decimal Rent = 3_000_000;
     private const decimal Deposit = 2_000_000;
 
@@ -54,9 +36,9 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
     public async Task InitializeAsync()
     {
         await factory.ResetAsync();
-        await AuthenticateAsync();
-        _organizationId = await CreateOrganizationAsync("Deposit Return Org");
-        _propertyId = await CreatePropertyAsync(_organizationId, "Deposit Return Property");
+        _actorId = await factory.LoginAsPlatformAdminAsync(_client);
+        _organizationId = await _client.CreateOrganizationAsync("Deposit Return Org", _actorId);
+        _propertyId = await _client.CreatePropertyAsync(_organizationId, "Deposit Return Property");
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
@@ -237,10 +219,48 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
         Assert.Equal(mine.Id, item.Id);
         Assert.Equal(Deposit, item.DepositOriginal);
 
-        var otherAdmin = await CreateOtherOrganizationAdminClientAsync();
+        var (otherAdmin, _) = await factory.CreateOtherOrganizationMemberClientAsync();
         Assert.Equal(HttpStatusCode.NotFound, (await otherAdmin.GetAsync($"/api/deposit-returns/{mine.Id}")).StatusCode);
         var otherPage = await ReadDataAsync<PagedResult<DepositReturnResponse>>(await otherAdmin.GetAsync("/api/deposit-returns"));
         Assert.Empty(otherPage.Items);
+    }
+
+    [Fact]
+    public async Task GetAll_SearchesByLeaseCodeAndRoomNumber()
+    {
+        var first = await CreateOkAsync(await CreateEndedLeaseWithPaidDepositAsync());
+        // Not a plain number: the search also matches lease codes, whose timestamp and random digits could contain it.
+        var second = await CreateOkAsync(await CreateEndedLeaseWithPaidDepositAsync(await CreateRoomAsync("P-B")));
+        var leaseCode = (await ReadDataAsync<LeaseResponse>(await _client.GetAsync($"/api/leases/{first.LeaseId}"))).LeaseCode;
+
+        async Task<IEnumerable<Guid>> SearchAsync(string search) =>
+            (await ReadDataAsync<PagedResult<DepositReturnResponse>>(
+                await _client.GetAsync($"/api/deposit-returns?search={search}"))).Items.Select(d => d.Id);
+
+        Assert.Equal([first.Id], await SearchAsync(leaseCode.ToLowerInvariant()));
+        Assert.Equal([second.Id], await SearchAsync(second.RoomNumber));
+        Assert.Empty(await SearchAsync("nothing"));
+    }
+
+    [Fact]
+    public async Task Writes_MemberOfAnotherOrganization_Return404AndChangeNothing()
+    {
+        var (outsider, _) = await factory.CreateOtherOrganizationMemberClientAsync();
+        var depositReturn = await CreateOkAsync(await CreateEndedLeaseWithPaidDepositAsync());
+        var leaseWithoutReturn = await CreateEndedLeaseWithPaidDepositAsync();
+        var url = $"/api/deposit-returns/{depositReturn.Id}";
+
+        var create = await outsider.PostAsJsonAsync(
+            $"/api/leases/{leaseWithoutReturn}/deposit-returns", new CreateDepositReturnRequest(), JsonOptions);
+        var update = await outsider.PatchAsJsonAsync(url, new UpdateDepositReturnRequest { Note = "Mine now" }, JsonOptions);
+        var complete = await outsider.PostAsJsonAsync($"{url}/complete", CashNow(), JsonOptions);
+        var cancel = await outsider.PostAsync($"{url}/cancel", null);
+
+        Assert.All([create, update, complete, cancel], r => Assert.Equal(HttpStatusCode.NotFound, r.StatusCode));
+        var page = await ReadDataAsync<PagedResult<DepositReturnResponse>>(
+            await _client.GetAsync($"/api/deposit-returns?organizationId={_organizationId}"));
+        Assert.Equal((depositReturn.Id, DepositReturnStatus.Pending), (Assert.Single(page.Items).Id, page.Items[0].Status));
+        Assert.Null((await ReadDataAsync<DepositReturnDetailResponse>(await _client.GetAsync(url))).Note);
     }
 
     [Fact]
@@ -408,7 +428,7 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
     public async Task Complete_OrganizationStaff_Returns403_ButStaffCanOpenAndCancel()
     {
         var leaseId = await CreateEndedLeaseWithPaidDepositAsync();
-        var staff = await CreateOrganizationMemberClientAsync(_organizationId, RoleSlugs.OrganizationStaff);
+        var staff = await factory.CreateOrganizationMemberClientAsync(_organizationId, RoleSlugs.OrganizationStaff);
 
         var created = await staff.PostAsJsonAsync(
             $"/api/leases/{leaseId}/deposit-returns", new CreateDepositReturnRequest(), JsonOptions);
@@ -444,9 +464,9 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
         return await ReadDataAsync<DepositReturnDetailResponse>(response);
     }
 
-    private async Task<Guid> CreateEndedLeaseWithPaidDepositAsync()
+    private async Task<Guid> CreateEndedLeaseWithPaidDepositAsync(Guid? roomId = null)
     {
-        var lease = await CreateActiveLeaseAsync();
+        var lease = await CreateActiveLeaseAsync(roomId);
         await PayAsync(await CreateInvoiceAsync(lease.Id, PreviousMonth));
         await TerminateAsync(lease.Id);
         return lease.Id;
@@ -455,7 +475,7 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
     private async Task<LeaseResponse> CreateActiveLeaseAsync(
         Guid? roomId = null, DateOnly? startDate = null, decimal deposit = Deposit, Guid? previousLeaseId = null)
     {
-        var (tenantId, _) = await RegisterUserAsync("Deposit Tenant");
+        var (tenantId, _) = await factory.RegisterUserAsync("Deposit Tenant");
 
         var leaseResponse = await _client.PostAsJsonAsync("/api/leases", new CreateLeaseRequest
         {
@@ -532,113 +552,7 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    private static string ExtractAccessTokenCookie(HttpResponseMessage response)
-    {
-        var setCookieHeader = response.Headers.GetValues("Set-Cookie")
-            .Single(h => h.StartsWith("accessToken=", StringComparison.Ordinal));
-
-        return setCookieHeader.Split(';')[0]["accessToken=".Length..];
-    }
-
-    private async Task AuthenticateAsync()
-    {
-        var registerResponse = await _client.PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = ActorEmail,
-            Phone = "0900000095",
-            Password = Password,
-            PasswordConfirmation = Password,
-            FullName = "Deposit Return Actor"
-        });
-        var actor = (await registerResponse.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!;
-
-        await factory.GrantPlatformAdminRoleAsync(actor.Id);
-
-        var loginResponse = await _client.PostAsJsonAsync("/api/auth/login", new LoginRequest { Identifier = ActorEmail, Password = Password });
-        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
-        _actorId = actor.Id;
-    }
-
-    private async Task<HttpClient> LoginAsync(string email)
-    {
-        var client = factory.CreateClient();
-        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest { Identifier = email, Password = Password });
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
-        return client;
-    }
-
-    private async Task<(Guid UserId, string Email)> RegisterUserAsync(string fullName)
-    {
-        var email = $"user-{Guid.NewGuid():N}@test.com";
-        var response = await factory.CreateClient().PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = email,
-            Phone = $"09{Random.Shared.Next(10000000, 99999999)}",
-            Password = Password,
-            PasswordConfirmation = Password,
-            FullName = fullName
-        });
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var user = (await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!;
-        return (user.Id, email);
-    }
-
-    private async Task<Guid> CreateOrganizationAsync(string name)
-    {
-        var response = await _client.PostAsJsonAsync("/api/organizations", new CreateOrganizationRequest { Name = name, OwnerId = _actorId });
-        return (await response.Content.ReadFromJsonAsync<ApiResponse<OrganizationResponse>>())!.Data!.Id;
-    }
-
-    private async Task<Guid> CreatePropertyAsync(Guid organizationId, string name)
-    {
-        var response = await _client.PostAsJsonAsync("/api/properties", new CreatePropertyRequest { OrganizationId = organizationId, Name = name });
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<ApiResponse<PropertyResponse>>())!.Data!.Id;
-    }
-
-    private async Task<Guid> CreateRoomAsync(string roomNumber)
-    {
-        var response = await _client.PostAsJsonAsync("/api/rooms", new CreateRoomRequest
-        {
-            PropertyId = _propertyId,
-            RoomNumber = roomNumber,
-            MonthlyRent = Rent,
-            DepositAmount = Deposit,
-            Capacity = 3
-        }, JsonOptions);
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<ApiResponse<RoomResponse>>(JsonOptions))!.Data!.Id;
-    }
-
-    private async Task<HttpClient> CreateOtherOrganizationAdminClientAsync()
-    {
-        var (memberId, email) = await RegisterUserAsync("Other Org Admin");
-
-        using (var scope = factory.Services.CreateScope())
-        {
-            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await RbacSeeder.SeedAsync(context);
-
-            var organization = TestEntities.New<Organization>(new { Name = $"Other Org {Guid.NewGuid()}", CreatedBy = SentinelActors.System });
-            context.Organizations.Add(organization);
-            await context.SaveChangesAsync();
-
-            var role = await context.Roles.SingleAsync(r => r.Slug == RoleSlugs.OrganizationAdmin);
-            context.OrganizationMembers.Add(OrganizationMember.Create(organization.Id, memberId, role, SentinelActors.System));
-            await context.SaveChangesAsync();
-        }
-
-        return await LoginAsync(email);
-    }
-
-    private static async Task<T> ReadDataAsync<T>(HttpResponseMessage response) =>
-        (await response.Content.ReadFromJsonAsync<ApiResponse<T>>(JsonOptions))!.Data!;
-
-    private static async Task<string?> ReadTitleAsync(HttpResponseMessage response)
-    {
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        return document.RootElement.GetProperty("title").GetString();
-    }
+    private Task<Guid> CreateRoomAsync(string roomNumber) => _client.CreateRoomAsync(_propertyId, roomNumber, Rent, Deposit);
 
     // The whole deposit, as CreateOkAsync opens a return without deduction
     private static CompleteDepositReturnRequest CashNow() => new()
@@ -658,27 +572,10 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
         return (await ReadDataAsync<PagedResult<PaymentResponse>>(response)).TotalItems;
     }
 
-    private async Task<HttpClient> CreateOrganizationMemberClientAsync(Guid organizationId, string roleSlug)
-    {
-        var (memberId, email) = await RegisterUserAsync("Organization Member");
-
-        using (var scope = factory.Services.CreateScope())
-        {
-            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await RbacSeeder.SeedAsync(context);
-
-            var role = await context.Roles.SingleAsync(r => r.Slug == roleSlug);
-            context.OrganizationMembers.Add(OrganizationMember.Create(organizationId, memberId, role, SentinelActors.System));
-            await context.SaveChangesAsync();
-        }
-
-        return await LoginAsync(email);
-    }
-
     private async Task<HttpResponseMessage> CreateRenewalAsync(Guid leaseId)
     {
         var roomId = (await ReadDataAsync<LeaseResponse>(await _client.GetAsync($"/api/leases/{leaseId}"))).RoomId;
-        var tenantId = (await RegisterUserAsync("Renewal Tenant")).UserId;
+        var tenantId = (await factory.RegisterUserAsync("Renewal Tenant")).UserId;
 
         return await _client.PostAsJsonAsync("/api/leases", new CreateLeaseRequest
         {

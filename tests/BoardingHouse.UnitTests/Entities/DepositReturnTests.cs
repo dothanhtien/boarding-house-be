@@ -1,7 +1,7 @@
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Leasing;
 using BoardingHouse.Domain.Payments;
-using BoardingHouse.UnitTests.Common;
+using BoardingHouse.UnitTests.Fixtures;
 
 namespace BoardingHouse.UnitTests.Entities;
 
@@ -117,6 +117,18 @@ public class DepositReturnTests
 
         Assert.Equal(DepositReturn.DeductionReasonRequiredMessage, ex.Message);
         Assert.Equal(nameof(DepositReturn.DeductionReason), ex.Field);
+    }
+
+    [Fact]
+    public void Open_ReasonOrNoteTooLong_Throws()
+    {
+        var reason = Assert.Throws<DomainException>(() =>
+            Open(Details(500_000, new string('a', DepositReturn.DeductionReasonMaxLength + 1))));
+        var note = Assert.Throws<DomainException>(() =>
+            Open(Details(note: new string('a', DepositReturn.NoteMaxLength + 1))));
+
+        Assert.Equal(DepositReturn.DeductionReasonTooLongMessage, reason.Message);
+        Assert.Equal(DepositReturn.NoteTooLongMessage, note.Message);
     }
 
     [Fact]

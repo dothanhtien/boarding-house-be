@@ -4,7 +4,7 @@ using BoardingHouse.Domain.Identity;
 using BoardingHouse.Domain.Leasing;
 using BoardingHouse.Domain.Properties;
 
-namespace BoardingHouse.UnitTests.Common;
+namespace BoardingHouse.UnitTests.Fixtures;
 
 // Lease's constructor is private: tests build leases through the aggregate like LeaseService does
 internal static class TestLeases

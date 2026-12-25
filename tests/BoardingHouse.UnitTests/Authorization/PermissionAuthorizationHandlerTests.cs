@@ -1,4 +1,4 @@
-using BoardingHouse.UnitTests.Common;
+using BoardingHouse.UnitTests.Fixtures;
 using Microsoft.AspNetCore.Authorization;
 using Moq;
 using BoardingHouse.Api.Authorization;

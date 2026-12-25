@@ -35,8 +35,8 @@ public class SendVerificationEmailJob(
         VerificationEmail? verification;
         try
         {
-            // Token, then user, like VerifyAsync; re-checked under the locks: the account may have been released since, or
-            // its email changed, and the limits were charged to the address in the request
+            // Token, then user, like VerifyAsync; re-checked under the locks: the account may have been released since,
+            // or its email changed, and the limits were charged to the address in the request
             verification = await unitOfWork.ExecuteInTransactionAsync(async ct =>
             {
                 await tokenRepository.GetByUserIdForUpdateAsync(userId.Value, ct);

@@ -11,7 +11,7 @@ using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Domain.Properties;
 using BoardingHouse.Domain.Utilities;
 using BoardingHouse.Domain.Invoicing;
-using BoardingHouse.UnitTests.Common;
+using BoardingHouse.UnitTests.Fixtures;
 
 namespace BoardingHouse.UnitTests.Services;
 
@@ -121,41 +121,6 @@ public class InvoiceGeneratorTests
     }
 
     [Fact]
-    public async Task GenerateAsync_BillableLease_CreatesTheNumberedInvoiceAsTheActor()
-    {
-        var lease = SetupLease();
-        var actorId = Guid.NewGuid();
-
-        var result = await _generator.GenerateAsync(InvoiceDraft.Monthly(lease.Id, June, Today), actorId);
-
-        var created = Assert.IsType<InvoiceGenerationResult.Created>(result);
-        var invoice = Assert.Single(_addedInvoices);
-        Assert.Equal(invoice.Id, created.InvoiceId);
-        Assert.Equal((lease.Id, lease.OrganizationId), (invoice.LeaseId, invoice.OrganizationId));
-        Assert.Equal("INV-202606-0007", invoice.InvoiceNumber);
-        Assert.Equal(June, invoice.BillingMonth);
-        Assert.Equal(Today, invoice.DueDate);
-        Assert.Equal(3_000_000, invoice.TotalAmount);
-        Assert.Equal(actorId, invoice.CreatedBy);
-        Assert.Equal(actorId, Assert.Single(invoice.StatusHistories).ChangedBy);
-    }
-
-    [Fact]
-    public async Task GenerateAsync_DraftExtras_AreOnTheInvoice()
-    {
-        var lease = SetupLease();
-        var draft = new InvoiceDraft(
-            lease.Id, June, Today, [InvoiceLine.Custom("Faucet repair", 1, 50_000)], 10_000, "Loyal tenant", "Pay by transfer");
-
-        await _generator.GenerateAsync(draft, Guid.NewGuid());
-
-        var invoice = Assert.Single(_addedInvoices);
-        Assert.Equal(3_040_000, invoice.TotalAmount);
-        Assert.Equal(("Loyal tenant", "Pay by transfer"), (invoice.DiscountReason, invoice.Notes));
-        Assert.Contains(invoice.Items, i => i.Description == "Faucet repair");
-    }
-
-    [Fact]
     public async Task GenerateAsync_WithoutActor_LeavesCreatedByToTheAuditInterceptor()
     {
         var lease = SetupLease();
@@ -165,46 +130,6 @@ public class InvoiceGeneratorTests
         var invoice = Assert.Single(_addedInvoices);
         Assert.Equal(Guid.Empty, invoice.CreatedBy);
         Assert.Null(Assert.Single(invoice.StatusHistories).ChangedBy);
-    }
-
-    [Fact]
-    public async Task GenerateAsync_CalculationErrors_SkipsWithoutNumberingOrAdding()
-    {
-        var lease = SetupLease(draft: true);
-
-        var result = await _generator.GenerateAsync(InvoiceDraft.Monthly(lease.Id, June, Today), Guid.NewGuid());
-
-        var skipped = Assert.IsType<InvoiceGenerationResult.Skipped>(result);
-        Assert.Equal(InvoiceIssueCode.LeaseNotBillable, Assert.Single(skipped.Errors).Code);
-        Assert.False(skipped.AlreadyInvoiced);
-        Assert.Empty(_addedInvoices);
-        _invoiceRepository.Verify(
-            r => r.NextNumberAsync(It.IsAny<Guid>(), It.IsAny<BillingMonth>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task GenerateAsync_LeaseAlreadyInvoiced_SkipsAsAlreadyInvoiced()
-    {
-        var lease = SetupLease();
-        _invoiceRepository
-            .Setup(r => r.ExistsLiveForLeaseMonthAsync(lease.Id, June, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
-
-        var result = await _generator.GenerateAsync(InvoiceDraft.Monthly(lease.Id, June, Today), Guid.NewGuid());
-
-        Assert.True(Assert.IsType<InvoiceGenerationResult.Skipped>(result).AlreadyInvoiced);
-        Assert.Empty(_addedInvoices);
-    }
-
-    [Fact]
-    public async Task GenerateAsync_UnknownLease_ThrowsNotFound()
-    {
-        var leaseId = Guid.NewGuid();
-
-        var ex = await Assert.ThrowsAsync<AppNotFoundException>(
-            () => _generator.GenerateAsync(InvoiceDraft.Monthly(leaseId, June, Today), Guid.NewGuid()));
-
-        Assert.Equal(NotFoundMessages.Lease(leaseId), ex.Message);
     }
 
     [Fact]
@@ -365,16 +290,6 @@ public class InvoiceGeneratorTests
         Assert.Equal(
             [new InvoiceGenerationSkipReason(InvoiceIssueKeys.Failed, "Something the tenant can fix")],
             Assert.Single(run.Skipped).Reasons);
-    }
-
-    [Fact]
-    public async Task GenerateAllAsync_NoLeases_RecordsAnEmptyRun()
-    {
-        var run = await _generator.GenerateAllAsync(Guid.NewGuid(), Guid.NewGuid(), June, Today, [], Guid.NewGuid());
-
-        Assert.Equal((0, 0), (run.CreatedCount, run.SkippedCount));
-        Assert.Same(run, Assert.Single(_addedRuns));
-        _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

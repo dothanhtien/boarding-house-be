@@ -25,10 +25,9 @@ public class InvoiceGenerationController(IInvoiceGenerationService invoiceGenera
     [HttpGet("api/invoice-generation-runs")]
     [RequireOrganizationScopedPermission(PermissionResources.Invoice, PermissionActions.Read)]
     public async Task<ActionResult<ApiResponse<PagedResult<InvoiceGenerationRunResponse>>>> GetRuns(
-    [FromQuery] InvoiceGenerationRunListQuery query, CancellationToken cancellationToken)
+        [FromQuery] InvoiceGenerationRunListQuery query, CancellationToken cancellationToken)
     {
         var runs = await invoiceGenerationService.GetRunsAsync(query, cancellationToken);
         return Ok(new ApiResponse<PagedResult<InvoiceGenerationRunResponse>> { Data = runs });
     }
-
 }

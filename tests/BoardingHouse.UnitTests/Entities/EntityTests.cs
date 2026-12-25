@@ -1,6 +1,6 @@
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
-using BoardingHouse.UnitTests.Common;
+using BoardingHouse.UnitTests.Fixtures;
 
 namespace BoardingHouse.UnitTests.Entities;
 

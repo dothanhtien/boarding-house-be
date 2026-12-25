@@ -92,6 +92,7 @@ public class OrganizationMembershipCache(IDistributedCache cache, IConfiguration
             }
         }
 
+        // A read that loaded before the commit may cache the old memberships after this removal: remove them once more
         _ = DelayedReinvalidateAsync(userId);
     }
 

@@ -247,7 +247,6 @@ public class Invoice : BaseEntity, IAggregateRoot
         RefreshStatus(today, lateFee, changedBy, now);
     }
 
-    // A confirmed payment of this invoice was voided
     public void ReversePayment(decimal amount, DateOnly today, LateFeePolicy lateFee, Guid? changedBy, DateTimeOffset now)
     {
         if (PaidAmount < amount)

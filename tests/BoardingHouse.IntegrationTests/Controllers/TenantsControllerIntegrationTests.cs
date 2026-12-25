@@ -1,28 +1,21 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using BoardingHouse.IntegrationTests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using BoardingHouse.Api.Common;
 using BoardingHouse.Infrastructure.Persistence;
-using BoardingHouse.Infrastructure.Persistence.Seed;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
 using BoardingHouse.Domain.Leasing;
 using BoardingHouse.Domain.Organizations;
-using BoardingHouse.Application.Common;
 using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Leases;
-using BoardingHouse.Application.DTOs.Properties;
-using BoardingHouse.Application.DTOs.Rooms;
 using BoardingHouse.Application.DTOs.TenantProfiles;
 using BoardingHouse.Application.DTOs.Tenants;
 using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Services;
 using BoardingHouse.Application.Services.EmailVerification;
+using static BoardingHouse.IntegrationTests.Fixtures.TestJson;
 
 namespace BoardingHouse.IntegrationTests.Controllers;
 
@@ -30,12 +23,7 @@ public class TenantsControllerIntegrationTests(PostgresApiFactory factory)
     : IClassFixture<PostgresApiFactory>, IAsyncLifetime
 {
     private const string Url = "/api/tenants";
-    private const string Password = "password123";
-
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
-    {
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
-    };
+    private const string Password = TestAuth.Password;
 
     private readonly HttpClient _admin = factory.CreateClient();
 
@@ -46,48 +34,13 @@ public class TenantsControllerIntegrationTests(PostgresApiFactory factory)
     {
         await factory.ResetAsync();
 
-        var (adminId, _) = await RegisterAsync(_admin, "tenant-admin@test.com", "0900000090");
-        await factory.GrantPlatformAdminRoleAsync(adminId);
-        await LoginAsync(_admin, new LoginRequest { Identifier = "tenant-admin@test.com", Password = Password });
+        await factory.LoginAsPlatformAdminAsync(_admin);
 
         _organizationA = await CreateOrganizationAsync("Org A");
         _organizationB = await CreateOrganizationAsync("Org B");
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
-
-    private static string ExtractAccessTokenCookie(HttpResponseMessage response)
-    {
-        var setCookieHeader = response.Headers.GetValues("Set-Cookie")
-            .Single(h => h.StartsWith("accessToken=", StringComparison.Ordinal));
-
-        return setCookieHeader.Split(';')[0].Substring("accessToken=".Length);
-    }
-
-    private static async Task<(Guid Id, string Email)> RegisterAsync(HttpClient client, string email, string phone)
-    {
-        var response = await client.PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = email,
-            Phone = phone,
-            Password = Password,
-            PasswordConfirmation = Password,
-            FullName = "Registered User"
-        });
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        return ((await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!.Id, email);
-    }
-
-    private static async Task<HttpResponseMessage> LoginAsync(HttpClient client, LoginRequest request)
-    {
-        var response = await client.PostAsJsonAsync("/api/auth/login", request);
-        if (response.StatusCode == HttpStatusCode.OK)
-        {
-            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(response));
-        }
-
-        return response;
-    }
 
     private async Task WithContextAsync(Func<AppDbContext, Task> action)
     {
@@ -106,25 +59,6 @@ public class TenantsControllerIntegrationTests(PostgresApiFactory factory)
         return organization.Id;
     }
 
-    // Logged-in member of `organizationId` holding the given organization-scoped role.
-    private async Task<HttpClient> CreateStaffClientAsync(Guid organizationId, string roleSlug = RoleSlugs.OrganizationStaff)
-    {
-        var client = factory.CreateClient();
-        var email = $"staff-{Guid.NewGuid():N}@test.com";
-        var (userId, _) = await RegisterAsync(client, email, $"09{Random.Shared.Next(10000000, 99999999)}");
-
-        await WithContextAsync(async context =>
-        {
-            await RbacSeeder.SeedAsync(context);
-            var role = await context.Roles.SingleAsync(r => r.Slug == roleSlug);
-            context.OrganizationMembers.Add(OrganizationMember.Create(organizationId, userId, role, SentinelActors.System));
-            await context.SaveChangesAsync();
-        });
-
-        await LoginAsync(client, new LoginRequest { Identifier = email, Password = Password });
-        return client;
-    }
-
     private static CreateTenantRequest ValidCreateRequest(Guid organizationId, string phone = "0912345678") => new()
     {
         OrganizationId = organizationId,
@@ -137,9 +71,6 @@ public class TenantsControllerIntegrationTests(PostgresApiFactory factory)
     private static Task<HttpResponseMessage> PostTenantAsync(HttpClient client, CreateTenantRequest request) =>
         client.PostAsJsonAsync(Url, request, JsonOptions);
 
-    private static async Task<T> ReadDataAsync<T>(HttpResponseMessage response) =>
-        (await response.Content.ReadFromJsonAsync<ApiResponse<T>>(JsonOptions))!.Data!;
-
     private static async Task<TenantResponse> CreateTenantAsync(HttpClient client, CreateTenantRequest request)
     {
         var response = await PostTenantAsync(client, request);
@@ -149,23 +80,8 @@ public class TenantsControllerIntegrationTests(PostgresApiFactory factory)
 
     private async Task<Guid> CreateRoomAsync(Guid organizationId, string roomNumber)
     {
-        var propertyResponse = await _admin.PostAsJsonAsync("/api/properties", new CreatePropertyRequest
-        {
-            OrganizationId = organizationId,
-            Name = $"Property {Guid.NewGuid():N}"
-        });
-        Assert.Equal(HttpStatusCode.Created, propertyResponse.StatusCode);
-        var propertyId = (await ReadDataAsync<PropertyResponse>(propertyResponse)).Id;
-
-        var roomResponse = await _admin.PostAsJsonAsync("/api/rooms", new CreateRoomRequest
-        {
-            PropertyId = propertyId,
-            RoomNumber = roomNumber,
-            MonthlyRent = 3_000_000,
-            DepositAmount = 2_000_000
-        }, JsonOptions);
-        Assert.Equal(HttpStatusCode.Created, roomResponse.StatusCode);
-        return (await ReadDataAsync<RoomResponse>(roomResponse)).Id;
+        var propertyId = await _admin.CreatePropertyAsync(organizationId, $"Property {Guid.NewGuid():N}");
+        return await _admin.CreateRoomAsync(propertyId, roomNumber);
     }
 
     private static async Task<HttpResponseMessage> CreateDraftLeaseAsync(HttpClient client, Guid roomId, Guid tenantUserId) =>
@@ -179,7 +95,7 @@ public class TenantsControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Create_WithoutEmail_Returns201_AndTenantCanLogInByPhone()
     {
-        var staff = await CreateStaffClientAsync(_organizationA);
+        var staff = await factory.CreateOrganizationMemberClientAsync(_organizationA);
 
         var response = await PostTenantAsync(staff, ValidCreateRequest(_organizationA, phone: "+84 912.345.678") with
         {
@@ -206,8 +122,7 @@ public class TenantsControllerIntegrationTests(PostgresApiFactory factory)
         });
 
         var tenantClient = factory.CreateClient();
-        var loginResponse = await LoginAsync(tenantClient, new LoginRequest { Identifier = "0912 345 678", Password = Password });
-        Assert.Equal(HttpStatusCode.OK, loginResponse.StatusCode);
+        await tenantClient.LoginAsync("0912 345 678");
 
         var me = await ReadDataAsync<UserResponse>(await tenantClient.GetAsync("/api/auth/me"));
         Assert.Equal(tenant.Id, me.Id);
@@ -234,8 +149,7 @@ public class TenantsControllerIntegrationTests(PostgresApiFactory factory)
         Assert.False((await ReadDataAsync<TenantLookupResponse>(
             await _admin.GetAsync($"{Url}/lookup?email=tenant@test.com"))).EmailVerified);
 
-        var login = await LoginAsync(factory.CreateClient(), new LoginRequest { Identifier = "tenant@test.com", Password = Password });
-        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        await factory.CreateClient().LoginAsync("tenant@test.com");
 
         var verify = await _admin.PostAsJsonAsync("/api/auth/verify-email",
             new VerifyEmailRequest { Token = EmailVerificationApiFactory.TokenIn(mail) });
@@ -275,7 +189,7 @@ public class TenantsControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Create_WithEmailOnly_EmailAlreadyUsed_Returns409()
     {
-        await RegisterAsync(factory.CreateClient(), "taken@test.com", "0900000001");
+        await factory.CreateClient().RegisterAsync("Registered User", "taken@test.com", "0900000001");
 
         var response = await PostTenantAsync(_admin, ValidCreateRequest(_organizationA) with { Phone = null, Email = "taken@test.com" });
 
@@ -304,7 +218,7 @@ public class TenantsControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Create_EmailAlreadyUsedBySelfRegisteredUser_Returns409()
     {
-        await RegisterAsync(factory.CreateClient(), "taken@test.com", "0900000001");
+        await factory.CreateClient().RegisterAsync("Registered User", "taken@test.com", "0900000001");
 
         var response = await PostTenantAsync(_admin, ValidCreateRequest(_organizationA) with { Email = "TAKEN@test.com" });
 
@@ -341,7 +255,7 @@ public class TenantsControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Create_OrganizationOutsideScope_Returns404()
     {
-        var staffOfA = await CreateStaffClientAsync(_organizationA);
+        var staffOfA = await factory.CreateOrganizationMemberClientAsync(_organizationA);
 
         var response = await PostTenantAsync(staffOfA, ValidCreateRequest(_organizationB));
 
@@ -351,7 +265,7 @@ public class TenantsControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Create_OrganizationFromHeader_UsesIt()
     {
-        var staffOfA = await CreateStaffClientAsync(_organizationA);
+        var staffOfA = await factory.CreateOrganizationMemberClientAsync(_organizationA);
         var request = new HttpRequestMessage(HttpMethod.Post, Url)
         {
             Content = JsonContent.Create(ValidCreateRequest(_organizationA) with { OrganizationId = null }, options: JsonOptions)
@@ -378,7 +292,7 @@ public class TenantsControllerIntegrationTests(PostgresApiFactory factory)
     public async Task Lookup_ByPhoneInAnyFormat_ReturnsMaskedTenant(string phoneQuery)
     {
         var tenant = await CreateTenantAsync(_admin, ValidCreateRequest(_organizationA) with { Email = "nguyenvana@gmail.com" });
-        var staffOfB = await CreateStaffClientAsync(_organizationB);
+        var staffOfB = await factory.CreateOrganizationMemberClientAsync(_organizationB);
 
         var response = await staffOfB.GetAsync($"{Url}/lookup?phone={phoneQuery}");
 
@@ -446,7 +360,7 @@ public class TenantsControllerIntegrationTests(PostgresApiFactory factory)
         var tenant = await CreateTenantAsync(_admin, ValidCreateRequest(_organizationB));
         var roomInB = await CreateRoomAsync(_organizationB, "B-101");
         Assert.Equal(HttpStatusCode.Created, (await CreateDraftLeaseAsync(_admin, roomInB, tenant.Id)).StatusCode);
-        var staffOfA = await CreateStaffClientAsync(_organizationA);
+        var staffOfA = await factory.CreateOrganizationMemberClientAsync(_organizationA);
 
         var getResponse = await staffOfA.GetAsync($"{Url}/{tenant.Id}");
         var patchResponse = await staffOfA.PatchAsJsonAsync(
@@ -459,7 +373,7 @@ public class TenantsControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Get_TenantCreatedByOwnOrganization_Returns404UntilAddedToLease()
     {
-        var staffOfA = await CreateStaffClientAsync(_organizationA);
+        var staffOfA = await factory.CreateOrganizationMemberClientAsync(_organizationA);
         var tenant = await CreateTenantAsync(staffOfA, ValidCreateRequest(_organizationA));
 
         Assert.Equal(HttpStatusCode.NotFound, (await staffOfA.GetAsync($"{Url}/{tenant.Id}")).StatusCode);
@@ -481,8 +395,8 @@ public class TenantsControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Get_TenantOfDraftLease_ListsOnlyLeasesInScope()
     {
-        var staffOfA = await CreateStaffClientAsync(_organizationA);
-        var staffOfB = await CreateStaffClientAsync(_organizationB);
+        var staffOfA = await factory.CreateOrganizationMemberClientAsync(_organizationA);
+        var staffOfB = await factory.CreateOrganizationMemberClientAsync(_organizationB);
         var tenant = await CreateTenantAsync(staffOfA, ValidCreateRequest(_organizationA));
 
         Assert.Equal(HttpStatusCode.NotFound, (await staffOfB.GetAsync($"{Url}/{tenant.Id}")).StatusCode);
@@ -513,7 +427,7 @@ public class TenantsControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task UpdateProfile_TenantInScope_UpsertsProfileWithPartialSemantics()
     {
-        var staffOfA = await CreateStaffClientAsync(_organizationA);
+        var staffOfA = await factory.CreateOrganizationMemberClientAsync(_organizationA);
         var tenant = await CreateTenantAsync(staffOfA, ValidCreateRequest(_organizationA));
         var roomInA = await CreateRoomAsync(_organizationA, "A-103");
         Assert.Equal(HttpStatusCode.Created, (await CreateDraftLeaseAsync(staffOfA, roomInA, tenant.Id)).StatusCode);
@@ -542,7 +456,7 @@ public class TenantsControllerIntegrationTests(PostgresApiFactory factory)
         var tenant = await CreateTenantAsync(_admin, ValidCreateRequest(_organizationB));
         var roomInA = await CreateRoomAsync(_organizationA, "A-102");
         Assert.Equal(HttpStatusCode.Created, (await CreateDraftLeaseAsync(_admin, roomInA, tenant.Id)).StatusCode);
-        var staffOfA = await CreateStaffClientAsync(_organizationA);
+        var staffOfA = await factory.CreateOrganizationMemberClientAsync(_organizationA);
 
         var response = await staffOfA.PatchAsJsonAsync(
             $"{Url}/{tenant.Id}/profile", new UpdateTenantProfileRequest { PermanentAddress = "12 Nguyen Trai" }, JsonOptions);
@@ -555,7 +469,7 @@ public class TenantsControllerIntegrationTests(PostgresApiFactory factory)
     {
         var tenant = await CreateTenantAsync(_admin, ValidCreateRequest(_organizationA));
         var tenantClient = factory.CreateClient();
-        await LoginAsync(tenantClient, new LoginRequest { Identifier = "0912345678", Password = Password });
+        await tenantClient.LoginAsync("0912345678");
 
         var responses = new[]
         {
@@ -580,7 +494,7 @@ public class TenantsControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task CreatedTenant_CanBeAddedToDraftLeaseByStaff()
     {
-        var staffOfA = await CreateStaffClientAsync(_organizationA);
+        var staffOfA = await factory.CreateOrganizationMemberClientAsync(_organizationA);
         var roomInA = await CreateRoomAsync(_organizationA, "A-301");
 
         var tenant = await CreateTenantAsync(staffOfA, ValidCreateRequest(_organizationA));
@@ -597,7 +511,7 @@ public class TenantsControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Lookup_OverLimit_Returns429()
     {
-        var staffOfA = await CreateStaffClientAsync(_organizationA);
+        var staffOfA = await factory.CreateOrganizationMemberClientAsync(_organizationA);
 
         for (var i = 0; i < TenantService.LookupLimit; i++)
         {

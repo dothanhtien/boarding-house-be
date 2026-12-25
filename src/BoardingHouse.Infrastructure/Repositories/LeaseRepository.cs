@@ -72,6 +72,7 @@ public class LeaseRepository(AppDbContext context) : Repository<Lease>(context),
             .FirstOrDefaultAsync(cancellationToken);
     }
 
+    // Without the utility services: they have no soft delete, so once loaded they would be hard-deleted with the lease
     public async Task<Lease?> GetByIdWithTenantsForDeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
         var lease = await Context.Leases

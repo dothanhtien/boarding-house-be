@@ -1,4 +1,4 @@
-using BoardingHouse.UnitTests.Common;
+using BoardingHouse.UnitTests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Domain.Common;

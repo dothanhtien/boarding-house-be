@@ -10,11 +10,11 @@ public class UpdateInvoiceCustomItemRequestValidatorTests
 
     private static UpdateInvoiceCustomItemRequest NewItem(
         string? description = "Repair", decimal? quantity = 1, decimal? unitPrice = 100_000) => new()
-    {
-        Description = description,
-        Quantity = quantity,
-        UnitPrice = unitPrice
-    };
+        {
+            Description = description,
+            Quantity = quantity,
+            UnitPrice = unitPrice
+        };
 
     private static UpdateInvoiceCustomItemRequest Existing() => new() { Id = Guid.NewGuid() };
 

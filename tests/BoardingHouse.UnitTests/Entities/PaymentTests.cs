@@ -23,6 +23,15 @@ public class PaymentTests
         Payment.ForInvoice(InvoiceId, details ?? Details(), ActorId, Now);
 
     [Fact]
+    public void ForDepositReturn_GatewayMethod_Throws()
+    {
+        var ex = Assert.Throws<DomainException>(() =>
+            Payment.ForDepositReturn(Guid.NewGuid(), Details() with { Method = PaymentMethod.VnPay }, ActorId, Now));
+
+        Assert.Equal(DepositReturn.MethodMessage, ex.Message);
+    }
+
+    [Fact]
     public void ForInvoice_CopiesTheDetailsAndStartsPending()
     {
         var payerUserId = Guid.NewGuid();

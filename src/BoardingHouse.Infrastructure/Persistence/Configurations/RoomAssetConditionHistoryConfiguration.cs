@@ -20,7 +20,7 @@ public class RoomAssetConditionHistoryConfiguration : IEntityTypeConfiguration<R
             .HasMaxLength(20);
 
         // ClientNoAction: soft-deleting an asset while its histories are tracked (to remove their photos) must not
-        // touch them; Restrict makes SaveChanges throw "association has been severed". The DB still refuses a hard delete.
+        // touch them; Restrict makes SaveChanges throw "association has been severed". The DB refuses hard deletes.
         builder.HasOne(h => h.Asset)
             .WithMany()
             .HasForeignKey(h => h.AssetId)

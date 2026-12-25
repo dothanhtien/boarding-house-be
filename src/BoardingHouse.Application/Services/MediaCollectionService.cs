@@ -38,6 +38,7 @@ public class MediaCollectionService(
             var uploads = buffered
                 .Select(async file =>
                 {
+                    // Not cancellable: a cancelled upload may still have stored its file, and nothing would delete it
                     var asset = await mediaUploader.UploadAsync(file, folder, organizationId, CancellationToken.None);
                     asset.AssignTo(entityType);
                     return asset;
@@ -105,6 +106,7 @@ public class MediaCollectionService(
         }
         catch
         {
+            // The commit itself failed: it may still have gone through, so delete the files only if no row exists
             if (await IsSafeToDiscardAsync(uploaded))
             {
                 await DiscardAsync(uploaded);

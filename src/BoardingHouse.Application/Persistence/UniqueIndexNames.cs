@@ -1,7 +1,7 @@
 namespace BoardingHouse.Application.Persistence;
 
 /// <summary>
-/// Database names of the unique indexes that handlers match on when catching
+/// Database names of the unique indexes that services match on when catching
 /// <see cref="Exceptions.UniqueConstraintViolationException"/>. The EF configurations in Infrastructure reference
 /// these constants, so the name is declared once.
 /// </summary>

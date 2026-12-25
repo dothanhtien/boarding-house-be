@@ -1,6 +1,6 @@
 using BoardingHouse.Domain.Identity;
 
-namespace BoardingHouse.UnitTests.Common;
+namespace BoardingHouse.UnitTests.Fixtures;
 
 // RefreshToken's constructor is private: tests issue tokens like AuthService does
 internal static class TestRefreshTokens

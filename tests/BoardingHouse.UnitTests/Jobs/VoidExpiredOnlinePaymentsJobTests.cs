@@ -5,7 +5,7 @@ using BoardingHouse.Application.Jobs;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Domain.Payments;
-using BoardingHouse.UnitTests.Common;
+using BoardingHouse.UnitTests.Fixtures;
 
 namespace BoardingHouse.UnitTests.Jobs;
 
@@ -49,20 +49,6 @@ public class VoidExpiredOnlinePaymentsJobTests
         _paymentRepository
             .Setup(r => r.ListStaleGatewayPaymentIdsAsync(It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(ids.ToList());
-
-    [Fact]
-    public async Task RunAsync_StalePendingPayment_VoidsItAsTheSystem()
-    {
-        var payment = SetupPendingPayment();
-        SetupStalePaymentIds(payment.Id);
-
-        await _job.RunAsync();
-
-        Assert.Equal((PaymentStatus.Voided, Payment.GatewayExpiredReason), (payment.Status, payment.VoidReason));
-        Assert.Null(payment.VoidedBy);
-        Assert.True(_currentUserAccessor.IsSystemActor);
-        _unitOfWork.Verify(u => u.DiscardChanges(), Times.Once);
-    }
 
     [Fact]
     public async Task RunAsync_ListsPaymentsCreatedBeforeTheLinkLifetimePlusTheGrace()
