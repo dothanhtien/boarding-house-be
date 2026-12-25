@@ -1,7 +1,7 @@
 using BoardingHouse.Domain.Identity;
 using BoardingHouse.Domain.Organizations;
 
-namespace BoardingHouse.UnitTests.Common;
+namespace BoardingHouse.UnitTests.Fixtures;
 
 internal static class TestMembers
 {

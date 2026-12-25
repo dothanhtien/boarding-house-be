@@ -1,4 +1,4 @@
-using BoardingHouse.UnitTests.Common;
+using BoardingHouse.UnitTests.Fixtures;
 using System.Collections.Concurrent;
 using System.Text;
 using Microsoft.AspNetCore.Http;

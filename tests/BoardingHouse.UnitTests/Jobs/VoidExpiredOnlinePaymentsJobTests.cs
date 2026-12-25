@@ -5,7 +5,7 @@ using BoardingHouse.Application.Jobs;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Domain.Payments;
-using BoardingHouse.UnitTests.Common;
+using BoardingHouse.UnitTests.Fixtures;
 
 namespace BoardingHouse.UnitTests.Jobs;
 

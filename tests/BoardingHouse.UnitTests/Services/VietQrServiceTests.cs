@@ -10,7 +10,7 @@ using BoardingHouse.Domain.Identity;
 using BoardingHouse.Domain.Invoicing;
 using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Domain.VietQr;
-using BoardingHouse.UnitTests.Common;
+using BoardingHouse.UnitTests.Fixtures;
 
 namespace BoardingHouse.UnitTests.Services;
 

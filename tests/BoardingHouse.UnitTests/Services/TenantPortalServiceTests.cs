@@ -5,7 +5,7 @@ using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Services;
 using BoardingHouse.Domain.Identity;
-using BoardingHouse.UnitTests.Common;
+using BoardingHouse.UnitTests.Fixtures;
 
 namespace BoardingHouse.UnitTests.Services;
 

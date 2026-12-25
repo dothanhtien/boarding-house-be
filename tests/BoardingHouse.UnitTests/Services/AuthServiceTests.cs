@@ -3,7 +3,7 @@ using Microsoft.Extensions.Options;
 using Moq;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
-using BoardingHouse.UnitTests.Common;
+using BoardingHouse.UnitTests.Fixtures;
 using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Exceptions;

@@ -1,6 +1,6 @@
 using BoardingHouse.Application.Services.Email;
 using BoardingHouse.Application.Services.Throttling;
-using BoardingHouse.UnitTests.Common;
+using BoardingHouse.UnitTests.Fixtures;
 
 namespace BoardingHouse.UnitTests.Services.Email;
 

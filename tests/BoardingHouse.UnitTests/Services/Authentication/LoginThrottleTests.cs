@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Options;
 using BoardingHouse.Application.Services;
 using BoardingHouse.Application.Services.Authentication;
-using BoardingHouse.UnitTests.Common;
+using BoardingHouse.UnitTests.Fixtures;
 
 namespace BoardingHouse.UnitTests.Services.Authentication;
 

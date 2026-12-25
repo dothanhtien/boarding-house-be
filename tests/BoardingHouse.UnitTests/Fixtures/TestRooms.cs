@@ -1,7 +1,7 @@
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Properties;
 
-namespace BoardingHouse.UnitTests.Common;
+namespace BoardingHouse.UnitTests.Fixtures;
 
 // Room's constructor is private: tests build rooms through Room.Create like the service does
 internal static class TestRooms

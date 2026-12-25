@@ -1,6 +1,6 @@
 using BoardingHouse.Application.Services.Throttling;
 
-namespace BoardingHouse.UnitTests.Common;
+namespace BoardingHouse.UnitTests.Fixtures;
 
 // Same rules as RedisAttemptLimiter (tested against Redis in the integration tests), for unit tests of its callers
 internal sealed class InMemoryAttemptLimiter : IAttemptLimiter
