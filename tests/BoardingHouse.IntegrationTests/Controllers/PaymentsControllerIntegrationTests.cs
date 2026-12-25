@@ -351,6 +351,7 @@ public class PaymentsControllerIntegrationTests(PostgresApiFactory factory)
         var response = await RecordAsync(invoice.Id, Cash(1_000_000), otherClient);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Empty(await GetByInvoiceOkAsync(invoice.Id));
     }
 
     [Fact]
@@ -708,6 +709,7 @@ public class PaymentsControllerIntegrationTests(PostgresApiFactory factory)
         var response = await VoidAsync(payment.Id, client: otherClient);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(PaymentStatus.Confirmed, (await GetPaymentOkAsync(payment.Id)).Status);
     }
 
     // A wrong payment is voided and recorded again: the voided amount is free for the new one

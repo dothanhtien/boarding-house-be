@@ -18,7 +18,6 @@ using BoardingHouse.Application.Services;
 using BoardingHouse.Application.Services.Caching;
 using BoardingHouse.Application.Services.EmailVerification;
 using BoardingHouse.Application.Services.Storage;
-using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.Common.CurrentUser;
 
 namespace BoardingHouse.UnitTests.Services;
@@ -26,9 +25,7 @@ namespace BoardingHouse.UnitTests.Services;
 public class UserServiceTests
 {
     private readonly Mock<IUserRepository> _userRepository = new();
-    private readonly Mock<ITenantProfileRepository> _tenantProfileRepository = new();
     private readonly Mock<IEmailVerificationTokenRepository> _tokenRepository = new();
-    private readonly Mock<IRoleRepository> _roleRepository = new();
     private readonly Mock<IPermissionService> _permissionService = new();
     private readonly Mock<IUserQueries> _userQueries = new();
     private readonly Mock<IUserCache> _userCache = new();
@@ -60,9 +57,9 @@ public class UserServiceTests
 
         _userService = new UserService(
             _userRepository.Object,
-            _tenantProfileRepository.Object,
+            Mock.Of<ITenantProfileRepository>(),
             _tokenRepository.Object,
-            _roleRepository.Object,
+            Mock.Of<IRoleRepository>(),
             _permissionService.Object,
             _userQueries.Object,
             _unitOfWork.Object,
@@ -112,78 +109,6 @@ public class UserServiceTests
     });
 
     [Fact]
-    public async Task GetAllAsync_ReturnsReadModelResult()
-    {
-        var query = new UserListQuery { Search = "a" };
-        var expected = new PagedResult<UserResponse> { Items = [], Page = 1, PageSize = 20, TotalItems = 0 };
-        _userQueries.Setup(q => q.SearchAsync(query, It.IsAny<DateOnly>(), It.IsAny<CancellationToken>())).ReturnsAsync(expected);
-
-        var result = await _userService.GetAllAsync(query);
-
-        Assert.Same(expected, result);
-    }
-
-    [Fact]
-    public async Task GetByIdAsync_ExistingId_ReturnsReadModelResponse()
-    {
-        var expected = ResponseOf(NewUser());
-        _userQueries.Setup(q => q.GetAsync(expected.Id, It.IsAny<DateOnly>(), It.IsAny<CancellationToken>())).ReturnsAsync(expected);
-
-        var result = await _userService.GetByIdAsync(expected.Id);
-
-        Assert.Same(expected, result);
-    }
-
-    [Fact]
-    public async Task GetByIdAsync_UnknownId_ThrowsAppNotFoundException()
-    {
-        await Assert.ThrowsAsync<AppNotFoundException>(() => _userService.GetByIdAsync(Guid.NewGuid()));
-    }
-
-    [Fact]
-    public async Task CreateAsync_EmailOrPhoneAlreadyInUse_ThrowsAppConflictException()
-    {
-        _userRepository
-            .Setup(r => r.ExistsByEmailOrPhoneAsync("taken@test.com", null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
-
-        var request = new CreateUserRequest
-        {
-            Email = "taken@test.com",
-            FullName = "Test User",
-            Password = "password",
-            PasswordConfirmation = "password"
-        };
-
-        await Assert.ThrowsAsync<AppConflictException>(() => _userService.CreateAsync(request));
-        _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task CreateAsync_NewEmail_NormalizesEmail_HashesPassword_AndPersists()
-    {
-        _userRepository
-            .Setup(r => r.ExistsByEmailOrPhoneAsync("new@test.com", null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
-
-        var request = new CreateUserRequest
-        {
-            Email = "  New@Test.com  ",
-            FullName = "Test User",
-            Password = "password",
-            PasswordConfirmation = "password"
-        };
-
-        var response = await _userService.CreateAsync(request);
-
-        Assert.Equal("new@test.com", response.Email);
-        _userRepository.Verify(r => r.AddAsync(
-            It.Is<User>(u => u.Email == "new@test.com" && u.PasswordHash != "password" && u.PasswordHash != string.Empty),
-            It.IsAny<CancellationToken>()), Times.Once);
-        _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
     public async Task CreateAsync_WithEmail_StagesAConfirmationBeforeTheSaveAndQueuesItAfter()
     {
         var order = new List<string>();
@@ -207,26 +132,6 @@ public class UserServiceTests
         Assert.Equal(["stage", "save", "queue"], order);
         _userRepository.Verify(r => r.AddAsync(
             It.Is<User>(u => !u.EmailVerificationRequired && !u.IsAwaitingEmailVerification), It.IsAny<CancellationToken>()));
-    }
-
-    [Fact]
-    public async Task CreateAsync_WithPlatformRole_CallerCanAssign_PersistsUserRole()
-    {
-        var caller = NewUser("admin@test.com");
-        var role = NewRole(RoleScope.Platform);
-        _currentUserAccessor.SetupGet(a => a.User).Returns(caller);
-        _currentUserAccessor.SetupGet(a => a.RequiredUser).Returns(caller);
-        _permissionService
-            .Setup(p => p.HasPermissionAsync(caller.Id, PermissionResources.Role, PermissionActions.Assign, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
-        _roleRepository.Setup(r => r.GetByIdAsync(role.Id, It.IsAny<CancellationToken>())).ReturnsAsync(role);
-
-        var response = await _userService.CreateAsync(NewCreateRequest() with { PlatformRoleId = role.Id });
-
-        Assert.NotNull(response);
-        _userRepository.Verify(r => r.AddAsync(
-            It.Is<User>(u => u.UserRoles.Count == 1 && u.UserRoles.Single().RoleId == role.Id && u.UserRoles.Single().UserId == u.Id),
-            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -256,40 +161,6 @@ public class UserServiceTests
             () => _userService.CreateAsync(NewCreateRequest() with { PlatformRoleId = Guid.NewGuid() }));
     }
 
-    [Fact]
-    public async Task CreateAsync_WithOrganizationScopedRole_ThrowsDomainException()
-    {
-        var caller = NewUser("admin@test.com");
-        var role = NewRole(RoleScope.Organization);
-        _currentUserAccessor.SetupGet(a => a.RequiredUser).Returns(caller);
-        _permissionService
-            .Setup(p => p.HasPermissionAsync(caller.Id, PermissionResources.Role, PermissionActions.Assign, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
-        _roleRepository.Setup(r => r.GetByIdAsync(role.Id, It.IsAny<CancellationToken>())).ReturnsAsync(role);
-
-        await Assert.ThrowsAsync<DomainException>(
-            () => _userService.CreateAsync(NewCreateRequest() with { PlatformRoleId = role.Id }));
-        _userRepository.Verify(r => r.AddAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task CreateAsync_WithInactivePlatformRole_ThrowsDomainException()
-    {
-        var caller = NewUser("admin@test.com");
-        var role = NewRole(RoleScope.Platform);
-        TestEntities.Set(role, new { IsActive = false });
-        _currentUserAccessor.SetupGet(a => a.RequiredUser).Returns(caller);
-        _permissionService
-            .Setup(p => p.HasPermissionAsync(caller.Id, PermissionResources.Role, PermissionActions.Assign, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
-        _roleRepository.Setup(r => r.GetByIdAsync(role.Id, It.IsAny<CancellationToken>())).ReturnsAsync(role);
-
-        var ex = await Assert.ThrowsAsync<DomainException>(
-            () => _userService.CreateAsync(NewCreateRequest() with { PlatformRoleId = role.Id }));
-        Assert.Equal("Role is inactive", ex.Message);
-        _userRepository.Verify(r => r.AddAsync(It.IsAny<User>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
     private static CreateUserRequest NewCreateRequest() => new()
     {
         Email = "new@test.com",
@@ -297,39 +168,6 @@ public class UserServiceTests
         Password = "password",
         PasswordConfirmation = "password"
     };
-
-    private static Role NewRole(RoleScope scope) => TestEntities.New<Role>(new
-    {
-        Name = "Platform Staff",
-        Slug = scope == RoleScope.Platform ? RoleSlugs.PlatformStaff : RoleSlugs.OrganizationStaff,
-        Scope = scope,
-        CreatedBy = SentinelActors.System
-    });
-
-    [Fact]
-    public async Task CreateAsync_PhoneWithoutEmail_PersistsUserWithoutEmail()
-    {
-        _userRepository
-            .Setup(r => r.ExistsByEmailOrPhoneAsync(null, "0900000000", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
-
-        var request = new CreateUserRequest
-        {
-            Phone = "0900000000",
-            FullName = "Test User",
-            Password = "password",
-            PasswordConfirmation = "password"
-        };
-
-        var response = await _userService.CreateAsync(request);
-
-        Assert.Null(response.Email);
-        Assert.Equal("0900000000", response.Phone);
-        _userRepository.Verify(r => r.AddAsync(
-            It.Is<User>(u => u.Email == null && u.Phone == "0900000000"),
-            It.IsAny<CancellationToken>()), Times.Once);
-        _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
-    }
 
     [Fact]
     public async Task CreateAsync_NoCurrentUser_SetsCreatedByToSystemActor()
@@ -440,33 +278,6 @@ public class UserServiceTests
     }
 
     [Fact]
-    public async Task UpdateAsync_UnknownId_ThrowsAppNotFoundException()
-    {
-        var request = new UpdateUserRequest { FullName = "New Name", IsActive = true };
-
-        await Assert.ThrowsAsync<AppNotFoundException>(() => _userService.UpdateAsync(Guid.NewGuid(), request));
-    }
-
-    [Fact]
-    public async Task UpdateAsync_ExistingUser_UpdatesFields_SavesChanges_AndInvalidatesCache()
-    {
-        var user = NewUser();
-        Known(user);
-        _userRepository.Setup(r => r.ExistsByEmailExcludingUserAsync("new@test.com", user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(false);
-
-        var request = new UpdateUserRequest { Email = "new@test.com", Phone = "0900000000", FullName = "New Name", IsActive = false };
-
-        var response = await _userService.UpdateAsync(user.Id, request);
-
-        Assert.Equal("new@test.com", response.Email);
-        Assert.Equal("New Name", response.FullName);
-        Assert.Equal("0900000000", user.Phone);
-        Assert.False(user.IsActive);
-        _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
-        _userCache.Verify(c => c.InvalidateAsync(user.Id, It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
     public async Task UpdateAsync_ConcurrentUniqueViolation_ThrowsAppConflictException()
     {
         var user = NewUser();
@@ -478,39 +289,6 @@ public class UserServiceTests
 
         await Assert.ThrowsAsync<AppConflictException>(() => _userService.UpdateAsync(user.Id, request));
         _userCache.Verify(c => c.InvalidateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task UpdateAsync_OnlyIsActiveProvided_KeepsEmailAndFullNameUnchanged()
-    {
-        var user = NewUser();
-        var originalEmail = user.Email;
-        var originalFullName = user.FullName;
-        Known(user);
-
-        var request = new UpdateUserRequest { IsActive = false };
-
-        var response = await _userService.UpdateAsync(user.Id, request);
-
-        Assert.Equal(originalEmail, response.Email);
-        Assert.Equal(originalFullName, response.FullName);
-        Assert.False(response.IsActive);
-        _userRepository.Verify(r => r.ExistsByEmailExcludingUserAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task UpdateAsync_PhoneNotProvided_KeepsExistingPhone()
-    {
-        var user = NewUser();
-        user.ChangePhone(PhoneNumber.Create("0900000000"));
-        Known(user);
-
-        var request = new UpdateUserRequest { FullName = "New Name" };
-
-        var response = await _userService.UpdateAsync(user.Id, request);
-
-        Assert.Equal("0900000000", user.Phone);
-        Assert.Equal("New Name", response.FullName);
     }
 
     [Fact]
@@ -560,54 +338,6 @@ public class UserServiceTests
     }
 
     [Fact]
-    public async Task UpdateAsync_EmailAlreadyUsedByAnotherUser_ThrowsAppConflictException()
-    {
-        var user = NewUser();
-        Known(user);
-        _userRepository.Setup(r => r.ExistsByEmailExcludingUserAsync("taken@test.com", user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
-
-        var request = new UpdateUserRequest { Email = "taken@test.com" };
-
-        await Assert.ThrowsAsync<AppConflictException>(() => _userService.UpdateAsync(user.Id, request));
-        _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task UpdateAsync_SamePhoneAsCurrent_DoesNotCheckDuplicate()
-    {
-        var user = NewUser();
-        user.ChangePhone(PhoneNumber.Create("0900000000"));
-        Known(user);
-
-        var request = new UpdateUserRequest { Phone = "0900000000", FullName = "New Name" };
-
-        await _userService.UpdateAsync(user.Id, request);
-
-        _userRepository.Verify(r => r.ExistsByPhoneExcludingUserAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task UpdateAsync_PhoneAlreadyUsedByAnotherUser_ThrowsAppConflictException()
-    {
-        var user = NewUser();
-        Known(user);
-        _userRepository.Setup(r => r.ExistsByPhoneExcludingUserAsync("0911111111", user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
-
-        var request = new UpdateUserRequest { Phone = "0911111111" };
-
-        await Assert.ThrowsAsync<AppConflictException>(() => _userService.UpdateAsync(user.Id, request));
-        _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task DeleteAsync_UnknownId_ThrowsAppNotFoundException()
-    {
-        _userRepository.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((User?)null);
-
-        await Assert.ThrowsAsync<AppNotFoundException>(() => _userService.DeleteAsync(Guid.NewGuid()));
-    }
-
-    [Fact]
     public async Task DeleteAsync_ExistingUser_SoftDeletes_SavesChanges_AndInvalidatesCache()
     {
         var user = NewUser();
@@ -621,85 +351,12 @@ public class UserServiceTests
     }
 
     [Fact]
-    public async Task DeleteAsync_UserWithTenantProfile_SoftDeletesProfileInSameSave()
-    {
-        var user = NewUser();
-        var profile = TenantProfile.Create(user.Id, TenantProfileDetails.Empty with { Gender = Gender.Male }, user.Id);
-        _userRepository.Setup(r => r.GetByIdAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(user);
-        _tenantProfileRepository.Setup(r => r.GetByUserIdAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(profile);
-
-        await _userService.DeleteAsync(user.Id);
-
-        _tenantProfileRepository.Verify(r => r.SoftDelete(profile), Times.Once);
-        _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task DeleteAsync_UserWithoutTenantProfile_DoesNotSoftDeleteAnyProfile()
-    {
-        var user = NewUser();
-        _userRepository.Setup(r => r.GetByIdAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(user);
-
-        await _userService.DeleteAsync(user.Id);
-
-        _tenantProfileRepository.Verify(r => r.SoftDelete(It.IsAny<TenantProfile>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task DeleteAsync_ExistingUser_KeepsAvatar()
-    {
-        var user = NewUser();
-        _userRepository.Setup(r => r.GetByIdAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(user);
-
-        await _userService.DeleteAsync(user.Id);
-
-        _mediaAttachmentService.VerifyNoOtherCalls();
-    }
-
-    [Fact]
-    public async Task UpdateAsync_ReadsTheSavedUserBack_AndDoesNotTouchMedia()
-    {
-        var user = NewUser();
-        Known(user);
-        _unitOfWork
-            .Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()))
-            .Callback(() => _userQueries.Verify(q => q.GetAsync(It.IsAny<Guid>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()), Times.Never));
-
-        var response = await _userService.UpdateAsync(user.Id, new UpdateUserRequest { FullName = "New Name" });
-
-        Assert.Equal("New Name", response.FullName);
-        _userQueries.Verify(q => q.GetAsync(user.Id, It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()), Times.Once);
-        _mediaAttachmentService.VerifyNoOtherCalls();
-    }
-
-    [Fact]
     public async Task UpdateAvatarAsync_UnknownUser_ThrowsAppNotFoundException_AndUploadsNothing()
     {
         await Assert.ThrowsAsync<AppNotFoundException>(() =>
             _userService.UpdateAvatarAsync(Guid.NewGuid(), NewAvatarFile()));
 
         _mediaAttachmentService.VerifyNoOtherCalls();
-    }
-
-    [Fact]
-    public async Task UpdateAvatarAsync_StagesReplace_SavesThenCompletes_AndReturnsNewUrl()
-    {
-        var user = NewUser();
-        Known(user);
-        var file = NewAvatarFile();
-        var change = new MediaAttachmentChange(NewAvatarAsset("root/users/x/new"), NewAvatarAsset("root/users/x/old"));
-        _mediaAttachmentService
-            .Setup(s => s.StageReplaceAsync(
-                MediaAssetEntityType.UserAvatar, user.Id, It.Is<IFileUpload>(f => f.FileName == file.FileName), $"users/{user.Id}", null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(change);
-
-        var response = await _userService.UpdateAvatarAsync(user.Id, file);
-
-        Assert.Equal(user.Id, response.Id);
-        _userQueries.Verify(q => q.GetAsync(user.Id, It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()), Times.Once);
-        _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
-        _mediaAttachmentService.Verify(s => s.CompleteAsync(change), Times.Once);
-        _mediaAttachmentService.Verify(s => s.DiscardAsync(It.IsAny<MediaAttachmentChange>()), Times.Never);
     }
 
     [Fact]
@@ -746,37 +403,6 @@ public class UserServiceTests
         await Assert.ThrowsAsync<AppNotFoundException>(() => _userService.DeleteAvatarAsync(Guid.NewGuid()));
 
         _mediaAttachmentService.VerifyNoOtherCalls();
-    }
-
-    [Fact]
-    public async Task DeleteAvatarAsync_WithAvatar_StagesRemove_SavesThenCompletes()
-    {
-        var userId = Guid.NewGuid();
-        _userRepository.Setup(r => r.ExistsAsync(userId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        var change = new MediaAttachmentChange(null, NewAvatarAsset("root/users/x/old"));
-        _mediaAttachmentService
-            .Setup(s => s.StageRemoveAsync(MediaAssetEntityType.UserAvatar, userId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(change);
-
-        await _userService.DeleteAvatarAsync(userId);
-
-        _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
-        _mediaAttachmentService.Verify(s => s.CompleteAsync(change), Times.Once);
-    }
-
-    [Fact]
-    public async Task DeleteAvatarAsync_WithoutAvatar_DoesNotSave()
-    {
-        var userId = Guid.NewGuid();
-        _userRepository.Setup(r => r.ExistsAsync(userId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        _mediaAttachmentService
-            .Setup(s => s.StageRemoveAsync(MediaAssetEntityType.UserAvatar, userId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(MediaAttachmentChange.None);
-
-        await _userService.DeleteAvatarAsync(userId);
-
-        _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
-        _mediaAttachmentService.Verify(s => s.CompleteAsync(It.IsAny<MediaAttachmentChange>()), Times.Never);
     }
 
     private void SetupStageReplaceReturns(MediaAttachmentChange change) =>

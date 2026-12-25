@@ -635,6 +635,7 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
         var updated = (await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())?.Data;
         Assert.Equal("Only Name Changed", updated!.FullName);
         Assert.Equal(created.Email, updated.Email);
+        Assert.Equal(created.Phone, updated.Phone);
         Assert.Equal(created.IsActive, updated.IsActive);
     }
 
@@ -704,6 +705,7 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
         var updated = (await updateResponse.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())?.Data;
 
         Assert.Equal("Updated Name", updated!.FullName);
+        Assert.Equal("0911111111", updated.Phone);
         Assert.False(updated.IsActive);
 
         var deleteResponse = await _client.DeleteAsync($"/api/users/{created.Id}");

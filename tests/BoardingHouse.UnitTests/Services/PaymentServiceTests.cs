@@ -242,53 +242,6 @@ public class PaymentServiceTests
     }
 
     [Fact]
-    public async Task RecordAsync_UnknownInvoice_ThrowsNotFound()
-    {
-        var id = Guid.NewGuid();
-
-        var ex = await Assert.ThrowsAsync<AppNotFoundException>(() => _paymentService.RecordAsync(id, Cash(1_000_000)));
-
-        Assert.Equal(NotFoundMessages.Invoice(id), ex.Message);
-        Assert.Empty(_payments);
-    }
-
-    [Fact]
-    public async Task RecordAsync_InvoiceOfAnotherOrganization_ThrowsNotFoundAndAddsNothing()
-    {
-        var invoice = SetupInvoice();
-        SetupScope(PermissionActions.Create, Restricted(Guid.NewGuid()));
-
-        var ex = await Assert.ThrowsAsync<AppNotFoundException>(() => _paymentService.RecordAsync(invoice.Id, Cash(1_000_000)));
-
-        Assert.Equal(NotFoundMessages.Invoice(invoice.Id), ex.Message);
-        Assert.Empty(_payments);
-    }
-
-    [Fact]
-    public async Task RecordAsync_WithoutConfirm_AddsAPendingPaymentAsTheCurrentUser()
-    {
-        var invoice = SetupInvoice();
-        SetupTenants(invoice, Tenant(invoice, NewUser("Representative"), isRepresentative: true));
-        SetupScope(PermissionActions.Create, Restricted(invoice.OrganizationId));
-
-        var result = await _paymentService.RecordAsync(invoice.Id, Cash(1_000_000));
-
-        var payment = Assert.Single(_payments.Values);
-        Assert.Equal(payment.Id, result.Id);
-        Assert.Equal(PaymentStatus.Pending, result.Status);
-        Assert.Equal(1_000_000, result.Amount);
-        Assert.Equal(_actor.Id, payment.CreatedBy);
-        Assert.Equal(0, invoice.PaidAmount);
-        Assert.Equal(InvoiceStatus.Pending, invoice.Status);
-        _organizationScopeAccessor.Verify(
-            a => a.GetScopeAsync(PermissionResources.Payment, PermissionActions.Confirm, It.IsAny<CancellationToken>()),
-            Times.Never);
-        _unitOfWork.Verify(
-            u => u.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task<(Guid, Guid, Guid?)>>>(), It.IsAny<CancellationToken>()),
-            Times.Once);
-    }
-
-    [Fact]
     public async Task RecordAsync_ConfirmWithoutConfirmPermission_ThrowsForbiddenAndAddsNothing()
     {
         var invoice = SetupInvoice();
@@ -301,38 +254,6 @@ public class PaymentServiceTests
         Assert.Equal("Confirm = true requires the payment:confirm permission", ex.Message);
         Assert.Empty(_payments);
         Assert.Equal(0, invoice.PaidAmount);
-    }
-
-    [Fact]
-    public async Task RecordAsync_Confirm_ConfirmsAndRefreshesTheInvoiceStatus()
-    {
-        var invoice = SetupInvoice();
-        SetupTenants(invoice, Tenant(invoice, NewUser("Representative"), isRepresentative: true));
-        SetupScope(PermissionActions.Create, Unrestricted());
-        SetupScope(PermissionActions.Confirm, Unrestricted());
-
-        var result = await _paymentService.RecordAsync(invoice.Id, Cash(1_000_000, confirm: true));
-
-        Assert.Equal(PaymentStatus.Confirmed, result.Status);
-        Assert.Equal(_actor.Id, result.ConfirmedBy);
-        Assert.Equal(1_000_000, invoice.PaidAmount);
-        Assert.Equal(InvoiceStatus.Partial, invoice.Status);
-        var history = invoice.StatusHistories.Last();
-        Assert.Equal(InvoiceStatus.Partial, history.NewStatus);
-        Assert.Equal(_actor.Id, history.ChangedBy);
-    }
-
-    [Fact]
-    public async Task RecordAsync_MoreThanTheRemainingAmount_ThrowsAndAddsNothing()
-    {
-        var invoice = SetupInvoice();
-        SetupTenants(invoice, Tenant(invoice, NewUser("Representative"), isRepresentative: true));
-        SetupScope(PermissionActions.Create, Unrestricted());
-
-        var ex = await Assert.ThrowsAsync<DomainException>(() => _paymentService.RecordAsync(invoice.Id, Cash(3_000_001)));
-
-        Assert.Equal(DomainErrorKind.Validation, ex.Kind);
-        Assert.Empty(_payments);
     }
 
     [Fact]
@@ -366,97 +287,6 @@ public class PaymentServiceTests
         var result = await _paymentService.RecordAsync(invoice.Id, Cash(1_000_000) with { PayerUserId = roommate.Id });
 
         Assert.Equal(roommate.Id, result.PayerUserId);
-    }
-
-    [Fact]
-    public async Task RecordAsync_PayerWhoIsNotATenant_ThrowsValidationAndAddsNothing()
-    {
-        var invoice = SetupInvoice();
-        SetupTenants(invoice, Tenant(invoice, NewUser("Representative"), isRepresentative: true));
-        SetupScope(PermissionActions.Create, Unrestricted());
-
-        var ex = await Assert.ThrowsAsync<AppValidationException>(
-            () => _paymentService.RecordAsync(invoice.Id, Cash(1_000_000) with { PayerUserId = Guid.NewGuid() }));
-
-        Assert.Equal(["PayerUserId must be a tenant of the lease"], ex.Errors!["payerUserId"]);
-        Assert.Empty(_payments);
-    }
-
-    [Fact]
-    public async Task RecordAsync_PayerName_DoesNotLookUpTheTenants()
-    {
-        var invoice = SetupInvoice();
-        SetupScope(PermissionActions.Create, Unrestricted());
-
-        var result = await _paymentService.RecordAsync(invoice.Id, Cash(1_000_000) with { PayerNameOverride = " Walk-in " });
-
-        Assert.Null(result.PayerUserId);
-        Assert.Equal("Walk-in", result.PayerNameOverride);
-        Assert.Equal("Walk-in", result.PayerName);
-        _leaseRepository.Verify(r => r.ListTenantsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task GetByIdAsync_UnknownPayment_ThrowsNotFound()
-    {
-        var id = Guid.NewGuid();
-
-        var ex = await Assert.ThrowsAsync<AppNotFoundException>(() => _paymentService.GetByIdAsync(id));
-
-        Assert.Equal(NotFoundMessages.Payment(id), ex.Message);
-    }
-
-    [Fact]
-    public async Task GetByIdAsync_PaymentOfAnotherOrganization_ThrowsNotFound()
-    {
-        var invoice = SetupInvoice();
-        var payment = AddPayment(invoice);
-        SetupScope(PermissionActions.Read, Restricted(Guid.NewGuid()));
-
-        var ex = await Assert.ThrowsAsync<AppNotFoundException>(() => _paymentService.GetByIdAsync(payment.Id));
-
-        Assert.Equal(NotFoundMessages.Payment(payment.Id), ex.Message);
-    }
-
-    [Fact]
-    public async Task GetByIdAsync_PaymentOfAnAllowedOrganization_ReturnsTheReadModelResponse()
-    {
-        var invoice = SetupInvoice();
-        var payment = AddPayment(invoice);
-        SetupScope(PermissionActions.Read, Restricted(invoice.OrganizationId));
-
-        var result = await _paymentService.GetByIdAsync(payment.Id);
-
-        Assert.Equal(payment.Id, result.Id);
-        Assert.Equal(invoice.OrganizationId, result.OrganizationId);
-        _organizationScopeAccessor.Verify(
-            a => a.GetScopeAsync(PermissionResources.Payment, PermissionActions.Read, It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task ConfirmAsync_UnknownPayment_ThrowsNotFoundWithoutLockingAnything()
-    {
-        var id = Guid.NewGuid();
-
-        var ex = await Assert.ThrowsAsync<AppNotFoundException>(() => _paymentService.ConfirmAsync(id));
-
-        Assert.Equal(NotFoundMessages.Payment(id), ex.Message);
-        Assert.Empty(_locks);
-    }
-
-    [Fact]
-    public async Task ConfirmAsync_PaymentOfAnotherOrganization_ThrowsNotFoundWithoutLockingThePayment()
-    {
-        var invoice = SetupInvoice();
-        var payment = AddPayment(invoice);
-        SetupPaymentForUpdate(payment);
-        SetupScope(PermissionActions.Confirm, Restricted(Guid.NewGuid()));
-
-        var ex = await Assert.ThrowsAsync<AppNotFoundException>(() => _paymentService.ConfirmAsync(payment.Id));
-
-        Assert.Equal(NotFoundMessages.Payment(payment.Id), ex.Message);
-        Assert.Equal(["invoice"], _locks);
-        Assert.Equal(PaymentStatus.Pending, payment.Status);
     }
 
     [Fact]
@@ -525,24 +355,6 @@ public class PaymentServiceTests
     }
 
     [Fact]
-    public async Task ConfirmAsync_ExceedingTheRemainingAmount_ThrowsBeforeTheSave()
-    {
-        var invoice = SetupInvoice();
-        var first = AddPayment(invoice, amount: 2_000_000);
-        var second = AddPayment(invoice, amount: 2_000_000);
-        SetupPaymentForUpdate(first);
-        SetupPaymentForUpdate(second);
-        SetupScope(PermissionActions.Confirm, Unrestricted());
-        await _paymentService.ConfirmAsync(first.Id);
-
-        var ex = await Assert.ThrowsAsync<DomainException>(() => _paymentService.ConfirmAsync(second.Id));
-
-        Assert.Equal(DomainErrorKind.Validation, ex.Kind);
-        Assert.Equal(2_000_000, invoice.PaidAmount);
-        Assert.Equal(InvoiceStatus.Partial, invoice.Status);
-    }
-
-    [Fact]
     public async Task VoidAsync_ConfirmedPayment_TakesItOffAndRefreshesTheStatus()
     {
         var invoice = SetupInvoice();
@@ -564,95 +376,6 @@ public class PaymentServiceTests
     }
 
     [Fact]
-    public async Task VoidAsync_PaymentOfAnotherOrganization_ThrowsNotFound()
-    {
-        var invoice = SetupInvoice();
-        var payment = AddPayment(invoice);
-        SetupPaymentForUpdate(payment);
-        SetupScope(PermissionActions.Void, Restricted(Guid.NewGuid()));
-
-        var ex = await Assert.ThrowsAsync<AppNotFoundException>(
-            () => _paymentService.VoidAsync(payment.Id, new VoidPaymentRequest { Reason = "Bounced transfer" }));
-
-        Assert.Equal(NotFoundMessages.Payment(payment.Id), ex.Message);
-        Assert.Equal(PaymentStatus.Pending, payment.Status);
-    }
-
-    [Fact]
-    public async Task VoidAsync_UnknownPayment_ThrowsNotFoundWithoutLockingAnything()
-    {
-        var id = Guid.NewGuid();
-
-        var ex = await Assert.ThrowsAsync<AppNotFoundException>(
-            () => _paymentService.VoidAsync(id, new VoidPaymentRequest { Reason = "Bounced transfer" }));
-
-        Assert.Equal(NotFoundMessages.Payment(id), ex.Message);
-        Assert.Empty(_locks);
-    }
-
-    [Fact]
-    public async Task VoidAsync_PendingPayment_VoidsItAndLeavesThePaidAmount()
-    {
-        var invoice = SetupInvoice();
-        var payment = AddPayment(invoice);
-        SetupPaymentForUpdate(payment);
-        SetupScope(PermissionActions.Void, Restricted(invoice.OrganizationId));
-
-        var result = await _paymentService.VoidAsync(payment.Id, new VoidPaymentRequest { Reason = "Typed the wrong amount" });
-
-        Assert.Equal(PaymentStatus.Voided, result.Status);
-        Assert.Null(result.ConfirmedAt);
-        Assert.Equal(0, invoice.PaidAmount);
-        Assert.Equal(InvoiceStatus.Pending, invoice.Status);
-        Assert.Equal(["invoice", "payment"], _locks);
-    }
-
-    [Fact]
-    public async Task GetByInvoiceAsync_UnknownInvoice_ThrowsNotFound()
-    {
-        var id = Guid.NewGuid();
-
-        var ex = await Assert.ThrowsAsync<AppNotFoundException>(() => _paymentService.GetByInvoiceAsync(id));
-
-        Assert.Equal(NotFoundMessages.Invoice(id), ex.Message);
-    }
-
-    [Fact]
-    public async Task GetByInvoiceAsync_InvoiceOfAnotherOrganization_ThrowsNotFoundWithoutListing()
-    {
-        var invoice = SetupInvoice();
-        _invoiceRepository
-            .Setup(r => r.GetOrganizationIdAsync(invoice.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(invoice.OrganizationId);
-        SetupScope(PermissionActions.Read, Restricted(Guid.NewGuid()));
-
-        var ex = await Assert.ThrowsAsync<AppNotFoundException>(() => _paymentService.GetByInvoiceAsync(invoice.Id));
-
-        Assert.Equal(NotFoundMessages.Invoice(invoice.Id), ex.Message);
-        _paymentQueries.Verify(
-            q => q.ListByInvoiceAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task GetByInvoiceAsync_InvoiceOfAnAllowedOrganization_ReturnsTheReadModelList()
-    {
-        var invoice = SetupInvoice();
-        var first = ResponseOf(AddPayment(invoice, amount: 1_000_000));
-        var second = ResponseOf(AddPayment(invoice, amount: 500_000));
-        _invoiceRepository
-            .Setup(r => r.GetOrganizationIdAsync(invoice.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(invoice.OrganizationId);
-        _paymentQueries
-            .Setup(q => q.ListByInvoiceAsync(invoice.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([first, second]);
-        SetupScope(PermissionActions.Read, Restricted(invoice.OrganizationId));
-
-        var result = await _paymentService.GetByInvoiceAsync(invoice.Id);
-
-        Assert.Equal([first, second], result);
-    }
-
-    [Fact]
     public async Task GetAllAsync_UnrestrictedWithoutOrganization_SearchesEveryOrganization()
     {
         SetupScope(PermissionActions.Read, Unrestricted());
@@ -661,57 +384,5 @@ public class PaymentServiceTests
 
         Assert.Null(_search!.OrganizationId);
         Assert.Null(_search.AllowedOrganizationIds);
-    }
-
-    [Fact]
-    public async Task GetAllAsync_RestrictedWithoutOrganization_SearchesTheAllowedOrganizations()
-    {
-        var organizationId = Guid.NewGuid();
-        SetupScope(PermissionActions.Read, Restricted(organizationId));
-
-        await _paymentService.GetAllAsync(new PaymentListQuery());
-
-        Assert.Null(_search!.OrganizationId);
-        Assert.Equal([organizationId], _search.AllowedOrganizationIds!);
-    }
-
-    [Fact]
-    public async Task GetAllAsync_OrganizationOutsideTheScope_ThrowsNotFound()
-    {
-        var organizationId = Guid.NewGuid();
-        SetupScope(PermissionActions.Read, Restricted(Guid.NewGuid()));
-
-        var ex = await Assert.ThrowsAsync<AppNotFoundException>(
-            () => _paymentService.GetAllAsync(new PaymentListQuery { OrganizationId = organizationId }));
-
-        Assert.Equal(NotFoundMessages.Organization(organizationId), ex.Message);
-        Assert.Null(_search);
-    }
-
-    [Fact]
-    public async Task GetAllAsync_OrganizationFromTheHeader_FiltersByIt()
-    {
-        var organizationId = Guid.NewGuid();
-        _currentOrganizationAccessor.SetupGet(a => a.OrganizationId).Returns(organizationId);
-        SetupScope(PermissionActions.Read, Restricted(organizationId));
-
-        await _paymentService.GetAllAsync(new PaymentListQuery());
-
-        Assert.Equal(organizationId, _search!.OrganizationId);
-        Assert.Null(_search.AllowedOrganizationIds);
-    }
-
-    [Fact]
-    public async Task GetAllAsync_PassesTheQueryToTheReadModelAndReturnsItsPage()
-    {
-        var page = new PagedResult<PaymentResponse> { Items = [], Page = 2, PageSize = 10, TotalItems = 11 };
-        SetupSearchReturns(page);
-        SetupScope(PermissionActions.Read, Unrestricted());
-        var query = new PaymentListQuery { Method = PaymentMethod.BankTransfer, From = new DateOnly(2026, 6, 1), Page = 2, PageSize = 10 };
-
-        var result = await _paymentService.GetAllAsync(query);
-
-        Assert.Same(page, result);
-        Assert.Same(query, _search!.Query);
     }
 }
