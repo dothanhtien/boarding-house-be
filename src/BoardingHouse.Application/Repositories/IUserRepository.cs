@@ -20,13 +20,11 @@ public interface IUserRepository : IRepository<User>
 
     Task<bool> ExistsByPhoneExcludingUserAsync(string phone, Guid excludeUserId, CancellationToken cancellationToken = default);
 
-    /// <summary>
-    /// Self-registered, email never verified, not created or edited since <paramref name="untouchedBefore"/>, and
-    /// unused.
-    /// </summary>
     Task<List<Guid>> ListReleasableUnverifiedIdsAsync(DateTimeOffset untouchedBefore, CancellationToken cancellationToken = default);
 
     Task<bool> IsReleasableUnverifiedAsync(Guid id, DateTimeOffset untouchedBefore, CancellationToken cancellationToken = default);
 
     Task<List<User>> ListByIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default);
+
+    Task<List<Guid>> GetActiveRoleIdsByUserIdAsync(Guid userId, CancellationToken cancellationToken = default);
 }

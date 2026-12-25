@@ -62,6 +62,13 @@ public class UserRepository(AppDbContext context) : Repository<User>(context), I
     public Task<List<User>> ListByIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default) =>
         Context.Users.Where(u => ids.Contains(u.Id)).ToListAsync(cancellationToken);
 
+    public Task<List<Guid>> GetActiveRoleIdsByUserIdAsync(Guid userId, CancellationToken cancellationToken = default) =>
+        Context.UserRoles
+            .Where(ur => ur.UserId == userId && ur.Role!.IsActive)
+            .Select(ur => ur.RoleId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
     // Soft-deleted leases, memberships and profiles count too: the account was used. Counted from the last edit: an
     // admin who fixed the email has just mailed a new link
     private IQueryable<User> ReleasableUnverified(DateTimeOffset untouchedBefore) =>

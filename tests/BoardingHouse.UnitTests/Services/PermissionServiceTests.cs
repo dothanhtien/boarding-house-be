@@ -7,18 +7,18 @@ namespace BoardingHouse.UnitTests.Services;
 
 public class PermissionServiceTests
 {
-    private readonly Mock<IUserRoleRepository> _userRoleRepository = new();
+    private readonly Mock<IUserRepository> _userRepository = new();
     private readonly Mock<IRoleRepository> _roleRepository = new();
     private readonly Mock<IRolePermissionCache> _rolePermissionCache = new();
 
     private PermissionService CreateSut() =>
-        new(_userRoleRepository.Object, _roleRepository.Object, _rolePermissionCache.Object);
+        new(_roleRepository.Object, _userRepository.Object, _rolePermissionCache.Object);
 
     [Fact]
     public async Task HasPermissionAsync_UserWithNoRoles_ReturnsFalse()
     {
         var userId = Guid.NewGuid();
-        _userRoleRepository.Setup(r => r.GetActiveRoleIdsByUserIdAsync(userId, It.IsAny<CancellationToken>()))
+        _userRepository.Setup(r => r.GetActiveRoleIdsByUserIdAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
         var result = await CreateSut().HasPermissionAsync(userId, "user", "read");
@@ -31,7 +31,7 @@ public class PermissionServiceTests
         var userId = Guid.NewGuid();
         var roleId = Guid.NewGuid();
 
-        _userRoleRepository.Setup(r => r.GetActiveRoleIdsByUserIdAsync(userId, It.IsAny<CancellationToken>()))
+        _userRepository.Setup(r => r.GetActiveRoleIdsByUserIdAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync([roleId]);
         _rolePermissionCache.Setup(c => c.GetAsync(roleId, It.IsAny<CancellationToken>()))
             .ReturnsAsync((List<(string, string)>?)null);
@@ -54,7 +54,7 @@ public class PermissionServiceTests
     {
         var userId = Guid.NewGuid();
         var roleId = Guid.NewGuid();
-        _userRoleRepository.Setup(r => r.GetActiveRoleIdsByUserIdAsync(userId, It.IsAny<CancellationToken>()))
+        _userRepository.Setup(r => r.GetActiveRoleIdsByUserIdAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync([roleId]);
         _rolePermissionCache.Setup(c => c.GetAsync(roleId, It.IsAny<CancellationToken>()))
             .ReturnsAsync([("user", "read")]);
@@ -70,7 +70,7 @@ public class PermissionServiceTests
     {
         var userId = Guid.NewGuid();
         var roleId = Guid.NewGuid();
-        _userRoleRepository.Setup(r => r.GetActiveRoleIdsByUserIdAsync(userId, It.IsAny<CancellationToken>()))
+        _userRepository.Setup(r => r.GetActiveRoleIdsByUserIdAsync(userId, It.IsAny<CancellationToken>()))
             .ReturnsAsync([roleId]);
         _rolePermissionCache.Setup(c => c.GetAsync(roleId, It.IsAny<CancellationToken>()))
             .ReturnsAsync([("user", "read")]);

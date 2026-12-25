@@ -4,13 +4,13 @@ using BoardingHouse.Application.Services.Caching;
 namespace BoardingHouse.Application.Services;
 
 public class PermissionService(
-    IUserRoleRepository userRoleRepository,
     IRoleRepository roleRepository,
+    IUserRepository userRepository,
     IRolePermissionCache rolePermissionCache) : IPermissionService
 {
     public async Task<bool> HasPermissionAsync(Guid userId, string resource, string action, CancellationToken cancellationToken = default)
     {
-        var roleIds = await userRoleRepository.GetActiveRoleIdsByUserIdAsync(userId, cancellationToken);
+        var roleIds = await userRepository.GetActiveRoleIdsByUserIdAsync(userId, cancellationToken);
 
         var permissionsByRole = await Task.WhenAll(
             roleIds.Select(roleId => GetRolePermissionsAsync(roleId, cancellationToken)));
