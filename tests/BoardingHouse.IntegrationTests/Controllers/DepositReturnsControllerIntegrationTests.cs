@@ -229,7 +229,8 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
     public async Task GetAll_SearchesByLeaseCodeAndRoomNumber()
     {
         var first = await CreateOkAsync(await CreateEndedLeaseWithPaidDepositAsync());
-        var second = await CreateOkAsync(await CreateEndedLeaseWithPaidDepositAsync());
+        // Not a plain number: the search also matches lease codes, whose timestamp and random digits could contain it.
+        var second = await CreateOkAsync(await CreateEndedLeaseWithPaidDepositAsync(await CreateRoomAsync("P-B")));
         var leaseCode = (await ReadDataAsync<LeaseResponse>(await _client.GetAsync($"/api/leases/{first.LeaseId}"))).LeaseCode;
 
         async Task<IEnumerable<Guid>> SearchAsync(string search) =>
@@ -463,9 +464,9 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
         return await ReadDataAsync<DepositReturnDetailResponse>(response);
     }
 
-    private async Task<Guid> CreateEndedLeaseWithPaidDepositAsync()
+    private async Task<Guid> CreateEndedLeaseWithPaidDepositAsync(Guid? roomId = null)
     {
-        var lease = await CreateActiveLeaseAsync();
+        var lease = await CreateActiveLeaseAsync(roomId);
         await PayAsync(await CreateInvoiceAsync(lease.Id, PreviousMonth));
         await TerminateAsync(lease.Id);
         return lease.Id;
