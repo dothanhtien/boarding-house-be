@@ -18,9 +18,14 @@ public class RoomAsset : BaseEntity, IAggregateRoot
     // Set when this row was split off another asset (e.g. 1 of 4 chairs damaged): the row it came from
     public Guid? SplitFromAssetId { get; private set; }
 
+    private readonly List<RoomAssetConditionHistory> _conditionHistories = [];
+
+    // Recording an entry only appends, so it works on an asset loaded without them; editing or removing needs them loaded
+    public IReadOnlyCollection<RoomAssetConditionHistory> ConditionHistories => _conditionHistories;
+
     private RoomAsset() { }
 
-    public static (RoomAsset Asset, RoomAssetConditionHistory History) Create(
+    public static RoomAsset Create(
         Guid id,
         Guid roomId,
         string name,
@@ -47,10 +52,10 @@ public class RoomAsset : BaseEntity, IAggregateRoot
             CreatedBy = createdBy
         };
 
-        var history = new RoomAssetConditionHistory(
-            asset.Id, oldCondition: null, asset.Condition, note: null, photos, createdBy, now);
+        asset._conditionHistories.Add(new RoomAssetConditionHistory(
+            asset.Id, oldCondition: null, asset.Condition, note: null, photos, createdBy, now));
 
-        return (asset, history);
+        return asset;
     }
 
     public void Update(string name, int quantity, DateOnly? purchaseDate, decimal? purchaseUnitPrice, string? note)
@@ -72,12 +77,32 @@ public class RoomAsset : BaseEntity, IAggregateRoot
         DateTimeOffset now)
     {
         var history = new RoomAssetConditionHistory(Id, Condition, newCondition, note, photos, changedBy, now);
+        _conditionHistories.Add(history);
         Condition = newCondition;
 
         return history;
     }
 
-    public (RoomAsset Split, RoomAssetConditionHistory History) Split(
+    public void EnsureCanUpdateConditionHistory(Guid historyId, IReadOnlyCollection<Guid> removeMediaIds, int addedCount) =>
+        GetLatestConditionHistory(historyId).EnsureCanUpdatePhotos(removeMediaIds, addedCount);
+
+    public (RoomAssetConditionHistory History, IReadOnlyList<MediaAsset> RemovedPhotos) UpdateConditionHistory(
+        Guid historyId,
+        Change<string?> note,
+        IReadOnlyCollection<Guid> removeMediaIds,
+        IReadOnlyList<MediaAsset> addedPhotos,
+        Guid actor,
+        DateTimeOffset now)
+    {
+        var history = GetLatestConditionHistory(historyId);
+        return (history, history.Update(note, removeMediaIds, addedPhotos, actor, now));
+    }
+
+    // When the asset is deleted: gives back every photo so the caller can remove the files.
+    public IReadOnlyList<MediaAsset> RemoveAllConditionPhotos() =>
+        _conditionHistories.SelectMany(h => h.RemoveAllPhotos()).ToList();
+
+    public RoomAsset Split(
         int quantity,
         AssetCondition newCondition,
         string? note,
@@ -107,9 +132,24 @@ public class RoomAsset : BaseEntity, IAggregateRoot
 
         Quantity -= quantity;
 
-        var history = new RoomAssetConditionHistory(split.Id, Condition, newCondition, note, [], changedBy, now);
+        split._conditionHistories.Add(
+            new RoomAssetConditionHistory(split.Id, Condition, newCondition, note, [], changedBy, now));
 
-        return (split, history);
+        return split;
+    }
+
+    private RoomAssetConditionHistory GetLatestConditionHistory(Guid historyId)
+    {
+        var history = _conditionHistories.FirstOrDefault(h => h.Id == historyId)
+            ?? throw DomainException.NotFound($"Room asset condition history '{historyId}' not found");
+
+        if (history != _conditionHistories.OrderBy(h => h.ChangedAt).ThenBy(h => h.Id).Last())
+        {
+            throw DomainException.Conflict(
+                "Only the latest condition entry of an asset can be updated; record a new condition entry instead");
+        }
+
+        return history;
     }
 
     private static void EnsureValid(string name, int quantity, decimal? purchaseUnitPrice)

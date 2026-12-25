@@ -22,7 +22,7 @@ public class RoomAssetTests
     private static RoomAsset NewAsset(int quantity = 4) =>
         RoomAsset.Create(
             Guid.NewGuid(), Guid.NewGuid(), "Chair", quantity, new DateOnly(2026, 1, 1), 500_000, "Wooden",
-            photos: [], SentinelActors.System, Now).Asset;
+            photos: [], SentinelActors.System, Now);
 
     [Fact]
     public void Create_StartsGoodWithAFirstHistoryEntryHoldingThePhotos()
@@ -30,10 +30,11 @@ public class RoomAssetTests
         var id = Guid.NewGuid();
         var photos = new[] { NewPhoto(), NewPhoto() };
 
-        var (asset, history) = RoomAsset.Create(
+        var asset = RoomAsset.Create(
             id, Guid.NewGuid(), "Bed", 1, purchaseDate: null, purchaseUnitPrice: null, note: "Double",
             photos, ActorId, Now);
 
+        var history = Assert.Single(asset.ConditionHistories);
         Assert.Equal((id, AssetCondition.Good, "Double", ActorId), (asset.Id, asset.Condition, asset.Note, asset.CreatedBy));
         Assert.Equal((asset.Id, (AssetCondition?)null, AssetCondition.Good, (string?)null, (Guid?)ActorId, Now),
             (history.AssetId, history.OldCondition, history.NewCondition, history.Note, history.ChangedBy, history.ChangedAt));
@@ -60,6 +61,7 @@ public class RoomAssetTests
         Assert.Equal((asset.Id, (AssetCondition?)AssetCondition.Good, AssetCondition.Damaged, "Leg cracked"),
             (history.AssetId, history.OldCondition, history.NewCondition, history.Note));
         Assert.Single(history.Media);
+        Assert.Same(history, asset.ConditionHistories.Last());
     }
 
     [Fact]
@@ -73,6 +75,62 @@ public class RoomAssetTests
 
         Assert.Equal($"A condition entry must not have more than {RoomAssetConditionHistory.MaxMedia} photos", ex.Message);
         Assert.Equal(AssetCondition.Good, asset.Condition);
+        Assert.Single(asset.ConditionHistories);
+    }
+
+    [Fact]
+    public void UpdateConditionHistory_LatestEntry_UpdatesItAndGivesBackTheRemovedPhotos()
+    {
+        var asset = NewAsset();
+        var photo = NewPhoto();
+        var latest = asset.ChangeCondition(AssetCondition.Damaged, "Old note", [photo], ActorId, Now.AddDays(1));
+
+        var (history, removed) = asset.UpdateConditionHistory(latest.Id, "New note", [photo.Id], [], ActorId, Now.AddDays(2));
+
+        Assert.Same(latest, history);
+        Assert.Equal("New note", history.Note);
+        Assert.Same(photo, Assert.Single(removed));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void UpdateConditionHistory_OlderEntry_ThrowsConflictAndKeepsIt(bool sameTime)
+    {
+        var asset = NewAsset();
+        asset.ChangeCondition(AssetCondition.Damaged, "Second", [], ActorId, sameTime ? Now : Now.AddDays(1));
+        var older = asset.ConditionHistories.OrderBy(h => h.ChangedAt).ThenBy(h => h.Id).First();
+        var note = older.Note;
+
+        var update = Assert.Throws<DomainException>(() =>
+            asset.UpdateConditionHistory(older.Id, "Changed", [], [], ActorId, Now.AddDays(2)));
+        var check = Assert.Throws<DomainException>(() => asset.EnsureCanUpdateConditionHistory(older.Id, [], addedCount: 1));
+
+        Assert.Equal((DomainErrorKind.Conflict, DomainErrorKind.Conflict), (update.Kind, check.Kind));
+        Assert.Equal(note, older.Note);
+    }
+
+    [Fact]
+    public void UpdateConditionHistory_UnknownEntry_ThrowsNotFound()
+    {
+        var unknown = Guid.NewGuid();
+
+        var ex = Assert.Throws<DomainException>(() =>
+            NewAsset().UpdateConditionHistory(unknown, "Note", [], [], ActorId, Now));
+
+        Assert.Equal(($"Room asset condition history '{unknown}' not found", DomainErrorKind.NotFound), (ex.Message, ex.Kind));
+    }
+
+    [Fact]
+    public void RemoveAllConditionPhotos_GivesBackThePhotosOfEveryEntry()
+    {
+        var (first, second) = (NewPhoto(), NewPhoto());
+        var asset = NewAsset();
+        asset.ChangeCondition(AssetCondition.Damaged, null, [first], ActorId, Now.AddDays(1));
+        asset.ChangeCondition(AssetCondition.Broken, null, [second], ActorId, Now.AddDays(2));
+
+        Assert.Equal([first, second], asset.RemoveAllConditionPhotos());
+        Assert.All(asset.ConditionHistories, h => Assert.Empty(h.Media));
     }
 
     [Fact]
@@ -80,15 +138,17 @@ public class RoomAssetTests
     {
         var asset = NewAsset(quantity: 4);
 
-        var (split, history) = asset.Split(1, AssetCondition.Broken, "Broken seat", ActorId, Now);
+        var split = asset.Split(1, AssetCondition.Broken, "Broken seat", ActorId, Now);
 
         Assert.Equal(3, asset.Quantity);
         Assert.Equal(AssetCondition.Good, asset.Condition);
         Assert.Equal(
             (asset.RoomId, "Chair", 1, asset.PurchaseDate, asset.PurchaseUnitPrice, AssetCondition.Broken, "Wooden", (Guid?)asset.Id, ActorId),
             (split.RoomId, split.Name, split.Quantity, split.PurchaseDate, split.PurchaseUnitPrice, split.Condition, split.Note, split.SplitFromAssetId, split.CreatedBy));
+        var history = Assert.Single(split.ConditionHistories);
         Assert.Equal((split.Id, (AssetCondition?)AssetCondition.Good, AssetCondition.Broken, "Broken seat"),
             (history.AssetId, history.OldCondition, history.NewCondition, history.Note));
+        Assert.Single(asset.ConditionHistories);
     }
 
     [Theory]

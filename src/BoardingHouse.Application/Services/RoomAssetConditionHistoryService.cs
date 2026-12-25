@@ -14,7 +14,6 @@ namespace BoardingHouse.Application.Services;
 
 public class RoomAssetConditionHistoryService(
     IRoomAssetRepository roomAssetRepository,
-    IRoomAssetConditionHistoryRepository roomAssetConditionHistoryRepository,
     IRoomQueries roomQueries,
     IMediaCollectionService mediaCollectionService,
     IStorageProvider storageProvider,
@@ -91,7 +90,6 @@ public class RoomAssetConditionHistoryService(
         CancellationToken cancellationToken = default)
     {
         var (note, removeIds, files) = (input.Note, input.RemoveMediaIds, input.Files);
-        var historyNotFoundMessage = NotFoundMessages.RoomAssetConditionHistory(historyId);
 
         (RoomAssetConditionHistory History, IReadOnlyList<MediaAsset> Removed) result;
         if (files.Count == 0)
@@ -102,7 +100,7 @@ public class RoomAssetConditionHistoryService(
         }
         else
         {
-            var organizationId = await roomAssetRepository.GetOrganizationIdAsync(roomId, assetId, cancellationToken)
+            var (current, organizationId) = await roomAssetRepository.GetAggregateAsNoTrackingAsync(roomId, assetId, cancellationToken)
                 ?? throw new AppNotFoundException(NotFoundMessages.RoomAsset(assetId));
 
             await organizationScopeAccessor.EnsureScopeAsync(
@@ -112,12 +110,7 @@ public class RoomAssetConditionHistoryService(
                 NotFoundMessages.RoomAsset(assetId),
                 cancellationToken);
 
-            var current = await roomAssetConditionHistoryRepository.GetByIdInAssetWithMediaAsync(
-                    assetId, historyId, asNoTracking: true, cancellationToken)
-                ?? throw new AppNotFoundException(historyNotFoundMessage);
-
-            EnsureLatest(current);
-            current.History.EnsureCanUpdatePhotos(removeIds, files.Count);
+            current.EnsureCanUpdateConditionHistory(historyId, removeIds, files.Count);
 
             result = await mediaCollectionService.AddAsync(
                 MediaAssetEntityType.RoomAssetConditionPhoto,
@@ -154,12 +147,8 @@ public class RoomAssetConditionHistoryService(
             NotFoundMessages.RoomAsset(assetId),
             cancellationToken);
 
-        var created = asset.ChangeCondition(
+        return asset.ChangeCondition(
             input.NewCondition, input.Note, uploaded, currentUserAccessor.RequiredUser.Id, DateTimeOffset.UtcNow);
-
-        await roomAssetConditionHistoryRepository.AddAsync(created, cancellationToken);
-
-        return created;
     }
 
     private async Task<(RoomAssetConditionHistory History, IReadOnlyList<MediaAsset> Removed)> ApplyUpdateAsync(
@@ -171,7 +160,7 @@ public class RoomAssetConditionHistoryService(
         IReadOnlyList<MediaAsset> uploaded,
         CancellationToken cancellationToken)
     {
-        var (_, organizationId) = await roomAssetRepository.GetByIdWithOrganizationIdForUpdateAsync(roomId, assetId, cancellationToken)
+        var (asset, organizationId) = await roomAssetRepository.GetAggregateForUpdateAsync(roomId, assetId, cancellationToken)
             ?? throw new AppNotFoundException(NotFoundMessages.RoomAsset(assetId));
 
         await organizationScopeAccessor.EnsureScopeAsync(
@@ -181,27 +170,11 @@ public class RoomAssetConditionHistoryService(
             NotFoundMessages.RoomAsset(assetId),
             cancellationToken);
 
-        var entry = await roomAssetConditionHistoryRepository.GetByIdInAssetWithMediaAsync(
-                assetId, historyId, asNoTracking: false, cancellationToken)
-            ?? throw new AppNotFoundException(NotFoundMessages.RoomAssetConditionHistory(historyId));
+        var result = asset.UpdateConditionHistory(
+            historyId, note.ToChange(), removeIds, uploaded, currentUserAccessor.RequiredUser.Id, DateTimeOffset.UtcNow);
+        mediaCollectionService.StageRemove(result.RemovedPhotos);
 
-        EnsureLatest(entry);
-        var history = entry.History;
-
-        var removedAssets = history.Update(
-            note.ToChange(), removeIds, uploaded, currentUserAccessor.RequiredUser.Id, DateTimeOffset.UtcNow);
-        mediaCollectionService.StageRemove(removedAssets);
-
-        return (history, removedAssets);
-    }
-
-    private static void EnsureLatest(RoomAssetConditionHistoryEntry entry)
-    {
-        if (!entry.IsLatest)
-        {
-            throw new AppConflictException(
-                "Only the latest condition entry of an asset can be updated; record a new condition entry instead");
-        }
+        return result;
     }
 
     internal static string PhotoFolder(Guid organizationId, Guid roomId, Guid assetId) =>

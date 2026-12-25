@@ -19,7 +19,6 @@ public class RoomService(
     IRoomQueries roomQueries,
     IPropertyRepository propertyRepository,
     IRoomAssetRepository roomAssetRepository,
-    IRoomAssetConditionHistoryRepository roomAssetConditionHistoryRepository,
     ILeaseRepository leaseRepository,
     IMediaCollectionService mediaCollectionService,
     IStorageProvider storageProvider,
@@ -179,16 +178,13 @@ public class RoomService(
                 throw new AppConflictException("Cannot delete a room that has a draft or active lease");
             }
 
-            var assets = await roomAssetRepository.ListByRoomIdForUpdateAsync(id, ct);
+            var assets = await roomAssetRepository.ListAggregatesByRoomIdForUpdateAsync(id, ct);
+            var mediaAssets = room.Media.Select(m => m.MediaAsset!).ToList();
             foreach (var asset in assets)
             {
+                mediaAssets.AddRange(asset.RemoveAllConditionPhotos());
                 roomAssetRepository.SoftDelete(asset);
             }
-
-            var mediaAssets = room.Media.Select(m => m.MediaAsset!).ToList();
-            var histories = await roomAssetConditionHistoryRepository.ListWithPhotosByAssetIdsAsync(
-                assets.Select(a => a.Id).ToList(), ct);
-            mediaAssets.AddRange(histories.SelectMany(h => h.RemoveAllPhotos()));
 
             roomRepository.SoftDelete(room);
             mediaCollectionService.StageRemove(mediaAssets);

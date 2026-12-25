@@ -15,7 +15,6 @@ public static class NotFoundMessages
     public static string Room(Guid id) => $"Room '{id}' not found";
     public static string RoomAmenity(Guid id) => $"Room amenity '{id}' not found";
     public static string RoomAsset(Guid id) => $"Room asset '{id}' not found";
-    public static string RoomAssetConditionHistory(Guid id) => $"Room asset condition history '{id}' not found";
     public static string RoomAssetConditionPhoto(Guid id) => $"Room asset condition photo '{id}' not found";
     public static string RoomMedia(Guid id) => $"Room media '{id}' not found";
     public static string Task(Guid id) => $"Task '{id}' not found";

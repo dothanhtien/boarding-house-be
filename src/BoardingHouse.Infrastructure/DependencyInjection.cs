@@ -79,7 +79,6 @@ public static class DependencyInjection
         services.AddScoped<IUtilityServiceRepository, UtilityServiceRepository>();
         services.AddScoped<IMediaAssetRepository, MediaAssetRepository>();
         services.AddScoped<IRoomAssetRepository, RoomAssetRepository>();
-        services.AddScoped<IRoomAssetConditionHistoryRepository, RoomAssetConditionHistoryRepository>();
         services.AddScoped<ILeaseRepository, LeaseRepository>();
         services.AddScoped<IUtilityReadingRepository, UtilityReadingRepository>();
         services.AddScoped<ITenantProfileRepository, TenantProfileRepository>();

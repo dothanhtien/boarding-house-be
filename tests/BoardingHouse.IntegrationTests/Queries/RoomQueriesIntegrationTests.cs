@@ -148,10 +148,8 @@ public class RoomQueriesIntegrationTests(PostgresContainerFixture fixture)
 
     private static RoomAsset AddAsset(AppDbContext context, Room room, string name)
     {
-        // The initial history entry Create returns is left out: each test adds the entries it needs
-        var (asset, _) = RoomAsset.Create(
-            Guid.NewGuid(), room.Id, name, quantity: 1, purchaseDate: null, purchaseUnitPrice: null, note: null,
-            photos: [], SentinelActors.System, T0);
+        // Not RoomAsset.Create, which records a first history entry: each test adds the entries it needs
+        var asset = TestEntities.New<RoomAsset>(new { RoomId = room.Id, Name = name, CreatedBy = SentinelActors.System });
         context.RoomAssets.Add(asset);
         return asset;
     }

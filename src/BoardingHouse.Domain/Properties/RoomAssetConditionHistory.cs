@@ -3,7 +3,7 @@ using BoardingHouse.Domain.Media;
 
 namespace BoardingHouse.Domain.Properties;
 
-public class RoomAssetConditionHistory : Entity, IUpdateAuditable, IAggregateRoot
+public class RoomAssetConditionHistory : Entity, IUpdateAuditable
 {
     public const int MaxMedia = 10;
 
@@ -78,7 +78,6 @@ public class RoomAssetConditionHistory : Entity, IUpdateAuditable, IAggregateRoo
         return removed.Select(m => m.MediaAsset!).ToList();
     }
 
-    // When the asset is deleted: gives back every photo so the caller can remove the files.
     public IReadOnlyList<MediaAsset> RemoveAllPhotos()
     {
         var removed = _media.Select(m => m.MediaAsset!).ToList();
