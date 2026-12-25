@@ -2,27 +2,19 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using BoardingHouse.IntegrationTests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using BoardingHouse.Api.Common;
 using BoardingHouse.Api.DTOs.RoomAssets;
 using BoardingHouse.Infrastructure.Persistence;
-using BoardingHouse.Infrastructure.Persistence.Seed;
-using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Media;
-using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Domain.Properties;
-using BoardingHouse.Application.DTOs.Auth;
-using BoardingHouse.Application.DTOs.Organizations;
-using BoardingHouse.Application.DTOs.Properties;
 using BoardingHouse.Application.DTOs.RoomAssetConditionHistories;
 using BoardingHouse.Application.DTOs.RoomAssets;
 using BoardingHouse.Application.DTOs.Rooms;
-using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Services.Storage;
+using static BoardingHouse.IntegrationTests.Fixtures.TestJson;
 
 namespace BoardingHouse.IntegrationTests.Controllers;
 
@@ -31,14 +23,6 @@ public class RoomAssetsControllerIntegrationTests(PostgresApiFactory factory)
 {
     private readonly HttpClient _client = factory.CreateClient();
 
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
-    {
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
-    };
-
-    private const string ActorEmail = "room-asset-actor@test.com";
-    private const string ActorPassword = "password123";
-
     private Guid _actorId;
     private Guid _organizationId;
     private Guid _roomId;
@@ -46,67 +30,13 @@ public class RoomAssetsControllerIntegrationTests(PostgresApiFactory factory)
     public async Task InitializeAsync()
     {
         await factory.ResetAsync();
-        await AuthenticateAsync();
-        _organizationId = await CreateOrganizationAsync("Room Asset Org");
-        var propertyId = await CreatePropertyAsync(_client, _organizationId, "Room Asset Property");
-        _roomId = await CreateRoomAsync(_client, propertyId, "101");
+        _actorId = await factory.LoginAsPlatformAdminAsync(_client);
+        _organizationId = await _client.CreateOrganizationAsync("Room Asset Org", _actorId);
+        var propertyId = await _client.CreatePropertyAsync(_organizationId, "Room Asset Property");
+        _roomId = await _client.CreateRoomAsync(propertyId, "101");
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
-
-    private static string ExtractAccessTokenCookie(HttpResponseMessage response)
-    {
-        var setCookieHeader = response.Headers.GetValues("Set-Cookie")
-            .Single(h => h.StartsWith("accessToken=", StringComparison.Ordinal));
-
-        return setCookieHeader.Split(';')[0]["accessToken=".Length..];
-    }
-
-    private async Task AuthenticateAsync()
-    {
-        var registerResponse = await _client.PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = ActorEmail,
-            Phone = "0900000009",
-            Password = ActorPassword,
-            PasswordConfirmation = ActorPassword,
-            FullName = "Room Asset Actor"
-        });
-        var actor = (await registerResponse.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())?.Data;
-
-        await factory.GrantPlatformAdminRoleAsync(actor!.Id);
-
-        var loginResponse = await _client.PostAsJsonAsync("/api/auth/login", new LoginRequest
-        {
-            Identifier = ActorEmail,
-            Password = ActorPassword
-        });
-
-        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
-        _actorId = actor.Id;
-    }
-
-    private async Task<Guid> CreateOrganizationAsync(string name)
-    {
-        var response = await _client.PostAsJsonAsync("/api/organizations", new CreateOrganizationRequest { Name = name, OwnerId = _actorId });
-        var organization = (await response.Content.ReadFromJsonAsync<ApiResponse<OrganizationResponse>>())?.Data;
-        return organization!.Id;
-    }
-
-    private static async Task<Guid> CreatePropertyAsync(HttpClient client, Guid organizationId, string name)
-    {
-        var response = await client.PostAsJsonAsync("/api/properties", new CreatePropertyRequest { OrganizationId = organizationId, Name = name });
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        var property = (await response.Content.ReadFromJsonAsync<ApiResponse<PropertyResponse>>())?.Data;
-        return property!.Id;
-    }
-
-    private static async Task<Guid> CreateRoomAsync(HttpClient client, Guid propertyId, string roomNumber)
-    {
-        var response = await client.PostAsJsonAsync("/api/rooms", new CreateRoomRequest { PropertyId = propertyId, RoomNumber = roomNumber });
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<ApiResponse<RoomResponse>>(JsonOptions))!.Data!.Id;
-    }
 
     private static async Task<RoomDetailsAssetResponse> CreateAssetAsync(
         HttpClient client, Guid roomId, CreateRoomAssetRequest request, int photoCount = 0)
@@ -174,42 +104,6 @@ public class RoomAssetsControllerIntegrationTests(PostgresApiFactory factory)
         var response = await _client.GetAsync($"/api/rooms/{_roomId}/assets/{assetId}/condition-histories");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<ApiResponse<List<RoomAssetConditionHistoryResponse>>>(JsonOptions))!.Data!;
-    }
-
-    private async Task<(HttpClient Client, Guid OrganizationId)> CreateOrganizationScopedMemberAsync(string roleSlug)
-    {
-        using var scope = factory.Services.CreateScope();
-        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await RbacSeeder.SeedAsync(context);
-
-        var organization = TestEntities.New<Organization>(new { Name = $"Member Org {Guid.NewGuid()}", CreatedBy = SentinelActors.System });
-        context.Organizations.Add(organization);
-        await context.SaveChangesAsync();
-
-        var memberClient = factory.CreateClient();
-        var email = $"member-{Guid.NewGuid():N}@test.com";
-        var registerResponse = await memberClient.PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = email,
-            Phone = $"09{Random.Shared.Next(10000000, 99999999)}",
-            Password = ActorPassword,
-            PasswordConfirmation = ActorPassword,
-            FullName = "Org Member"
-        });
-        var member = (await registerResponse.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())?.Data;
-
-        var role = await context.Roles.SingleAsync(r => r.Slug == roleSlug);
-        context.OrganizationMembers.Add(OrganizationMember.Create(organization.Id, member!.Id, role, SentinelActors.System));
-        await context.SaveChangesAsync();
-
-        var loginResponse = await memberClient.PostAsJsonAsync("/api/auth/login", new LoginRequest
-        {
-            Identifier = email,
-            Password = ActorPassword
-        });
-        memberClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
-
-        return (memberClient, organization.Id);
     }
 
     [Fact]
@@ -386,7 +280,7 @@ public class RoomAssetsControllerIntegrationTests(PostgresApiFactory factory)
     public async Task Endpoints_AssetOfAnotherRoom_Return404()
     {
         var room = await GetRoomAsync(_roomId);
-        var otherRoomId = await CreateRoomAsync(_client, room.PropertyId, "102");
+        var otherRoomId = await _client.CreateRoomAsync(room.PropertyId, "102");
         var otherAsset = await CreateAssetAsync(_client, otherRoomId, new CreateRoomAssetRequest { Name = "Bed" });
         var url = $"/api/rooms/{_roomId}/assets/{otherAsset.Id}";
 
@@ -485,7 +379,7 @@ public class RoomAssetsControllerIntegrationTests(PostgresApiFactory factory)
     public async Task OrganizationScope_MemberOfAnotherOrganization_Gets404OnEveryEndpoint()
     {
         var created = await CreateAssetAsync(_client, _roomId, new CreateRoomAssetRequest { Name = "Bed" });
-        var (memberClient, _) = await CreateOrganizationScopedMemberAsync("organization_admin");
+        var (memberClient, _) = await factory.CreateOtherOrganizationMemberClientAsync("organization_admin");
         var url = $"/api/rooms/{_roomId}/assets";
 
         Assert.Equal(HttpStatusCode.NotFound, (await memberClient.PostAsync(url, AssetForm(new CreateRoomAssetRequest { Name = "X" }, photoCount: 1))).StatusCode);
@@ -506,9 +400,9 @@ public class RoomAssetsControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task OrganizationScope_MemberOfOwnOrganization_CanManageAssets()
     {
-        var (memberClient, organizationId) = await CreateOrganizationScopedMemberAsync("organization_staff");
-        var propertyId = await CreatePropertyAsync(_client, organizationId, "Member Property");
-        var roomId = await CreateRoomAsync(_client, propertyId, "M1");
+        var (memberClient, organizationId) = await factory.CreateOtherOrganizationMemberClientAsync("organization_staff");
+        var propertyId = await _client.CreatePropertyAsync(organizationId, "Member Property");
+        var roomId = await _client.CreateRoomAsync(propertyId, "M1");
 
         var created = await CreateAssetAsync(memberClient, roomId, new CreateRoomAssetRequest { Name = "Bed" });
         var history = await memberClient.PostAsync(
@@ -763,7 +657,7 @@ public class RoomAssetsControllerIntegrationTests(PostgresApiFactory factory)
     {
         var asset = await CreateAssetAsync(_client, _roomId, new CreateRoomAssetRequest { Name = "Bed" });
         var entry = await RecordConditionAsync(asset.Id, AssetCondition.Good, photoCount: 1);
-        var (memberClient, _) = await CreateOrganizationScopedMemberAsync("organization_admin");
+        var (memberClient, _) = await factory.CreateOtherOrganizationMemberClientAsync("organization_admin");
 
         var remove = await PatchHistoryAsync(asset.Id, entry.Id, UpdateForm(removeMediaIds: [entry.Media[0].MediaId]), memberClient);
         var add = await PatchHistoryAsync(asset.Id, entry.Id, UpdateForm(photoCount: 1), memberClient);
@@ -1032,7 +926,7 @@ public class RoomAssetsControllerIntegrationTests(PostgresApiFactory factory)
     public async Task RecordCondition_MemberOfAnotherOrganization_Returns404AndUploadsNothing()
     {
         var asset = await CreateAssetAsync(_client, _roomId, new CreateRoomAssetRequest { Name = "Bed" });
-        var (memberClient, _) = await CreateOrganizationScopedMemberAsync("organization_admin");
+        var (memberClient, _) = await factory.CreateOtherOrganizationMemberClientAsync("organization_admin");
 
         var response = await PostConditionFormAsync(asset.Id, ConditionForm("damaged", 1), memberClient);
 

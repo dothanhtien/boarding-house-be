@@ -1,19 +1,13 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using BoardingHouse.Api.Common;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.Listing;
-using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Invoices;
 using BoardingHouse.Application.DTOs.Leases;
 using BoardingHouse.Application.DTOs.Payments;
 using BoardingHouse.Application.DTOs.Tasks;
-using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.DTOs.UtilityReadings;
 using BoardingHouse.Application.Jobs;
 using BoardingHouse.Domain.Common;
@@ -26,8 +20,8 @@ using BoardingHouse.Domain.Tasks;
 using BoardingHouse.Domain.Utilities;
 using BoardingHouse.Domain.Invoicing;
 using BoardingHouse.Infrastructure.Persistence;
-using BoardingHouse.Infrastructure.Persistence.Seed;
 using BoardingHouse.IntegrationTests.Fixtures;
+using static BoardingHouse.IntegrationTests.Fixtures.TestJson;
 
 namespace BoardingHouse.IntegrationTests.Controllers;
 
@@ -35,13 +29,6 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
     : IClassFixture<PostgresApiFactory>, IAsyncLifetime
 {
     private readonly HttpClient _client = factory.CreateClient();
-
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
-    {
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
-    };
-
-    private const string Password = "password123";
 
     private static readonly DateOnly SyncDay = new(2026, 12, 10);
     private static readonly BillingMonth November = BillingMonth.Of(new DateOnly(2026, 11, 1));
@@ -65,9 +52,7 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
     {
         await factory.ResetAsync();
 
-        var (adminId, adminEmail) = await RegisterUserAsync("Tasks Admin");
-        await factory.GrantPlatformAdminRoleAsync(adminId);
-        await LoginAsync(_client, adminEmail);
+        await factory.LoginAsPlatformAdminAsync(_client);
 
         await SeedAsync();
     }
@@ -175,52 +160,12 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
         _invoiceAId = invoiceA.Id;
     }
 
-    private static string ExtractAccessTokenCookie(HttpResponseMessage response)
-    {
-        var setCookieHeader = response.Headers.GetValues("Set-Cookie")
-            .Single(h => h.StartsWith("accessToken=", StringComparison.Ordinal));
-
-        return setCookieHeader.Split(';')[0]["accessToken=".Length..];
-    }
-
-    private static async Task LoginAsync(HttpClient client, string email)
-    {
-        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest { Identifier = email, Password = Password });
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
-    }
-
-    private async Task<(Guid UserId, string Email)> RegisterUserAsync(string fullName)
-    {
-        var email = $"user-{Guid.NewGuid():N}@test.com";
-        var response = await factory.CreateClient().PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = email,
-            Phone = $"09{Random.Shared.Next(10000000, 99999999)}",
-            Password = Password,
-            PasswordConfirmation = Password,
-            FullName = fullName
-        });
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var user = (await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!;
-        return (user.Id, email);
-    }
-
     private async Task<(Guid UserId, HttpClient Client)> CreateOrganizationMemberAsync(Guid organizationId, string roleSlug)
     {
-        var (memberId, email) = await RegisterUserAsync("Organization Member");
-
-        using (var scope = factory.Services.CreateScope())
-        {
-            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await RbacSeeder.SeedAsync(context);
-
-            var role = await context.Roles.SingleAsync(r => r.Slug == roleSlug);
-            context.OrganizationMembers.Add(OrganizationMember.Create(organizationId, memberId, role, SentinelActors.System));
-            await context.SaveChangesAsync();
-        }
-
         var client = factory.CreateClient();
-        await LoginAsync(client, email);
+        var (memberId, email) = await client.RegisterAsync("Organization Member");
+        await factory.AddOrganizationMemberAsync(organizationId, memberId, roleSlug);
+        await client.LoginAsync(email);
         return (memberId, client);
     }
 
@@ -239,9 +184,6 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
             .OrderBy(t => t.DueDate)
             .ToListAsync();
     }
-
-    private static async Task<T> ReadDataAsync<T>(HttpResponseMessage response) =>
-        (await response.Content.ReadFromJsonAsync<ApiResponse<T>>(JsonOptions))!.Data!;
 
     private async Task<PagedResult<TaskResponse>> GetTasksOkAsync(string queryString, HttpClient? client = null)
     {

@@ -1,15 +1,7 @@
 using System.Net;
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
-using System.Text.Json;
-using System.Text.Json.Serialization;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using BoardingHouse.Api.Common;
 using BoardingHouse.Application.Common;
-using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Dashboard;
-using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
 using BoardingHouse.Domain.Invoicing;
@@ -18,8 +10,8 @@ using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Domain.Payments;
 using BoardingHouse.Domain.Properties;
 using BoardingHouse.Infrastructure.Persistence;
-using BoardingHouse.Infrastructure.Persistence.Seed;
 using BoardingHouse.IntegrationTests.Fixtures;
+using static BoardingHouse.IntegrationTests.Fixtures.TestJson;
 
 namespace BoardingHouse.IntegrationTests.Controllers;
 
@@ -27,13 +19,6 @@ public class DashboardControllerIntegrationTests(PostgresApiFactory factory)
     : IClassFixture<PostgresApiFactory>, IAsyncLifetime
 {
     private readonly HttpClient _client = factory.CreateClient();
-
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
-    {
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
-    };
-
-    private const string Password = "password123";
 
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
     private static BillingMonth CurrentMonth => BillingMonth.Of(Today);
@@ -48,9 +33,7 @@ public class DashboardControllerIntegrationTests(PostgresApiFactory factory)
     {
         await factory.ResetAsync();
 
-        var (adminId, adminEmail) = await RegisterUserAsync("Dashboard Admin");
-        await factory.GrantPlatformAdminRoleAsync(adminId);
-        await LoginAsync(_client, adminEmail);
+        await factory.LoginAsPlatformAdminAsync(_client);
 
         await SeedAsync();
     }
@@ -163,58 +146,6 @@ public class DashboardControllerIntegrationTests(PostgresApiFactory factory)
         _propertyBId = propertyB.Id;
         _otherPropertyId = otherProperty.Id;
     }
-
-    private static string ExtractAccessTokenCookie(HttpResponseMessage response)
-    {
-        var setCookieHeader = response.Headers.GetValues("Set-Cookie")
-            .Single(h => h.StartsWith("accessToken=", StringComparison.Ordinal));
-
-        return setCookieHeader.Split(';')[0]["accessToken=".Length..];
-    }
-
-    private static async Task LoginAsync(HttpClient client, string email)
-    {
-        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest { Identifier = email, Password = Password });
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
-    }
-
-    private async Task<(Guid UserId, string Email)> RegisterUserAsync(string fullName)
-    {
-        var email = $"user-{Guid.NewGuid():N}@test.com";
-        var response = await factory.CreateClient().PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = email,
-            Phone = $"09{Random.Shared.Next(10000000, 99999999)}",
-            Password = Password,
-            PasswordConfirmation = Password,
-            FullName = fullName
-        });
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var user = (await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!;
-        return (user.Id, email);
-    }
-
-    private async Task<HttpClient> CreateOrganizationMemberClientAsync(Guid organizationId, string roleSlug)
-    {
-        var (memberId, email) = await RegisterUserAsync("Organization Member");
-
-        using (var scope = factory.Services.CreateScope())
-        {
-            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await RbacSeeder.SeedAsync(context);
-
-            var role = await context.Roles.SingleAsync(r => r.Slug == roleSlug);
-            context.OrganizationMembers.Add(OrganizationMember.Create(organizationId, memberId, role, SentinelActors.System));
-            await context.SaveChangesAsync();
-        }
-
-        var client = factory.CreateClient();
-        await LoginAsync(client, email);
-        return client;
-    }
-
-    private static async Task<T> ReadDataAsync<T>(HttpResponseMessage response) =>
-        (await response.Content.ReadFromJsonAsync<ApiResponse<T>>(JsonOptions))!.Data!;
 
     private Task<HttpResponseMessage> GetSummaryAsync(string queryString, HttpClient? client = null) =>
         (client ?? _client).GetAsync($"/api/dashboard/summary?{queryString}");
@@ -355,7 +286,7 @@ public class DashboardControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Summary_OrganizationStaff_SeesOnlyTheirOrganization()
     {
-        var staff = await CreateOrganizationMemberClientAsync(_otherOrganizationId, RoleSlugs.OrganizationStaff);
+        var staff = await factory.CreateOrganizationMemberClientAsync(_otherOrganizationId, RoleSlugs.OrganizationStaff);
 
         var own = await GetSummaryOkAsync($"organizationId={_otherOrganizationId}", staff);
         var other = await GetSummaryAsync($"organizationId={_organizationId}", staff);
@@ -368,9 +299,7 @@ public class DashboardControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Summary_UserWithoutPermission_Returns403()
     {
-        var (_, email) = await RegisterUserAsync("Plain User");
-        var client = factory.CreateClient();
-        await LoginAsync(client, email);
+        var (client, _) = await factory.RegisterAndLoginAsync("Plain User");
 
         var response = await GetSummaryAsync($"organizationId={_organizationId}", client);
 
@@ -433,7 +362,7 @@ public class DashboardControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Revenue_OrganizationOutOfScope_Returns404()
     {
-        var staff = await CreateOrganizationMemberClientAsync(_otherOrganizationId, RoleSlugs.OrganizationStaff);
+        var staff = await factory.CreateOrganizationMemberClientAsync(_otherOrganizationId, RoleSlugs.OrganizationStaff);
 
         var response = await staff.GetAsync($"/api/dashboard/revenue?organizationId={_organizationId}");
 

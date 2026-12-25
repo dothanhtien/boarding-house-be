@@ -1,16 +1,10 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
-using System.Text.Json.Serialization;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using BoardingHouse.Api.Common;
-using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.TenantPortal;
-using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Jobs;
 using BoardingHouse.Application.Services.PaymentGateways;
 using BoardingHouse.Application.Services.Security;
@@ -25,18 +19,13 @@ using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Infrastructure.Services.PaymentGateways;
 using BoardingHouse.Infrastructure.Services.PaymentGateways.VnPay;
 using BoardingHouse.IntegrationTests.Fixtures;
+using static BoardingHouse.IntegrationTests.Fixtures.TestJson;
 
 namespace BoardingHouse.IntegrationTests.Controllers;
 
 public class OnlinePaymentsIntegrationTests(PostgresApiFactory factory)
     : IClassFixture<PostgresApiFactory>, IAsyncLifetime
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
-    {
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
-    };
-
-    private const string Password = "password123";
     private const string MerchantCode = "TESTCODE";
     private const string Secret = "TESTSECRET0123456789";
 
@@ -63,34 +52,6 @@ public class OnlinePaymentsIntegrationTests(PostgresApiFactory factory)
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
-
-    private static string ExtractAccessTokenCookie(HttpResponseMessage response) =>
-        response.Headers.GetValues("Set-Cookie")
-            .Single(h => h.StartsWith("accessToken=", StringComparison.Ordinal))
-            .Split(';')[0]["accessToken=".Length..];
-
-    private async Task<(HttpClient Client, Guid UserId)> RegisterAndLoginAsync(
-        string fullName, WebApplicationFactory<Program>? host = null)
-    {
-        var email = $"user-{Guid.NewGuid():N}@test.com";
-        var client = (host ?? factory).CreateClient();
-        var registerResponse = await client.PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = email,
-            Phone = $"09{Random.Shared.Next(10000000, 99999999)}",
-            Password = Password,
-            PasswordConfirmation = Password,
-            FullName = fullName
-        });
-        var user = (await registerResponse.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!;
-
-        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest { Identifier = email, Password = Password });
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
-        return (client, user.Id);
-    }
-
-    private static async Task<T> ReadDataAsync<T>(HttpResponseMessage response) =>
-        (await response.Content.ReadFromJsonAsync<ApiResponse<T>>(JsonOptions))!.Data!;
 
     // An active lease of the room since 2026-01-01 with the tenant as representative, and its February invoice
     private async Task<Guid> SeedInvoiceAsync(Guid tenantId, InvoiceStatus status = InvoiceStatus.Pending, decimal paidAmount = 0)
@@ -155,7 +116,7 @@ public class OnlinePaymentsIntegrationTests(PostgresApiFactory factory)
     // A tenant with an unpaid 3,000,000 invoice, VNPay configured, and a checkout started
     private async Task<(HttpClient Client, Guid InvoiceId, Guid PaymentId)> StartCheckoutAsync()
     {
-        var (client, tenantId) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantId) = await factory.RegisterAndLoginAsync("Tenant A");
         var invoiceId = await SeedInvoiceAsync(tenantId);
         await ConfigureVnPayAsync();
         var checkout = await ReadDataAsync<MyOnlineCheckoutResponse>(await CheckoutAsync(client, invoiceId));
@@ -213,7 +174,7 @@ public class OnlinePaymentsIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetGateways_ActiveVnPay_ListsIt()
     {
-        var (client, tenantId) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantId) = await factory.RegisterAndLoginAsync("Tenant A");
         var invoiceId = await SeedInvoiceAsync(tenantId);
         await ConfigureVnPayAsync();
 
@@ -228,7 +189,7 @@ public class OnlinePaymentsIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetGateways_InactiveVnPay_ReturnsNone()
     {
-        var (client, tenantId) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantId) = await factory.RegisterAndLoginAsync("Tenant A");
         var invoiceId = await SeedInvoiceAsync(tenantId);
         await ConfigureVnPayAsync(isActive: false);
 
@@ -241,8 +202,8 @@ public class OnlinePaymentsIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetGateways_OtherTenantsInvoice_Returns404()
     {
-        var (client, _) = await RegisterAndLoginAsync("Tenant A");
-        var (_, tenantB) = await RegisterAndLoginAsync("Tenant B");
+        var (client, _) = await factory.RegisterAndLoginAsync("Tenant A");
+        var (_, tenantB) = await factory.RegisterAndLoginAsync("Tenant B");
         var invoiceId = await SeedInvoiceAsync(tenantB);
         await ConfigureVnPayAsync();
 
@@ -254,7 +215,7 @@ public class OnlinePaymentsIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Checkout_CreatesAPendingPaymentAndASignedUrl()
     {
-        var (client, tenantId) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantId) = await factory.RegisterAndLoginAsync("Tenant A");
         var invoiceId = await SeedInvoiceAsync(tenantId);
         await ConfigureVnPayAsync();
 
@@ -289,7 +250,7 @@ public class OnlinePaymentsIntegrationTests(PostgresApiFactory factory)
     public async Task Checkout_BehindTrustedProxy_SendsTheClientIpToVnPay()
     {
         await using var proxied = await factory.WithTrustedProxyAsync();
-        var (client, tenantId) = await RegisterAndLoginAsync("Tenant A", proxied);
+        var (client, tenantId) = await proxied.RegisterAndLoginAsync("Tenant A");
         client.DefaultRequestHeaders.ForwardedFor("203.0.113.7");
         var invoiceId = await SeedInvoiceAsync(tenantId);
         await ConfigureVnPayAsync();
@@ -303,7 +264,7 @@ public class OnlinePaymentsIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Checkout_Twice_ReturnsTheSamePayment()
     {
-        var (client, tenantId) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantId) = await factory.RegisterAndLoginAsync("Tenant A");
         var invoiceId = await SeedInvoiceAsync(tenantId);
         await ConfigureVnPayAsync();
 
@@ -317,7 +278,7 @@ public class OnlinePaymentsIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Checkout_TwoClicksAtOnce_CreateOnePayment()
     {
-        var (client, tenantId) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantId) = await factory.RegisterAndLoginAsync("Tenant A");
         var invoiceId = await SeedInvoiceAsync(tenantId);
         await ConfigureVnPayAsync();
 
@@ -333,7 +294,7 @@ public class OnlinePaymentsIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Checkout_CancelledInvoice_Returns409()
     {
-        var (client, tenantId) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantId) = await factory.RegisterAndLoginAsync("Tenant A");
         var invoiceId = await SeedInvoiceAsync(tenantId, InvoiceStatus.Cancelled);
         await ConfigureVnPayAsync();
 
@@ -346,7 +307,7 @@ public class OnlinePaymentsIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Checkout_PartiallyPaidInvoice_RequestsTheRemainingAmount()
     {
-        var (client, tenantId) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantId) = await factory.RegisterAndLoginAsync("Tenant A");
         var invoiceId = await SeedInvoiceAsync(tenantId, InvoiceStatus.Partial, paidAmount: 1_200_000m);
         await ConfigureVnPayAsync();
 
@@ -358,7 +319,7 @@ public class OnlinePaymentsIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Checkout_GatewayNotConfigured_Returns409()
     {
-        var (client, tenantId) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantId) = await factory.RegisterAndLoginAsync("Tenant A");
         var invoiceId = await SeedInvoiceAsync(tenantId);
 
         var response = await CheckoutAsync(client, invoiceId);
@@ -370,7 +331,7 @@ public class OnlinePaymentsIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Checkout_GatewayInactive_Returns409()
     {
-        var (client, tenantId) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantId) = await factory.RegisterAndLoginAsync("Tenant A");
         var invoiceId = await SeedInvoiceAsync(tenantId);
         await ConfigureVnPayAsync(isActive: false);
 
@@ -382,7 +343,7 @@ public class OnlinePaymentsIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Checkout_PaidInvoice_Returns409()
     {
-        var (client, tenantId) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantId) = await factory.RegisterAndLoginAsync("Tenant A");
         var invoiceId = await SeedInvoiceAsync(tenantId, InvoiceStatus.Paid, paidAmount: 3_000_000m);
         await ConfigureVnPayAsync();
 
@@ -394,8 +355,8 @@ public class OnlinePaymentsIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Checkout_OtherTenantsInvoice_Returns404()
     {
-        var (client, _) = await RegisterAndLoginAsync("Tenant A");
-        var (_, tenantB) = await RegisterAndLoginAsync("Tenant B");
+        var (client, _) = await factory.RegisterAndLoginAsync("Tenant A");
+        var (_, tenantB) = await factory.RegisterAndLoginAsync("Tenant B");
         var invoiceId = await SeedInvoiceAsync(tenantB);
         await ConfigureVnPayAsync();
 
@@ -407,7 +368,7 @@ public class OnlinePaymentsIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Checkout_WithoutGateway_Returns400()
     {
-        var (client, tenantId) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantId) = await factory.RegisterAndLoginAsync("Tenant A");
         var invoiceId = await SeedInvoiceAsync(tenantId);
 
         var response = await client.PostAsJsonAsync($"/api/me/invoices/{invoiceId}/online-payments", new { });
@@ -564,7 +525,7 @@ public class OnlinePaymentsIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Checkout_RecordsTheCredentialsVersionItWasSignedWith()
     {
-        var (client, tenantId) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantId) = await factory.RegisterAndLoginAsync("Tenant A");
         var invoiceId = await SeedInvoiceAsync(tenantId);
         await ConfigureVnPayAsync();
         await ChangeVnPaySecretAsync(SecondSecret);
@@ -578,7 +539,7 @@ public class OnlinePaymentsIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Checkout_ManualPaymentWaitingForStaff_Returns409()
     {
-        var (client, tenantId) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantId) = await factory.RegisterAndLoginAsync("Tenant A");
         var invoiceId = await SeedInvoiceAsync(tenantId);
         await ConfigureVnPayAsync();
         await ExecuteAsync(async c =>
@@ -892,7 +853,7 @@ public class OnlinePaymentsIntegrationTests(PostgresApiFactory factory)
     public async Task Return_ForAnotherTenantsPayment_Returns404AndWritesNothing()
     {
         var (_, invoiceId, paymentId) = await StartCheckoutAsync();
-        var (other, _) = await RegisterAndLoginAsync("Tenant B");
+        var (other, _) = await factory.RegisterAndLoginAsync("Tenant B");
 
         var response = await SendReturnAsync(other, ReturnParams(IpnFields(paymentId), invoiceId));
 

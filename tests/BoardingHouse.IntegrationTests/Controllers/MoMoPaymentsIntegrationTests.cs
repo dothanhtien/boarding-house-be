@@ -1,15 +1,10 @@
 using System.Globalization;
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using BoardingHouse.Api.Common;
-using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.TenantPortal;
-using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Jobs;
 using BoardingHouse.Application.Services.PaymentGateways;
 using BoardingHouse.Application.Services.Security;
@@ -24,19 +19,13 @@ using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Infrastructure.Services.PaymentGateways;
 using BoardingHouse.Infrastructure.Services.PaymentGateways.MoMo;
 using BoardingHouse.IntegrationTests.Fixtures;
+using static BoardingHouse.IntegrationTests.Fixtures.TestJson;
 
 namespace BoardingHouse.IntegrationTests.Controllers;
 
 public class MoMoPaymentsIntegrationTests(PostgresApiFactory factory)
     : IClassFixture<PostgresApiFactory>, IAsyncLifetime
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
-    {
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
-    };
-
-    private const string Password = "password123";
-
     private Guid _staffId;
     private Guid _organizationId;
     private Guid _roomId;
@@ -60,33 +49,6 @@ public class MoMoPaymentsIntegrationTests(PostgresApiFactory factory)
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
-
-    private static string ExtractAccessTokenCookie(HttpResponseMessage response) =>
-        response.Headers.GetValues("Set-Cookie")
-            .Single(h => h.StartsWith("accessToken=", StringComparison.Ordinal))
-            .Split(';')[0]["accessToken=".Length..];
-
-    private async Task<(HttpClient Client, Guid UserId)> RegisterAndLoginAsync(string fullName)
-    {
-        var email = $"user-{Guid.NewGuid():N}@test.com";
-        var client = factory.CreateClient();
-        var registerResponse = await client.PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = email,
-            Phone = $"09{Random.Shared.Next(10000000, 99999999)}",
-            Password = Password,
-            PasswordConfirmation = Password,
-            FullName = fullName
-        });
-        var user = (await registerResponse.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!;
-
-        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest { Identifier = email, Password = Password });
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
-        return (client, user.Id);
-    }
-
-    private static async Task<T> ReadDataAsync<T>(HttpResponseMessage response) =>
-        (await response.Content.ReadFromJsonAsync<ApiResponse<T>>(JsonOptions))!.Data!;
 
     // An active lease of the room since 2026-01-01 with the tenant as representative, and its February invoice
     private async Task<Guid> SeedInvoiceAsync(Guid tenantId, InvoiceStatus status = InvoiceStatus.Pending, decimal paidAmount = 0)
@@ -162,7 +124,7 @@ public class MoMoPaymentsIntegrationTests(PostgresApiFactory factory)
     // A tenant with an unpaid 3,000,000 invoice, MoMo configured, and a checkout started
     private async Task<(HttpClient Client, Guid InvoiceId, Guid PaymentId)> StartCheckoutAsync()
     {
-        var (client, tenantId) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantId) = await factory.RegisterAndLoginAsync("Tenant A");
         var invoiceId = await SeedInvoiceAsync(tenantId);
         await ConfigureMoMoAsync();
         var checkout = await ReadDataAsync<MyOnlineCheckoutResponse>(await CheckoutAsync(client, invoiceId));
@@ -230,7 +192,7 @@ public class MoMoPaymentsIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetGateways_MoMoAndVnPayConfigured_ListsBoth()
     {
-        var (client, tenantId) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantId) = await factory.RegisterAndLoginAsync("Tenant A");
         var invoiceId = await SeedInvoiceAsync(tenantId);
         await ConfigureMoMoAsync();
         await ConfigureAsync(PaymentGateway.VnPay, "TESTCODE", "TESTSECRET0123456789");
@@ -244,7 +206,7 @@ public class MoMoPaymentsIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Checkout_SendsASignedOrderToMoMoAndReturnsItsPayUrl()
     {
-        var (client, tenantId) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantId) = await factory.RegisterAndLoginAsync("Tenant A");
         var invoiceId = await SeedInvoiceAsync(tenantId);
         await ConfigureMoMoAsync();
 
@@ -289,7 +251,7 @@ public class MoMoPaymentsIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Checkout_MoMoRefuses_VoidsThePaymentAndReturns502()
     {
-        var (client, tenantId) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantId) = await factory.RegisterAndLoginAsync("Tenant A");
         var invoiceId = await SeedInvoiceAsync(tenantId);
         await ConfigureMoMoAsync();
         factory.MoMo.Mode = FakeMoMoMode.Refuse;
@@ -310,7 +272,7 @@ public class MoMoPaymentsIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Checkout_MoMoTimesOut_KeepsThePaymentPendingAndReturns502()
     {
-        var (client, tenantId) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantId) = await factory.RegisterAndLoginAsync("Tenant A");
         var invoiceId = await SeedInvoiceAsync(tenantId);
         await ConfigureMoMoAsync();
         factory.MoMo.Mode = FakeMoMoMode.Timeout;
@@ -330,7 +292,7 @@ public class MoMoPaymentsIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Checkout_MoMoNotConfigured_Returns409()
     {
-        var (client, tenantId) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantId) = await factory.RegisterAndLoginAsync("Tenant A");
         var invoiceId = await SeedInvoiceAsync(tenantId);
         await ConfigureAsync(PaymentGateway.VnPay, "TESTCODE", "TESTSECRET0123456789");
 
@@ -343,7 +305,7 @@ public class MoMoPaymentsIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Checkout_WhileAVnPayPaymentIsPending_Returns409()
     {
-        var (client, tenantId) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantId) = await factory.RegisterAndLoginAsync("Tenant A");
         var invoiceId = await SeedInvoiceAsync(tenantId);
         await ConfigureMoMoAsync();
         await ConfigureAsync(PaymentGateway.VnPay, "TESTCODE", "TESTSECRET0123456789");
@@ -522,7 +484,7 @@ public class MoMoPaymentsIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Checkout_InvoiceAboveMoMosLimit_VoidsThePaymentWithoutCallingMoMo()
     {
-        var (client, tenantId) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantId) = await factory.RegisterAndLoginAsync("Tenant A");
         var invoiceId = await SeedInvoiceAsync(tenantId);
         await ExecuteAsync(c => c.Database.ExecuteSqlAsync(
             $"UPDATE invoices SET subtotal = 60000000, total_amount = 60000000 WHERE id = {invoiceId}"));
@@ -542,7 +504,7 @@ public class MoMoPaymentsIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Checkout_MoMoTurnedOff_Returns409WithoutCallingMoMo()
     {
-        var (client, tenantId) = await RegisterAndLoginAsync("Tenant A");
+        var (client, tenantId) = await factory.RegisterAndLoginAsync("Tenant A");
         var invoiceId = await SeedInvoiceAsync(tenantId);
         await ConfigureMoMoAsync();
         await ExecuteAsync(c => c.Database.ExecuteSqlAsync(
@@ -600,7 +562,7 @@ public class MoMoPaymentsIntegrationTests(PostgresApiFactory factory)
     public async Task Checkout_WithWalletOnlyConfigured_SendsItSigned()
     {
         using var walletFactory = await factory.WithWebHostBuilderAsync(b => b.UseSetting("MoMo:RequestType", "captureWallet"));
-        var (tenantClient, tenantId) = await RegisterAndLoginAsync("Tenant A");
+        var (tenantClient, tenantId) = await factory.RegisterAndLoginAsync("Tenant A");
         var invoiceId = await SeedInvoiceAsync(tenantId);
         await ConfigureMoMoAsync();
         // Same database, Redis and JWT secret: the token from the main host is valid on the derived one

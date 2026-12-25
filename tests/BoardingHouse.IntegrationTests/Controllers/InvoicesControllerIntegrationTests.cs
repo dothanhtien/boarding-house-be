@@ -1,33 +1,27 @@
 using System.Globalization;
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using BoardingHouse.IntegrationTests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using BoardingHouse.Api.Common;
 using BoardingHouse.Infrastructure.Persistence;
-using BoardingHouse.Infrastructure.Persistence.Seed;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Identity;
 using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Domain.Utilities;
 using BoardingHouse.Domain.Invoicing;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.Listing;
-using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Invoices;
 using BoardingHouse.Application.DTOs.Leases;
 using BoardingHouse.Application.DTOs.Organizations;
 using BoardingHouse.Application.DTOs.Properties;
-using BoardingHouse.Application.DTOs.Rooms;
-using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.DTOs.UtilityReadings;
 using BoardingHouse.Application.DTOs.UtilityServices;
 using BoardingHouse.Application.Jobs;
 using BoardingHouse.Application.Repositories;
+using static BoardingHouse.IntegrationTests.Fixtures.TestJson;
 
 namespace BoardingHouse.IntegrationTests.Controllers;
 
@@ -35,14 +29,6 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     : IClassFixture<PostgresApiFactory>, IAsyncLifetime
 {
     private readonly HttpClient _client = factory.CreateClient();
-
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
-    {
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
-    };
-
-    private const string ActorEmail = "invoice-actor@test.com";
-    private const string Password = "password123";
 
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
     private static DateOnly CurrentMonth => BillingMonth.Of(Today).FirstDay;
@@ -58,67 +44,13 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task InitializeAsync()
     {
         await factory.ResetAsync();
-        await AuthenticateAsync();
-        _organizationId = await CreateOrganizationAsync("Invoice Org");
-        _propertyId = await CreatePropertyAsync(_organizationId, "Invoice Property");
-        _roomId = await CreateRoomAsync(_propertyId, "101");
+        _actorId = await factory.LoginAsPlatformAdminAsync(_client);
+        _organizationId = await _client.CreateOrganizationAsync("Invoice Org", _actorId);
+        _propertyId = await _client.CreatePropertyAsync(_organizationId, "Invoice Property");
+        _roomId = await _client.CreateRoomAsync(_propertyId, "101");
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
-
-    private static string ExtractAccessTokenCookie(HttpResponseMessage response)
-    {
-        var setCookieHeader = response.Headers.GetValues("Set-Cookie")
-            .Single(h => h.StartsWith("accessToken=", StringComparison.Ordinal));
-
-        return setCookieHeader.Split(';')[0]["accessToken=".Length..];
-    }
-
-    private async Task AuthenticateAsync()
-    {
-        var registerResponse = await _client.PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = ActorEmail,
-            Phone = "0900000093",
-            Password = Password,
-            PasswordConfirmation = Password,
-            FullName = "Invoice Actor"
-        });
-        var actor = (await registerResponse.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())?.Data;
-
-        await factory.GrantPlatformAdminRoleAsync(actor!.Id);
-
-        var loginResponse = await _client.PostAsJsonAsync("/api/auth/login", new LoginRequest { Identifier = ActorEmail, Password = Password });
-        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
-        _actorId = actor.Id;
-    }
-
-    private async Task<Guid> CreateOrganizationAsync(string name)
-    {
-        var response = await _client.PostAsJsonAsync("/api/organizations", new CreateOrganizationRequest { Name = name, OwnerId = _actorId });
-        return (await response.Content.ReadFromJsonAsync<ApiResponse<OrganizationResponse>>())!.Data!.Id;
-    }
-
-    private async Task<Guid> CreatePropertyAsync(Guid organizationId, string name)
-    {
-        var response = await _client.PostAsJsonAsync("/api/properties", new CreatePropertyRequest { OrganizationId = organizationId, Name = name });
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<ApiResponse<PropertyResponse>>())!.Data!.Id;
-    }
-
-    private async Task<Guid> CreateRoomAsync(Guid propertyId, string roomNumber)
-    {
-        var response = await _client.PostAsJsonAsync("/api/rooms", new CreateRoomRequest
-        {
-            PropertyId = propertyId,
-            RoomNumber = roomNumber,
-            MonthlyRent = 3_000_000,
-            DepositAmount = 2_000_000,
-            Capacity = 3
-        }, JsonOptions);
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<ApiResponse<RoomResponse>>(JsonOptions))!.Data!.Id;
-    }
 
     private async Task<UtilityServiceResponse> CreateUtilityServiceAsync(
         string name, decimal defaultUnitPrice, UtilityBillingMethod billingMethod, string unit)
@@ -135,20 +67,6 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
         }, JsonOptions);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<ApiResponse<UtilityServiceResponse>>(JsonOptions))!.Data!;
-    }
-
-    private async Task<Guid> CreateTenantUserAsync()
-    {
-        var response = await factory.CreateClient().PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = $"tenant-{Guid.NewGuid():N}@test.com",
-            Phone = $"09{Random.Shared.Next(10000000, 99999999)}",
-            Password = Password,
-            PasswordConfirmation = Password,
-            FullName = "Tenant"
-        });
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!.Id;
     }
 
     // Created + activated, starting on the 1st of the month before (startDate)
@@ -186,7 +104,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
             BillingDay = billingDay,
             MonthlyRent = monthlyRent,
             DepositAmount = depositAmount,
-            Tenants = [new CreateLeaseTenantRequest { UserId = await CreateTenantUserAsync(), IsRepresentative = true }],
+            Tenants = [new CreateLeaseTenantRequest { UserId = (await factory.RegisterUserAsync("Tenant")).UserId, IsRepresentative = true }],
             UtilityServices = (serviceIds ?? []).Select(id => new CreateLeaseUtilityServiceRequest { ServiceId = id }).ToList()
         }, JsonOptions);
         Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
@@ -250,15 +168,6 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
         return await ReadDataAsync<InvoicePreviewResponse>(response);
     }
 
-    private static async Task<T> ReadDataAsync<T>(HttpResponseMessage response) =>
-        (await response.Content.ReadFromJsonAsync<ApiResponse<T>>(JsonOptions))!.Data!;
-
-    private static async Task<JsonElement> ReadErrorsAsync(HttpResponseMessage response)
-    {
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        return document.RootElement.GetProperty("errors").Clone();
-    }
-
     private Task<HttpResponseMessage> CreateAsync(CreateInvoiceRequest request, HttpClient? client = null) =>
         (client ?? _client).PostAsJsonAsync("/api/invoices", request, JsonOptions);
 
@@ -309,67 +218,6 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
             await context.InvoiceNumberSequences.CountAsync());
     }
 
-    private async Task<HttpClient> LoginAsync(string email)
-    {
-        var client = factory.CreateClient();
-        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest { Identifier = email, Password = Password });
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
-        return client;
-    }
-
-    private async Task<(Guid UserId, string Email)> RegisterUserAsync(string fullName)
-    {
-        var email = $"user-{Guid.NewGuid():N}@test.com";
-        var response = await factory.CreateClient().PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = email,
-            Phone = $"09{Random.Shared.Next(10000000, 99999999)}",
-            Password = Password,
-            PasswordConfirmation = Password,
-            FullName = fullName
-        });
-        var user = (await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!;
-        return (user.Id, email);
-    }
-
-    private async Task<HttpClient> CreateOtherOrganizationMemberClientAsync()
-    {
-        var (memberId, email) = await RegisterUserAsync("Other Org Member");
-
-        using (var scope = factory.Services.CreateScope())
-        {
-            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await RbacSeeder.SeedAsync(context);
-
-            var organization = TestEntities.New<Organization>(new { Name = $"Other Org {Guid.NewGuid()}", CreatedBy = SentinelActors.System });
-            context.Organizations.Add(organization);
-            await context.SaveChangesAsync();
-
-            var role = await context.Roles.SingleAsync(r => r.Slug == RoleSlugs.OrganizationAdmin);
-            context.OrganizationMembers.Add(OrganizationMember.Create(organization.Id, memberId, role, SentinelActors.System));
-            await context.SaveChangesAsync();
-        }
-
-        return await LoginAsync(email);
-    }
-
-    private async Task<HttpClient> CreateOrganizationMemberClientAsync(Guid organizationId, string roleSlug = RoleSlugs.OrganizationStaff)
-    {
-        var (memberId, email) = await RegisterUserAsync("Organization Member");
-
-        using (var scope = factory.Services.CreateScope())
-        {
-            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await RbacSeeder.SeedAsync(context);
-
-            var role = await context.Roles.SingleAsync(r => r.Slug == roleSlug);
-            context.OrganizationMembers.Add(OrganizationMember.Create(organizationId, memberId, role, SentinelActors.System));
-            await context.SaveChangesAsync();
-        }
-
-        return await LoginAsync(email);
-    }
-
     private Task<HttpResponseMessage> ListAsync(string queryString = "", HttpClient? client = null) =>
         (client ?? _client).GetAsync($"/api/invoices{queryString}");
 
@@ -403,14 +251,14 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
 
     private async Task<ListData> CreateListDataAsync()
     {
-        var secondPropertyId = await CreatePropertyAsync(_organizationId, "Second Property");
+        var secondPropertyId = await _client.CreatePropertyAsync(_organizationId, "Second Property");
         var lease101 = await CreateActiveLeaseAsync(monthlyRent: 3_000_000);
-        var lease102 = await CreateActiveLeaseAsync(monthlyRent: 2_000_000, roomId: await CreateRoomAsync(_propertyId, "102"));
-        var lease201 = await CreateActiveLeaseAsync(monthlyRent: 4_000_000, roomId: await CreateRoomAsync(secondPropertyId, "201"));
+        var lease102 = await CreateActiveLeaseAsync(monthlyRent: 2_000_000, roomId: await _client.CreateRoomAsync(_propertyId, "102"));
+        var lease201 = await CreateActiveLeaseAsync(monthlyRent: 4_000_000, roomId: await _client.CreateRoomAsync(secondPropertyId, "201"));
 
-        var otherOrganizationId = await CreateOrganizationAsync("Other Invoice Org");
-        var otherPropertyId = await CreatePropertyAsync(otherOrganizationId, "Other Invoice Property");
-        var otherLease = await CreateActiveLeaseAsync(monthlyRent: 1_000_000, roomId: await CreateRoomAsync(otherPropertyId, "301"));
+        var otherOrganizationId = await _client.CreateOrganizationAsync("Other Invoice Org", _actorId);
+        var otherPropertyId = await _client.CreatePropertyAsync(otherOrganizationId, "Other Invoice Property");
+        var otherLease = await CreateActiveLeaseAsync(monthlyRent: 1_000_000, roomId: await _client.CreateRoomAsync(otherPropertyId, "301"));
 
         var current101 = await CreateOkAsync(Request(lease101.Id));
         var current102 = await CreateOkAsync(Request(lease102.Id));
@@ -430,12 +278,6 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
         var response = await PatchAsync(id, request);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return await ReadDataAsync<InvoiceDetailResponse>(response);
-    }
-
-    private static async Task<string?> ReadTitleAsync(HttpResponseMessage response)
-    {
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        return document.RootElement.GetProperty("title").GetString();
     }
 
     private async Task<InvoiceDetailResponse> GetOkAsync(Guid id)
@@ -459,23 +301,6 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     {
         using var scope = factory.Services.CreateScope();
         return await scope.ServiceProvider.GetRequiredService<AppDbContext>().InvoiceItems.CountAsync(i => i.InvoiceId == invoiceId);
-    }
-
-    private async Task<HttpClient> CreatePlatformStaffClientAsync()
-    {
-        var (userId, email) = await RegisterUserAsync("Platform Staff");
-
-        using (var scope = factory.Services.CreateScope())
-        {
-            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await RbacSeeder.SeedAsync(context);
-
-            var role = await context.Roles.SingleAsync(r => r.Slug == RoleSlugs.PlatformStaff);
-            context.UserRoles.Add(UserRole.Create(userId, role, SentinelActors.System));
-            await context.SaveChangesAsync();
-        }
-
-        return await LoginAsync(email);
     }
 
     private Task<HttpResponseMessage> CancelAsync(Guid id, string reason = "Wrong meter reading", HttpClient? client = null) =>
@@ -662,7 +487,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task Preview_LeaseOfAnotherOrganization_ReturnsNotFound()
     {
         var lease = await CreateActiveLeaseAsync();
-        var otherClient = await CreateOtherOrganizationMemberClientAsync();
+        var (otherClient, _) = await factory.CreateOtherOrganizationMemberClientAsync();
 
         var response = await PreviewAsync(Request(lease.Id), otherClient);
 
@@ -699,7 +524,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task Preview_WithoutInvoiceCreatePermission_ReturnsForbidden()
     {
         var lease = await CreateActiveLeaseAsync();
-        var staffClient = await CreatePlatformStaffClientAsync();
+        var staffClient = await factory.CreatePlatformStaffClientAsync();
 
         var response = await PreviewAsync(Request(lease.Id), staffClient);
 
@@ -832,7 +657,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task Create_LeaseOfAnotherOrganization_ReturnsNotFound()
     {
         var lease = await CreateActiveLeaseAsync();
-        var otherClient = await CreateOtherOrganizationMemberClientAsync();
+        var (otherClient, _) = await factory.CreateOtherOrganizationMemberClientAsync();
 
         var response = await CreateAsync(Request(lease.Id), otherClient);
 
@@ -844,7 +669,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task Create_WithoutInvoiceCreatePermission_ReturnsForbidden()
     {
         var lease = await CreateActiveLeaseAsync();
-        var staffClient = await CreatePlatformStaffClientAsync();
+        var staffClient = await factory.CreatePlatformStaffClientAsync();
 
         var response = await CreateAsync(Request(lease.Id), staffClient);
 
@@ -855,7 +680,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task Create_TwoLeasesOfTheOrganizationInTheSameMonth_NumbersThemInOrder()
     {
         var first = await CreateActiveLeaseAsync();
-        var second = await CreateActiveLeaseAsync(roomId: await CreateRoomAsync(_propertyId, "102"));
+        var second = await CreateActiveLeaseAsync(roomId: await _client.CreateRoomAsync(_propertyId, "102"));
 
         var firstInvoice = await CreateOkAsync(Request(first.Id));
         var secondInvoice = await CreateOkAsync(Request(second.Id));
@@ -879,9 +704,9 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Create_AnotherOrganization_StartsNumberingAgain()
     {
-        var otherOrganizationId = await CreateOrganizationAsync("Other Invoice Org");
-        var otherPropertyId = await CreatePropertyAsync(otherOrganizationId, "Other Invoice Property");
-        var otherLease = await CreateActiveLeaseAsync(roomId: await CreateRoomAsync(otherPropertyId, "201"));
+        var otherOrganizationId = await _client.CreateOrganizationAsync("Other Invoice Org", _actorId);
+        var otherPropertyId = await _client.CreatePropertyAsync(otherOrganizationId, "Other Invoice Property");
+        var otherLease = await CreateActiveLeaseAsync(roomId: await _client.CreateRoomAsync(otherPropertyId, "201"));
         var lease = await CreateActiveLeaseAsync();
 
         var invoice = await CreateOkAsync(Request(lease.Id));
@@ -897,7 +722,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     {
         var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
         var withoutReading = await CreateActiveLeaseAsync([electricity.Id]);
-        var lease = await CreateActiveLeaseAsync(roomId: await CreateRoomAsync(_propertyId, "102"));
+        var lease = await CreateActiveLeaseAsync(roomId: await _client.CreateRoomAsync(_propertyId, "102"));
 
         Assert.Equal(HttpStatusCode.BadRequest, (await CreateAsync(Request(withoutReading.Id))).StatusCode);
         var invoice = await CreateOkAsync(Request(lease.Id));
@@ -1027,7 +852,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     {
         var lease = await CreateActiveLeaseAsync();
         var invoice = await CreateOkAsync(Request(lease.Id));
-        var otherClient = await CreateOtherOrganizationMemberClientAsync();
+        var (otherClient, _) = await factory.CreateOtherOrganizationMemberClientAsync();
 
         var response = await GetAsync(invoice.Id, otherClient);
 
@@ -1039,7 +864,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     {
         var lease = await CreateActiveLeaseAsync();
         var invoice = await CreateOkAsync(Request(lease.Id));
-        var staffClient = await CreatePlatformStaffClientAsync();
+        var staffClient = await factory.CreatePlatformStaffClientAsync();
 
         var response = await GetAsync(invoice.Id, staffClient);
 
@@ -1361,7 +1186,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task GetAll_OrganizationMember_SeesOnlyItsOrganization()
     {
         var data = await CreateListDataAsync();
-        var memberClient = await CreateOrganizationMemberClientAsync(_organizationId);
+        var memberClient = await factory.CreateOrganizationMemberClientAsync(_organizationId);
 
         var page = await ListOkAsync(client: memberClient);
 
@@ -1374,7 +1199,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task GetAll_OrganizationMember_FilterByItsOrganization_ReturnsOk()
     {
         await CreateListDataAsync();
-        var memberClient = await CreateOrganizationMemberClientAsync(_organizationId, RoleSlugs.OrganizationAdmin);
+        var memberClient = await factory.CreateOrganizationMemberClientAsync(_organizationId, RoleSlugs.OrganizationAdmin);
 
         var page = await ListOkAsync($"?organizationId={_organizationId}", memberClient);
 
@@ -1385,7 +1210,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task GetAll_MemberOfAnotherOrganization_SeesNoneOfThisOrganizationInvoices()
     {
         await CreateListDataAsync();
-        var otherClient = await CreateOtherOrganizationMemberClientAsync();
+        var (otherClient, _) = await factory.CreateOtherOrganizationMemberClientAsync();
 
         var page = await ListOkAsync(client: otherClient);
 
@@ -1397,7 +1222,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task GetAll_OrganizationIdOfAnotherOrganization_ReturnsNotFound()
     {
         await CreateListDataAsync();
-        var otherClient = await CreateOtherOrganizationMemberClientAsync();
+        var (otherClient, _) = await factory.CreateOtherOrganizationMemberClientAsync();
 
         var response = await ListAsync($"?organizationId={_organizationId}", otherClient);
 
@@ -1408,7 +1233,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task GetAll_OrganizationHeaderOfAnotherOrganization_ReturnsNotFound()
     {
         await CreateListDataAsync();
-        var otherClient = await CreateOtherOrganizationMemberClientAsync();
+        var (otherClient, _) = await factory.CreateOtherOrganizationMemberClientAsync();
         using var request = new HttpRequestMessage(HttpMethod.Get, "/api/invoices");
         request.Headers.Add("X-Organization-Id", _organizationId.ToString());
 
@@ -1421,7 +1246,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task GetAll_OrganizationMember_FilterByPropertyOfAnotherOrganization_ReturnsEmpty()
     {
         var data = await CreateListDataAsync();
-        var memberClient = await CreateOrganizationMemberClientAsync(_organizationId);
+        var memberClient = await factory.CreateOrganizationMemberClientAsync(_organizationId);
 
         var page = await ListOkAsync($"?propertyId={data.OtherPropertyId}", memberClient);
 
@@ -1432,7 +1257,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task GetAll_PlatformStaff_ReturnsOk()
     {
         await CreateListDataAsync();
-        var staffClient = await CreatePlatformStaffClientAsync();
+        var staffClient = await factory.CreatePlatformStaffClientAsync();
 
         var page = await ListOkAsync(client: staffClient);
 
@@ -1442,8 +1267,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetAll_WithoutInvoiceReadPermission_ReturnsForbidden()
     {
-        var (_, email) = await RegisterUserAsync("No Role");
-        var client = await LoginAsync(email);
+        var (client, _) = await factory.RegisterAndLoginAsync("No Role");
 
         var response = await ListAsync(client: client);
 
@@ -1670,7 +1494,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task Patch_ItemOfAnotherInvoice_ReturnsNotFound()
     {
         var created = await CreateEditableInvoiceAsync();
-        var otherLease = await CreateActiveLeaseAsync(roomId: await CreateRoomAsync(_propertyId, "102"));
+        var otherLease = await CreateActiveLeaseAsync(roomId: await _client.CreateRoomAsync(_propertyId, "102"));
         var other = await CreateOkAsync(Request(otherLease.Id) with
         {
             CustomItems = [new CreateInvoiceCustomItemRequest { Description = "Other", UnitPrice = 10_000 }]
@@ -1865,7 +1689,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task Patch_InvoiceOfAnotherOrganization_ReturnsNotFound()
     {
         var created = await CreateEditableInvoiceAsync();
-        var otherClient = await CreateOtherOrganizationMemberClientAsync();
+        var (otherClient, _) = await factory.CreateOtherOrganizationMemberClientAsync();
 
         var response = await PatchAsync(created.Id, new UpdateInvoiceRequest { Notes = "Hacked" }, otherClient);
 
@@ -1877,7 +1701,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task Patch_OrganizationStaff_ReturnsOk()
     {
         var created = await CreateEditableInvoiceAsync();
-        var memberClient = await CreateOrganizationMemberClientAsync(_organizationId);
+        var memberClient = await factory.CreateOrganizationMemberClientAsync(_organizationId);
 
         var response = await PatchAsync(created.Id, new UpdateInvoiceRequest { Notes = "By staff" }, memberClient);
 
@@ -1889,7 +1713,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task Patch_PlatformStaff_ReturnsForbidden()
     {
         var created = await CreateEditableInvoiceAsync();
-        var staffClient = await CreatePlatformStaffClientAsync();
+        var staffClient = await factory.CreatePlatformStaffClientAsync();
 
         var response = await PatchAsync(created.Id, new UpdateInvoiceRequest { Notes = "x" }, staffClient);
 
@@ -2028,7 +1852,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task Cancel_OrganizationAdmin_ReturnsOk()
     {
         var created = await CreateEditableInvoiceAsync();
-        var adminClient = await CreateOrganizationMemberClientAsync(_organizationId, RoleSlugs.OrganizationAdmin);
+        var adminClient = await factory.CreateOrganizationMemberClientAsync(_organizationId, RoleSlugs.OrganizationAdmin);
 
         var response = await CancelAsync(created.Id, client: adminClient);
 
@@ -2040,7 +1864,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task Cancel_OrganizationStaff_ReturnsForbidden()
     {
         var created = await CreateEditableInvoiceAsync();
-        var staffClient = await CreateOrganizationMemberClientAsync(_organizationId);
+        var staffClient = await factory.CreateOrganizationMemberClientAsync(_organizationId);
 
         var response = await CancelAsync(created.Id, client: staffClient);
 
@@ -2052,7 +1876,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task Cancel_PlatformStaff_ReturnsForbidden()
     {
         var created = await CreateEditableInvoiceAsync();
-        var staffClient = await CreatePlatformStaffClientAsync();
+        var staffClient = await factory.CreatePlatformStaffClientAsync();
 
         var response = await CancelAsync(created.Id, client: staffClient);
 
@@ -2064,7 +1888,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task Cancel_InvoiceOfAnotherOrganization_ReturnsNotFound()
     {
         var created = await CreateEditableInvoiceAsync();
-        var otherClient = await CreateOtherOrganizationMemberClientAsync();
+        var (otherClient, _) = await factory.CreateOtherOrganizationMemberClientAsync();
 
         var response = await CancelAsync(created.Id, client: otherClient);
 
@@ -2152,7 +1976,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task GetStatusHistories_PlatformStaff_ReturnsOk()
     {
         var created = await CreateEditableInvoiceAsync();
-        var staffClient = await CreatePlatformStaffClientAsync();
+        var staffClient = await factory.CreatePlatformStaffClientAsync();
 
         Assert.Single(await ListStatusHistoriesOkAsync(created.Id, staffClient));
     }
@@ -2161,7 +1985,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task GetStatusHistories_OrganizationStaff_ReturnsOk()
     {
         var created = await CreateEditableInvoiceAsync();
-        var staffClient = await CreateOrganizationMemberClientAsync(_organizationId);
+        var staffClient = await factory.CreateOrganizationMemberClientAsync(_organizationId);
 
         Assert.Single(await ListStatusHistoriesOkAsync(created.Id, staffClient));
     }
@@ -2170,7 +1994,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task GetStatusHistories_InvoiceOfAnotherOrganization_ReturnsNotFound()
     {
         var created = await CreateEditableInvoiceAsync();
-        var otherClient = await CreateOtherOrganizationMemberClientAsync();
+        var (otherClient, _) = await factory.CreateOtherOrganizationMemberClientAsync();
 
         var response = await ListStatusHistoriesAsync(created.Id, otherClient);
 
@@ -2340,7 +2164,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task ListIdsToMarkOverdueAsync_ReturnsUnpaidPastDueInvoicesByDueDate()
     {
         var lease = await CreateActiveLeaseAsync();
-        var otherLease = await CreateActiveLeaseAsync(roomId: await CreateRoomAsync(_propertyId, "102"));
+        var otherLease = await CreateActiveLeaseAsync(roomId: await _client.CreateRoomAsync(_propertyId, "102"));
         var pendingLate = await CreateOkAsync(Request(lease.Id));
         var partialLater = await CreateOkAsync(Request(lease.Id, PreviousMonth));
         var dueToday = await CreateOkAsync(Request(otherLease.Id));
@@ -2541,8 +2365,8 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     {
         var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
         var missingReading = await CreateActiveLeaseAsync([electricity.Id]);
-        var room102 = await CreateActiveLeaseAsync(roomId: await CreateRoomAsync(_propertyId, "102"));
-        var room103 = await CreateActiveLeaseAsync(roomId: await CreateRoomAsync(_propertyId, "103"));
+        var room102 = await CreateActiveLeaseAsync(roomId: await _client.CreateRoomAsync(_propertyId, "102"));
+        var room103 = await CreateActiveLeaseAsync(roomId: await _client.CreateRoomAsync(_propertyId, "103"));
         return (missingReading, room102, room103);
     }
 
@@ -2598,7 +2422,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GenerateForProperty_NumbersTheInvoicesInRoomOrderAsTheActor()
     {
-        var room102 = await CreateActiveLeaseAsync(roomId: await CreateRoomAsync(_propertyId, "102"));
+        var room102 = await CreateActiveLeaseAsync(roomId: await _client.CreateRoomAsync(_propertyId, "102"));
         var room101 = await CreateActiveLeaseAsync();
 
         await GenerateForPropertyOkAsync();
@@ -2830,8 +2654,8 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GenerateForProperty_LeaseOfAnotherProperty_IsNotBilled()
     {
-        var otherPropertyId = await CreatePropertyAsync(_organizationId, "Other Property");
-        var otherLease = await CreateActiveLeaseAsync(roomId: await CreateRoomAsync(otherPropertyId, "201"));
+        var otherPropertyId = await _client.CreatePropertyAsync(_organizationId, "Other Property");
+        var otherLease = await CreateActiveLeaseAsync(roomId: await _client.CreateRoomAsync(otherPropertyId, "201"));
 
         var run = await GenerateForPropertyOkAsync();
 
@@ -2860,7 +2684,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task GenerateForProperty_PropertyOfAnotherOrganization_ReturnsNotFound()
     {
         await CreateActiveLeaseAsync();
-        var otherClient = await CreateOtherOrganizationMemberClientAsync();
+        var (otherClient, _) = await factory.CreateOtherOrganizationMemberClientAsync();
 
         var response = await GenerateForPropertyAsync(_propertyId, client: otherClient);
 
@@ -2872,7 +2696,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task GenerateForProperty_OrganizationStaff_ReturnsOk()
     {
         await CreateActiveLeaseAsync();
-        var staffClient = await CreateOrganizationMemberClientAsync(_organizationId);
+        var staffClient = await factory.CreateOrganizationMemberClientAsync(_organizationId);
 
         var response = await GenerateForPropertyAsync(_propertyId, client: staffClient);
 
@@ -2883,7 +2707,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GenerateForProperty_WithoutInvoiceCreatePermission_ReturnsForbidden()
     {
-        var platformStaffClient = await CreatePlatformStaffClientAsync();
+        var platformStaffClient = await factory.CreatePlatformStaffClientAsync();
 
         var response = await GenerateForPropertyAsync(_propertyId, client: platformStaffClient);
 
@@ -2946,7 +2770,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     {
         await GenerateForPropertyOkAsync();
         var nextMonth = await GenerateForPropertyOkAsync(CurrentMonth.AddMonths(1));
-        var otherPropertyId = await CreatePropertyAsync(_organizationId, "Other Property");
+        var otherPropertyId = await _client.CreatePropertyAsync(_organizationId, "Other Property");
         Assert.Equal(HttpStatusCode.OK, (await GenerateForPropertyAsync(otherPropertyId, CurrentMonth.AddMonths(1))).StatusCode);
 
         var runs = await ListGenerationRunsOkAsync(
@@ -2988,8 +2812,8 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task ListGenerationRuns_OrganizationHeader_IsUsedWhenTheQueryHasNoOrganization()
     {
         await GenerateForPropertyOkAsync();
-        var otherOrganizationId = await CreateOrganizationAsync("Other Org");
-        var otherPropertyId = await CreatePropertyAsync(otherOrganizationId, "Other Property");
+        var otherOrganizationId = await _client.CreateOrganizationAsync("Other Org", _actorId);
+        var otherPropertyId = await _client.CreatePropertyAsync(otherOrganizationId, "Other Property");
         Assert.Equal(HttpStatusCode.OK, (await GenerateForPropertyAsync(otherPropertyId)).StatusCode);
 
         using var request = new HttpRequestMessage(HttpMethod.Get, "/api/invoice-generation-runs");
@@ -3005,7 +2829,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task ListGenerationRuns_OrganizationNotInScope_ReturnsNotFound()
     {
         await GenerateForPropertyOkAsync();
-        var otherClient = await CreateOtherOrganizationMemberClientAsync();
+        var (otherClient, _) = await factory.CreateOtherOrganizationMemberClientAsync();
 
         var response = await otherClient.GetAsync($"/api/invoice-generation-runs?organizationId={_organizationId}");
 
@@ -3016,7 +2840,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task ListGenerationRuns_MemberWithoutOrganization_SeesOnlyItsOrganizations()
     {
         await GenerateForPropertyOkAsync();
-        var otherClient = await CreateOtherOrganizationMemberClientAsync();
+        var (otherClient, _) = await factory.CreateOtherOrganizationMemberClientAsync();
 
         var runs = await ListGenerationRunsOkAsync(client: otherClient);
 
@@ -3027,7 +2851,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task ListGenerationRuns_OrganizationStaff_SeesTheRunsOfItsOrganization()
     {
         var run = await GenerateForPropertyOkAsync();
-        var staffClient = await CreateOrganizationMemberClientAsync(_organizationId);
+        var staffClient = await factory.CreateOrganizationMemberClientAsync(_organizationId);
 
         var runs = await ListGenerationRunsOkAsync(client: staffClient);
 
@@ -3038,7 +2862,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task ListGenerationRuns_PlatformStaff_ReturnsOk()
     {
         await GenerateForPropertyOkAsync();
-        var platformStaffClient = await CreatePlatformStaffClientAsync();
+        var platformStaffClient = await factory.CreatePlatformStaffClientAsync();
 
         var runs = await ListGenerationRunsOkAsync(client: platformStaffClient);
 
@@ -3137,9 +2961,9 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     {
         await EnableAutoGenerateInvoicesAsync();
         var lease = await CreateActiveLeaseAsync(billingDay: 5);
-        var otherOrganizationId = await CreateOrganizationAsync("Other Org");
-        var otherPropertyId = await CreatePropertyAsync(otherOrganizationId, "Other Property");
-        var otherLease = await CreateActiveLeaseAsync(roomId: await CreateRoomAsync(otherPropertyId, "101"), billingDay: 5);
+        var otherOrganizationId = await _client.CreateOrganizationAsync("Other Org", _actorId);
+        var otherPropertyId = await _client.CreatePropertyAsync(otherOrganizationId, "Other Property");
+        var otherLease = await CreateActiveLeaseAsync(roomId: await _client.CreateRoomAsync(otherPropertyId, "101"), billingDay: 5);
 
         await RunGenerateDueInvoicesJobAsync(DayOfCurrentMonth(5));
 
@@ -3224,7 +3048,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     {
         await EnableAutoGenerateInvoicesAsync();
         var lease = await CreateDraftLeaseAsync(
-            startDate: DayOfCurrentMonth(20), roomId: await CreateRoomAsync(_propertyId, "102"), billingDay: 5);
+            startDate: DayOfCurrentMonth(20), roomId: await _client.CreateRoomAsync(_propertyId, "102"), billingDay: 5);
         Assert.Equal(HttpStatusCode.OK, (await _client.PostAsync($"/api/leases/{lease.Id}/activate", null)).StatusCode);
 
         await RunGenerateDueInvoicesJobAsync(DayOfCurrentMonth(10));
@@ -3240,8 +3064,8 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
     {
         await EnableAutoGenerateInvoicesAsync();
         var mainProperty = await CreateActiveLeaseAsync(billingDay: 5);
-        var firstPropertyId = await CreatePropertyAsync(_organizationId, "A Property");
-        var firstProperty = await CreateActiveLeaseAsync(roomId: await CreateRoomAsync(firstPropertyId, "201"), billingDay: 5);
+        var firstPropertyId = await _client.CreatePropertyAsync(_organizationId, "A Property");
+        var firstProperty = await CreateActiveLeaseAsync(roomId: await _client.CreateRoomAsync(firstPropertyId, "201"), billingDay: 5);
 
         await RunGenerateDueInvoicesJobAsync(DayOfCurrentMonth(5));
 

@@ -1,28 +1,20 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.Json.Serialization;
 using BoardingHouse.IntegrationTests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using BoardingHouse.Api.Common;
 using BoardingHouse.Infrastructure.Persistence;
-using BoardingHouse.Infrastructure.Persistence.Seed;
-using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Media;
-using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Domain.Properties;
-using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Leases;
-using BoardingHouse.Application.DTOs.Organizations;
-using BoardingHouse.Application.DTOs.Properties;
 using BoardingHouse.Application.DTOs.RoomAssets;
 using BoardingHouse.Application.DTOs.Rooms;
-using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Services.Storage;
 using BoardingHouse.Application.Common.Listing;
+using static BoardingHouse.IntegrationTests.Fixtures.TestJson;
 
 namespace BoardingHouse.IntegrationTests.Controllers;
 
@@ -31,14 +23,6 @@ public class RoomsControllerIntegrationTests(PostgresApiFactory factory)
 {
     private readonly HttpClient _client = factory.CreateClient();
 
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
-    {
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
-    };
-
-    private const string ActorEmail = "room-actor@test.com";
-    private const string ActorPassword = "password123";
-
     private Guid _actorId;
     private Guid _organizationId;
     private Guid _propertyId;
@@ -46,59 +30,12 @@ public class RoomsControllerIntegrationTests(PostgresApiFactory factory)
     public async Task InitializeAsync()
     {
         await factory.ResetAsync();
-        await AuthenticateAsync();
-        _organizationId = await CreateOrganizationAsync("Room Org");
-        _propertyId = await CreatePropertyAsync(_client, _organizationId, "Room Property");
+        _actorId = await factory.LoginAsPlatformAdminAsync(_client);
+        _organizationId = await _client.CreateOrganizationAsync("Room Org", _actorId);
+        _propertyId = await _client.CreatePropertyAsync(_organizationId, "Room Property");
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
-
-    private static string ExtractAccessTokenCookie(HttpResponseMessage response)
-    {
-        var setCookieHeader = response.Headers.GetValues("Set-Cookie")
-            .Single(h => h.StartsWith("accessToken=", StringComparison.Ordinal));
-
-        return setCookieHeader.Split(';')[0]["accessToken=".Length..];
-    }
-
-    private async Task AuthenticateAsync()
-    {
-        var registerResponse = await _client.PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = ActorEmail,
-            Phone = "0900000095",
-            Password = ActorPassword,
-            PasswordConfirmation = ActorPassword,
-            FullName = "Room Actor"
-        });
-        var actor = (await registerResponse.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())?.Data;
-
-        await factory.GrantPlatformAdminRoleAsync(actor!.Id);
-
-        var loginResponse = await _client.PostAsJsonAsync("/api/auth/login", new LoginRequest
-        {
-            Identifier = ActorEmail,
-            Password = ActorPassword
-        });
-
-        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
-        _actorId = actor.Id;
-    }
-
-    private async Task<Guid> CreateOrganizationAsync(string name)
-    {
-        var response = await _client.PostAsJsonAsync("/api/organizations", new CreateOrganizationRequest { Name = name, OwnerId = _actorId });
-        var organization = (await response.Content.ReadFromJsonAsync<ApiResponse<OrganizationResponse>>())?.Data;
-        return organization!.Id;
-    }
-
-    private static async Task<Guid> CreatePropertyAsync(HttpClient client, Guid organizationId, string name)
-    {
-        var response = await client.PostAsJsonAsync("/api/properties", new CreatePropertyRequest { OrganizationId = organizationId, Name = name });
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        var property = (await response.Content.ReadFromJsonAsync<ApiResponse<PropertyResponse>>())?.Data;
-        return property!.Id;
-    }
 
     private CreateRoomRequest ValidCreateRequest() => new()
     {
@@ -118,42 +55,6 @@ public class RoomsControllerIntegrationTests(PostgresApiFactory factory)
         var response = await client.GetAsync(url);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<ApiResponse<PagedResult<RoomResponse>>>(JsonOptions))!.Data!;
-    }
-
-    private async Task<(HttpClient Client, Guid OrganizationId)> CreateOrganizationScopedMemberAsync(string roleSlug)
-    {
-        using var scope = factory.Services.CreateScope();
-        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await RbacSeeder.SeedAsync(context);
-
-        var organization = TestEntities.New<Organization>(new { Name = $"Member Org {Guid.NewGuid()}", CreatedBy = SentinelActors.System });
-        context.Organizations.Add(organization);
-        await context.SaveChangesAsync();
-
-        var memberClient = factory.CreateClient();
-        var email = $"member-{Guid.NewGuid():N}@test.com";
-        var registerResponse = await memberClient.PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = email,
-            Phone = $"09{Random.Shared.Next(10000000, 99999999)}",
-            Password = ActorPassword,
-            PasswordConfirmation = ActorPassword,
-            FullName = "Org Member"
-        });
-        var member = (await registerResponse.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())?.Data;
-
-        var role = await context.Roles.SingleAsync(r => r.Slug == roleSlug);
-        context.OrganizationMembers.Add(OrganizationMember.Create(organization.Id, member!.Id, role, SentinelActors.System));
-        await context.SaveChangesAsync();
-
-        var loginResponse = await memberClient.PostAsJsonAsync("/api/auth/login", new LoginRequest
-        {
-            Identifier = email,
-            Password = ActorPassword
-        });
-        memberClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
-
-        return (memberClient, organization.Id);
     }
 
     [Fact]
@@ -229,7 +130,7 @@ public class RoomsControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Create_SameRoomNumberInDifferentProperty_Returns201()
     {
-        var otherPropertyId = await CreatePropertyAsync(_client, _organizationId, "Other Property");
+        var otherPropertyId = await _client.CreatePropertyAsync(_organizationId, "Other Property");
         await CreateRoomAsync(_client, ValidCreateRequest());
 
         var secondResponse = await _client.PostAsJsonAsync("/api/rooms", ValidCreateRequest() with { PropertyId = otherPropertyId });
@@ -364,23 +265,7 @@ public class RoomsControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Endpoints_UserWithoutPlatformPermissionOrMembership_Return403()
     {
-        using var unprivilegedClient = factory.CreateClient();
-        var registerResponse = await unprivilegedClient.PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = "no-permission-room@test.com",
-            Phone = "0900000094",
-            Password = ActorPassword,
-            PasswordConfirmation = ActorPassword,
-            FullName = "No Permission User"
-        });
-        Assert.Equal(HttpStatusCode.OK, registerResponse.StatusCode);
-
-        var loginResponse = await unprivilegedClient.PostAsJsonAsync("/api/auth/login", new LoginRequest
-        {
-            Identifier = "no-permission-room@test.com",
-            Password = ActorPassword
-        });
-        unprivilegedClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
+        var (unprivilegedClient, _) = await factory.RegisterAndLoginAsync("No Permission User");
 
         var room = await CreateRoomAsync(_client, ValidCreateRequest());
 
@@ -424,7 +309,7 @@ public class RoomsControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetAll_FilterByPropertyId_ReturnsOnlyThatPropertysRooms()
     {
-        var otherPropertyId = await CreatePropertyAsync(_client, _organizationId, "Filter Property");
+        var otherPropertyId = await _client.CreatePropertyAsync(_organizationId, "Filter Property");
         var own = await CreateRoomAsync(_client, ValidCreateRequest());
         var other = await CreateRoomAsync(_client, ValidCreateRequest() with { PropertyId = otherPropertyId });
 
@@ -484,10 +369,10 @@ public class RoomsControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task OrganizationScope_MemberOfOrganizationA_CanOnlyAccessRoomsOfOwnOrganizationsProperties()
     {
-        var (memberClient, organizationAId) = await CreateOrganizationScopedMemberAsync("organization_admin");
-        var propertyAId = await CreatePropertyAsync(_client, organizationAId, "Property A");
-        var organizationBId = await CreateOrganizationAsync("Org B");
-        var propertyBId = await CreatePropertyAsync(_client, organizationBId, "Property B");
+        var (memberClient, organizationAId) = await factory.CreateOtherOrganizationMemberClientAsync("organization_admin");
+        var propertyAId = await _client.CreatePropertyAsync(organizationAId, "Property A");
+        var organizationBId = await _client.CreateOrganizationAsync("Org B", _actorId);
+        var propertyBId = await _client.CreatePropertyAsync(organizationBId, "Property B");
 
         var createOwnResponse = await memberClient.PostAsJsonAsync(
             "/api/rooms", new CreateRoomRequest { PropertyId = propertyAId, RoomNumber = "A1" });
@@ -518,8 +403,8 @@ public class RoomsControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetAll_HeaderOrganizationId_ReturnsOnlyThatOrganizationsRooms()
     {
-        var otherOrganizationId = await CreateOrganizationAsync("Header Room Org");
-        var otherPropertyId = await CreatePropertyAsync(_client, otherOrganizationId, "Header Room Property");
+        var otherOrganizationId = await _client.CreateOrganizationAsync("Header Room Org", _actorId);
+        var otherPropertyId = await _client.CreatePropertyAsync(otherOrganizationId, "Header Room Property");
         var own = await CreateRoomAsync(_client, ValidCreateRequest());
         var other = await CreateRoomAsync(_client, new CreateRoomRequest { PropertyId = otherPropertyId, RoomNumber = "201" });
 
@@ -536,7 +421,7 @@ public class RoomsControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetAll_HeaderOrganizationIdOutsideCallerScope_Returns404()
     {
-        var (memberClient, _) = await CreateOrganizationScopedMemberAsync("organization_admin");
+        var (memberClient, _) = await factory.CreateOtherOrganizationMemberClientAsync("organization_admin");
 
         using var request = new HttpRequestMessage(HttpMethod.Get, "/api/rooms");
         request.Headers.Add("X-Organization-Id", _organizationId.ToString());
@@ -1279,9 +1164,9 @@ public class RoomsControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task MediaEndpoints_RoomOutsideCallerOrganization_Return404AndUploadNothing()
     {
-        var (memberClient, _) = await CreateOrganizationScopedMemberAsync("organization_admin");
-        var otherOrganizationId = await CreateOrganizationAsync("Org B");
-        var otherPropertyId = await CreatePropertyAsync(_client, otherOrganizationId, "Property B");
+        var (memberClient, _) = await factory.CreateOtherOrganizationMemberClientAsync("organization_admin");
+        var otherOrganizationId = await _client.CreateOrganizationAsync("Org B", _actorId);
+        var otherPropertyId = await _client.CreatePropertyAsync(otherOrganizationId, "Property B");
         var otherRoom = await CreateRoomAsync(_client, new CreateRoomRequest { PropertyId = otherPropertyId, RoomNumber = "B1" });
         var media = await AddMediaAsync(otherRoom.Id, 1);
 
@@ -1299,15 +1184,7 @@ public class RoomsControllerIntegrationTests(PostgresApiFactory factory)
     // Creates a draft with one representative tenant through the API and activates it, so the room is really OCCUPIED.
     private async Task<Guid> CreateActiveLeaseAsync(Guid roomId)
     {
-        var register = await factory.CreateClient().PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = $"tenant-{Guid.NewGuid():N}@test.com",
-            Phone = $"09{Random.Shared.Next(10000000, 99999999)}",
-            Password = ActorPassword,
-            PasswordConfirmation = ActorPassword,
-            FullName = "Tenant"
-        });
-        var tenantId = (await register.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!.Id;
+        var (tenantId, _) = await factory.RegisterUserAsync("Tenant");
 
         var create = await _client.PostAsJsonAsync("/api/leases", new CreateLeaseRequest
         {

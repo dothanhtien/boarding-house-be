@@ -1,26 +1,15 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using BoardingHouse.IntegrationTests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using BoardingHouse.Api.Common;
 using BoardingHouse.Infrastructure.Persistence;
-using BoardingHouse.Infrastructure.Persistence.Seed;
-using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Leasing;
-using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Domain.Utilities;
-using BoardingHouse.Application.Common;
-using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Leases;
-using BoardingHouse.Application.DTOs.Organizations;
-using BoardingHouse.Application.DTOs.Properties;
-using BoardingHouse.Application.DTOs.Rooms;
-using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.DTOs.UtilityServices;
+using static BoardingHouse.IntegrationTests.Fixtures.TestJson;
 
 namespace BoardingHouse.IntegrationTests.Controllers;
 
@@ -28,14 +17,6 @@ public class LeaseUtilityServicesControllerIntegrationTests(PostgresApiFactory f
     : IClassFixture<PostgresApiFactory>, IAsyncLifetime
 {
     private readonly HttpClient _client = factory.CreateClient();
-
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
-    {
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
-    };
-
-    private const string ActorEmail = "lease-utility-actor@test.com";
-    private const string Password = "password123";
 
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
 
@@ -47,67 +28,13 @@ public class LeaseUtilityServicesControllerIntegrationTests(PostgresApiFactory f
     public async Task InitializeAsync()
     {
         await factory.ResetAsync();
-        await AuthenticateAsync();
-        _organizationId = await CreateOrganizationAsync("Lease Utility Org");
-        _propertyId = await CreatePropertyAsync(_organizationId, "Lease Utility Property");
-        _roomId = await CreateRoomAsync(_propertyId, "101");
+        _actorId = await factory.LoginAsPlatformAdminAsync(_client);
+        _organizationId = await _client.CreateOrganizationAsync("Lease Utility Org", _actorId);
+        _propertyId = await _client.CreatePropertyAsync(_organizationId, "Lease Utility Property");
+        _roomId = await _client.CreateRoomAsync(_propertyId, "101");
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
-
-    private static string ExtractAccessTokenCookie(HttpResponseMessage response)
-    {
-        var setCookieHeader = response.Headers.GetValues("Set-Cookie")
-            .Single(h => h.StartsWith("accessToken=", StringComparison.Ordinal));
-
-        return setCookieHeader.Split(';')[0]["accessToken=".Length..];
-    }
-
-    private async Task AuthenticateAsync()
-    {
-        var registerResponse = await _client.PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = ActorEmail,
-            Phone = "0900000091",
-            Password = Password,
-            PasswordConfirmation = Password,
-            FullName = "Lease Utility Actor"
-        });
-        var actor = (await registerResponse.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())?.Data;
-
-        await factory.GrantPlatformAdminRoleAsync(actor!.Id);
-
-        var loginResponse = await _client.PostAsJsonAsync("/api/auth/login", new LoginRequest { Identifier = ActorEmail, Password = Password });
-        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
-        _actorId = actor.Id;
-    }
-
-    private async Task<Guid> CreateOrganizationAsync(string name)
-    {
-        var response = await _client.PostAsJsonAsync("/api/organizations", new CreateOrganizationRequest { Name = name, OwnerId = _actorId });
-        return (await response.Content.ReadFromJsonAsync<ApiResponse<OrganizationResponse>>())!.Data!.Id;
-    }
-
-    private async Task<Guid> CreatePropertyAsync(Guid organizationId, string name)
-    {
-        var response = await _client.PostAsJsonAsync("/api/properties", new CreatePropertyRequest { OrganizationId = organizationId, Name = name });
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<ApiResponse<PropertyResponse>>())!.Data!.Id;
-    }
-
-    private async Task<Guid> CreateRoomAsync(Guid propertyId, string roomNumber)
-    {
-        var response = await _client.PostAsJsonAsync("/api/rooms", new CreateRoomRequest
-        {
-            PropertyId = propertyId,
-            RoomNumber = roomNumber,
-            MonthlyRent = 3_000_000,
-            DepositAmount = 2_000_000,
-            Capacity = 3
-        }, JsonOptions);
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<ApiResponse<RoomResponse>>(JsonOptions))!.Data!.Id;
-    }
 
     private async Task<UtilityServiceResponse> CreateUtilityServiceAsync(
         string name,
@@ -128,20 +55,6 @@ public class LeaseUtilityServicesControllerIntegrationTests(PostgresApiFactory f
         }, JsonOptions);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<ApiResponse<UtilityServiceResponse>>(JsonOptions))!.Data!;
-    }
-
-    private async Task<Guid> CreateTenantUserAsync()
-    {
-        var response = await factory.CreateClient().PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = $"tenant-{Guid.NewGuid():N}@test.com",
-            Phone = $"09{Random.Shared.Next(10000000, 99999999)}",
-            Password = Password,
-            PasswordConfirmation = Password,
-            FullName = "Tenant"
-        });
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!.Id;
     }
 
     private Task<HttpResponseMessage> PostLeaseAsync(
@@ -167,7 +80,7 @@ public class LeaseUtilityServicesControllerIntegrationTests(PostgresApiFactory f
     {
         var lease = await CreateLeaseAsync(
             utilityServices,
-            [new CreateLeaseTenantRequest { UserId = await CreateTenantUserAsync(), IsRepresentative = true }]);
+            [new CreateLeaseTenantRequest { UserId = (await factory.RegisterUserAsync("Tenant")).UserId, IsRepresentative = true }]);
         var response = await _client.PostAsync($"/api/leases/{lease.Id}/activate", null);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return lease;
@@ -196,38 +109,6 @@ public class LeaseUtilityServicesControllerIntegrationTests(PostgresApiFactory f
         await context.Leases
             .Where(l => l.Id == leaseId)
             .ExecuteUpdateAsync(s => s.SetProperty(l => l.Status, status));
-    }
-
-    private async Task<HttpClient> CreateOtherOrganizationMemberClientAsync()
-    {
-        using var scope = factory.Services.CreateScope();
-        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await RbacSeeder.SeedAsync(context);
-
-        var organization = TestEntities.New<Organization>(new { Name = $"Other Org {Guid.NewGuid()}", CreatedBy = SentinelActors.System });
-        context.Organizations.Add(organization);
-        await context.SaveChangesAsync();
-
-        var memberClient = factory.CreateClient();
-        var email = $"member-{Guid.NewGuid():N}@test.com";
-        var registerResponse = await memberClient.PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = email,
-            Phone = $"09{Random.Shared.Next(10000000, 99999999)}",
-            Password = Password,
-            PasswordConfirmation = Password,
-            FullName = "Other Org Member"
-        });
-        var member = (await registerResponse.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())?.Data;
-
-        var role = await context.Roles.SingleAsync(r => r.Slug == RoleSlugs.OrganizationAdmin);
-        context.OrganizationMembers.Add(OrganizationMember.Create(organization.Id, member!.Id, role, SentinelActors.System));
-        await context.SaveChangesAsync();
-
-        var loginResponse = await memberClient.PostAsJsonAsync("/api/auth/login", new LoginRequest { Identifier = email, Password = Password });
-        memberClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
-
-        return memberClient;
     }
 
     [Fact]
@@ -310,7 +191,7 @@ public class LeaseUtilityServicesControllerIntegrationTests(PostgresApiFactory f
     [Fact]
     public async Task CreateLease_ServiceOfAnotherProperty_Returns400()
     {
-        var otherPropertyId = await CreatePropertyAsync(_organizationId, "Other Property");
+        var otherPropertyId = await _client.CreatePropertyAsync(_organizationId, "Other Property");
         var water = await CreateUtilityServiceAsync("Water", 15_000, propertyId: otherPropertyId);
 
         var response = await PostLeaseAsync([new CreateLeaseUtilityServiceRequest { ServiceId = water.Id }]);
@@ -376,7 +257,7 @@ public class LeaseUtilityServicesControllerIntegrationTests(PostgresApiFactory f
     [Fact]
     public async Task Put_ServiceOfAnotherProperty_Returns400()
     {
-        var otherPropertyId = await CreatePropertyAsync(_organizationId, "Other Property");
+        var otherPropertyId = await _client.CreatePropertyAsync(_organizationId, "Other Property");
         var otherService = await CreateUtilityServiceAsync("Internet", 100_000, propertyId: otherPropertyId);
         var lease = await CreateLeaseAsync();
 
@@ -660,7 +541,7 @@ public class LeaseUtilityServicesControllerIntegrationTests(PostgresApiFactory f
     {
         var internet = await CreateUtilityServiceAsync("Internet", 100_000);
         var lease = await CreateLeaseAsync();
-        var otherClient = await CreateOtherOrganizationMemberClientAsync();
+        var (otherClient, _) = await factory.CreateOtherOrganizationMemberClientAsync();
 
         Assert.Equal(HttpStatusCode.NotFound,
             (await otherClient.GetAsync($"/api/leases/{lease.Id}/utility-services")).StatusCode);
