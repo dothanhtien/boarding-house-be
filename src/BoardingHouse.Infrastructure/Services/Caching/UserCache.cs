@@ -17,7 +17,6 @@ public class UserCache(IConnectionMultiplexer redis, IConfiguration configuratio
     private static readonly HashSet<string> NotCached =
     [
         nameof(User.PasswordHash),
-        nameof(User.RefreshTokens),
         nameof(User.UserRoles),
         nameof(User.OrganizationMembers)
     ];

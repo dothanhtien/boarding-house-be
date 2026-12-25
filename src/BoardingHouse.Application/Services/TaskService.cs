@@ -15,9 +15,9 @@ namespace BoardingHouse.Application.Services;
 public class TaskService(
     ITaskQueries taskQueries,
     ITaskRepository taskRepository,
+    IOrganizationRepository organizationRepository,
     IPropertyRepository propertyRepository,
     IRoomRepository roomRepository,
-    IOrganizationMemberRepository organizationMemberRepository,
     IOrganizationScopeAccessor organizationScopeAccessor,
     ICurrentOrganizationAccessor currentOrganizationAccessor,
     ICurrentUserAccessor currentUserAccessor,
@@ -225,7 +225,7 @@ public class TaskService(
     private async Task EnsureAssigneeAsync(Guid organizationId, Guid? assigneeId, CancellationToken cancellationToken)
     {
         if (assigneeId is { } userId
-            && !await organizationMemberRepository.IsActiveMemberAsync(organizationId, userId, cancellationToken))
+            && !await organizationRepository.IsActiveMemberAsync(organizationId, userId, cancellationToken))
         {
             throw new AppValidationException(
                 AssigneeNotMemberMessage, new Dictionary<string, string[]> { ["assigneeId"] = [AssigneeNotMemberMessage] });

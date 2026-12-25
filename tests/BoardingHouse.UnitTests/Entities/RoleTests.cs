@@ -25,7 +25,6 @@ public class RoleTests
         Assert.True(role.IsActive);
         Assert.Equal(SentinelActors.System, role.CreatedBy);
         Assert.Empty(role.RolePermissions);
-        Assert.Empty(role.UserRoles);
     }
 
     [Theory]

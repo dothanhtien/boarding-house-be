@@ -16,7 +16,7 @@ public class RolePermissionConfiguration : IEntityTypeConfiguration<RolePermissi
             .OnDelete(DeleteBehavior.Cascade);
 
         builder.HasOne(rp => rp.Permission)
-            .WithMany(p => p.RolePermissions)
+            .WithMany()
             .HasForeignKey(rp => rp.PermissionId)
             .OnDelete(DeleteBehavior.Cascade);
 

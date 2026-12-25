@@ -40,8 +40,8 @@ public class TaskServiceTests
         };
 
         _service = new TaskService(
-            _queries.Object, new Mock<ITaskRepository>().Object, new Mock<IPropertyRepository>().Object,
-            new Mock<IRoomRepository>().Object, new Mock<IOrganizationMemberRepository>().Object, _scopeAccessor.Object,
+            _queries.Object, new Mock<ITaskRepository>().Object, new Mock<IOrganizationRepository>().Object,
+            new Mock<IPropertyRepository>().Object, new Mock<IRoomRepository>().Object, _scopeAccessor.Object,
             new Mock<ICurrentOrganizationAccessor>().Object, currentUser, new Mock<IUnitOfWork>().Object,
             NullLogger<TaskService>.Instance);
     }

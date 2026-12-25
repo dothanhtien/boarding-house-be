@@ -17,7 +17,7 @@ public class UserRoleConfiguration : IEntityTypeConfiguration<UserRole>
             .OnDelete(DeleteBehavior.Cascade);
 
         builder.HasOne(ur => ur.Role)
-            .WithMany(r => r.UserRoles)
+            .WithMany()
             .HasForeignKey(ur => ur.RoleId)
             .OnDelete(DeleteBehavior.Cascade);
     }

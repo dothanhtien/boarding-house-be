@@ -26,4 +26,15 @@ public class OrganizationRepository(AppDbContext context)
 
     public Task<List<Guid>> ListIdsAsync(CancellationToken cancellationToken = default) =>
         Context.Organizations.Select(o => o.Id).ToListAsync(cancellationToken);
+
+    public Task<List<(Guid OrganizationId, Guid RoleId)>> GetActiveMembershipsByUserIdAsync(Guid userId, CancellationToken cancellationToken = default) =>
+        Context.OrganizationMembers
+            .Where(m => m.UserId == userId && m.Role!.IsActive)
+            .Select(m => new ValueTuple<Guid, Guid>(m.OrganizationId, m.RoleId))
+            .ToListAsync(cancellationToken);
+
+    public Task<bool> IsActiveMemberAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken = default) =>
+        Context.OrganizationMembers.AnyAsync(
+            m => m.OrganizationId == organizationId && m.UserId == userId && m.Role!.IsActive && m.User!.IsActive,
+            cancellationToken);
 }

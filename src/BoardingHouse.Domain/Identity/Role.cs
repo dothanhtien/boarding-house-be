@@ -16,7 +16,6 @@ public class Role : BaseEntity, IAggregateRoot
     public bool IsActive { get; private set; } = true;
 
     public IReadOnlyCollection<RolePermission> RolePermissions => _rolePermissions;
-    public IReadOnlyCollection<UserRole> UserRoles { get; private set; } = new List<UserRole>();
 
     private Role() { }
 

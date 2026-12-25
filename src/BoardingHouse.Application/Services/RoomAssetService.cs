@@ -15,7 +15,6 @@ namespace BoardingHouse.Application.Services;
 public class RoomAssetService(
     IRoomRepository roomRepository,
     IRoomAssetRepository roomAssetRepository,
-    IRoomAssetConditionHistoryRepository roomAssetConditionHistoryRepository,
     IMediaCollectionService mediaCollectionService,
     IStorageProvider storageProvider,
     IUnitOfWork unitOfWork,
@@ -31,10 +30,10 @@ public class RoomAssetService(
         var assetId = Guid.NewGuid();
         var files = input.Files;
 
-        (RoomAsset Asset, RoomAssetConditionHistory History) created;
+        RoomAsset asset;
         if (files.Count == 0)
         {
-            created = await unitOfWork.ExecuteInTransactionAsync(
+            asset = await unitOfWork.ExecuteInTransactionAsync(
                 ct => AddAssetAsync(roomId, assetId, input, [], ct), cancellationToken);
         }
         else
@@ -46,7 +45,7 @@ public class RoomAssetService(
             await organizationScopeAccessor.EnsureScopeAsync(
                 organizationId, PermissionResources.Room, PermissionActions.Update, NotFoundMessages.Room(roomId), cancellationToken);
 
-            created = await mediaCollectionService.AddAsync(
+            asset = await mediaCollectionService.AddAsync(
                 MediaAssetEntityType.RoomAssetConditionPhoto,
                 files,
                 RoomAssetConditionHistoryService.PhotoFolder(organizationId, roomId, assetId),
@@ -57,12 +56,12 @@ public class RoomAssetService(
 
         logger.LogInformation("Room asset created ({RoomAssetId}), {Count} photos", assetId, files.Count);
 
-        var (asset, history) = created;
+        var history = asset.ConditionHistories.Single();
         return asset.ToDetailsResponse(
             history.Media.Count == 0 ? null : history.ToCurrentPhotosResponse(isLatest: true, storageProvider));
     }
 
-    private async Task<(RoomAsset Asset, RoomAssetConditionHistory History)> AddAssetAsync(
+    private async Task<RoomAsset> AddAssetAsync(
         Guid roomId,
         Guid assetId,
         CreateRoomAssetInput input,
@@ -75,7 +74,7 @@ public class RoomAssetService(
         await organizationScopeAccessor.EnsureScopeAsync(
             organizationId, PermissionResources.Room, PermissionActions.Update, NotFoundMessages.Room(roomId), cancellationToken);
 
-        var (asset, history) = RoomAsset.Create(
+        var asset = RoomAsset.Create(
             assetId,
             roomId,
             input.Name,
@@ -88,9 +87,8 @@ public class RoomAssetService(
             DateTimeOffset.UtcNow);
 
         await roomAssetRepository.AddAsync(asset, cancellationToken);
-        await roomAssetConditionHistoryRepository.AddAsync(history, cancellationToken);
 
-        return (asset, history);
+        return asset;
     }
 
     public async Task<RoomAssetResponse> UpdateAsync(Guid roomId, Guid assetId, UpdateRoomAssetRequest request, CancellationToken cancellationToken = default)
@@ -122,14 +120,13 @@ public class RoomAssetService(
     {
         var removedPhotos = await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
-            var (existing, organizationId) = await roomAssetRepository.GetByIdWithOrganizationIdForUpdateAsync(roomId, assetId, ct)
+            var (existing, organizationId) = await roomAssetRepository.GetAggregateForUpdateAsync(roomId, assetId, ct)
                 ?? throw new AppNotFoundException(NotFoundMessages.RoomAsset(assetId));
 
             await organizationScopeAccessor.EnsureScopeAsync(
                 organizationId, PermissionResources.Room, PermissionActions.Update, NotFoundMessages.RoomAsset(assetId), ct);
 
-            var histories = await roomAssetConditionHistoryRepository.ListWithPhotosByAssetIdsAsync([existing.Id], ct);
-            var photos = histories.SelectMany(h => h.RemoveAllPhotos()).ToList();
+            var photos = existing.RemoveAllConditionPhotos();
             mediaCollectionService.StageRemove(photos);
             roomAssetRepository.SoftDelete(existing);
 
@@ -154,12 +151,10 @@ public class RoomAssetService(
             await organizationScopeAccessor.EnsureScopeAsync(
                 organizationId, PermissionResources.Room, PermissionActions.Update, NotFoundMessages.RoomAsset(assetId), ct);
 
-            var (created, history) = existing.Split(
+            var created = existing.Split(
                 request.Quantity, request.NewCondition, request.Note, currentUserAccessor.RequiredUser.Id, DateTimeOffset.UtcNow);
 
             await roomAssetRepository.AddAsync(created, ct);
-
-            await roomAssetConditionHistoryRepository.AddAsync(history, ct);
 
             return (existing, created);
         }, cancellationToken);

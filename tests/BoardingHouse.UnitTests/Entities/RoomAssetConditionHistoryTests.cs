@@ -11,7 +11,7 @@ public class RoomAssetConditionHistoryTests
     // Entry built through the aggregate root, as the service does
     private static RoomAssetConditionHistory NewEntry(int photoCount)
     {
-        var (asset, _) = RoomAsset.Create(
+        var asset = RoomAsset.Create(
             Guid.NewGuid(), Guid.NewGuid(), "Bed", 1, null, null, null, photos: [], SentinelActors.System, Now);
         var photos = Enumerable.Range(0, photoCount).Select(_ => RoomAssetTests.NewPhoto()).ToList();
         return asset.ChangeCondition(AssetCondition.Damaged, "Old note", photos, SentinelActors.System, Now);
