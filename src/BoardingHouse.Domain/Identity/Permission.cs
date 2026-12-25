@@ -8,8 +8,6 @@ public class Permission : AuditableEntity, IAggregateRoot
     public string Action { get; private set; } = null!;
     public string? Description { get; private set; }
 
-    public IReadOnlyCollection<RolePermission> RolePermissions { get; private set; } = new List<RolePermission>();
-
     public string Key => $"{Resource}:{Action}";
 
     private Permission() { }

@@ -15,7 +15,6 @@ public class PermissionTests
         Assert.Equal("Read users", permission.Description);
         Assert.Equal(SentinelActors.System, permission.CreatedBy);
         Assert.Equal("user:read", permission.Key);
-        Assert.Empty(permission.RolePermissions);
     }
 
     [Theory]
