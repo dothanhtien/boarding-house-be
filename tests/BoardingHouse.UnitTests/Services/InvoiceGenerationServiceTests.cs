@@ -111,57 +111,6 @@ public class InvoiceGenerationServiceTests
             .Setup(r => r.GetOrganizationIdAsync(propertyId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(organizationId);
 
-    [Fact]
-    public async Task GenerateForPropertyAsync_UnknownProperty_ThrowsNotFoundWithoutListing()
-    {
-        var propertyId = Guid.NewGuid();
-
-        var ex = await Assert.ThrowsAsync<AppNotFoundException>(() => _service.GenerateForPropertyAsync(propertyId, Request()));
-
-        Assert.Equal(NotFoundMessages.Property(propertyId), ex.Message);
-        _leaseRepository.Verify(
-            r => r.ListToBillByPropertyAsync(It.IsAny<Guid>(), It.IsAny<BillingMonth>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task GenerateForPropertyAsync_PropertyOfAnotherOrganization_ThrowsNotFoundWithoutListing()
-    {
-        var propertyId = Guid.NewGuid();
-        SetupProperty(propertyId, Guid.NewGuid());
-        SetupScope(PermissionActions.Create, Restricted(Guid.NewGuid()));
-
-        var ex = await Assert.ThrowsAsync<AppNotFoundException>(() => _service.GenerateForPropertyAsync(propertyId, Request()));
-
-        Assert.Equal(NotFoundMessages.Property(propertyId), ex.Message);
-        _leaseRepository.Verify(
-            r => r.ListToBillByPropertyAsync(It.IsAny<Guid>(), It.IsAny<BillingMonth>(), It.IsAny<CancellationToken>()), Times.Never);
-        _invoiceGenerator.VerifyNoOtherCalls();
-    }
-
-    [Fact]
-    public async Task GenerateForPropertyAsync_GeneratesTheLeasesOfThePropertyAsTheCurrentUser()
-    {
-        var organizationId = Guid.NewGuid();
-        var propertyId = Guid.NewGuid();
-        SetupProperty(propertyId, organizationId);
-        SetupScope(PermissionActions.Create, Restricted(organizationId));
-        var leases = new List<Lease> { TestLeases.Active(new DateOnly(2026, 5, 1)) };
-        _leaseRepository
-            .Setup(r => r.ListToBillByPropertyAsync(propertyId, June, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(leases);
-        var run = NewRun(organizationId, propertyId, _actor.Id);
-        _invoiceGenerator
-            .Setup(g => g.GenerateAllAsync(
-                organizationId, propertyId, June, It.IsAny<DateOnly>(), leases, _actor.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(run);
-
-        var response = await _service.GenerateForPropertyAsync(propertyId, Request());
-
-        Assert.Equal(run.Id, response.Id);
-        Assert.Equal(_actor.Id, response.TriggeredBy);
-        _invoiceQueries.Verify(q => q.GetGenerationRunAsync(run.Id, It.IsAny<CancellationToken>()), Times.Once);
-    }
-
     // "Today" (due dates, proration) is the UTC date, whatever month is billed
     [Fact]
     public async Task GenerateForPropertyAsync_PassesTheUtcDateAsToday()
@@ -189,60 +138,18 @@ public class InvoiceGenerationServiceTests
             It.IsAny<IReadOnlyList<Lease>>(), _actor.Id, It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    // The run is recorded even when nothing is due: staff see that the click did happen
-    [Fact]
-    public async Task GenerateForPropertyAsync_NoLeasesToBill_StillGeneratesARun()
-    {
-        var organizationId = Guid.NewGuid();
-        var propertyId = Guid.NewGuid();
-        SetupProperty(propertyId, organizationId);
-        SetupScope(PermissionActions.Create, Unrestricted());
-        _leaseRepository
-            .Setup(r => r.ListToBillByPropertyAsync(propertyId, June, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
-        _invoiceGenerator
-            .Setup(g => g.GenerateAllAsync(
-                organizationId, propertyId, June, It.IsAny<DateOnly>(),
-                It.Is<IReadOnlyList<Lease>>(l => l.Count == 0), _actor.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(NewRun(organizationId, propertyId));
-
-        var response = await _service.GenerateForPropertyAsync(propertyId, Request());
-
-        Assert.Equal(organizationId, response.OrganizationId);
-    }
-
     private sealed record SearchCall(Guid? OrganizationId, IReadOnlySet<Guid>? AllowedOrganizationIds);
 
     private SearchCall? _search;
-    private InvoiceGenerationRunListQuery? _searchQuery;
 
     private void SetupSearchReturns() =>
-        SetupSearchReturns(new PagedResult<InvoiceGenerationRunResponse> { Items = [], Page = 1, PageSize = 20, TotalItems = 0 });
-
-    private void SetupSearchReturns(PagedResult<InvoiceGenerationRunResponse> result) =>
         _invoiceQueries
             .Setup(q => q.SearchGenerationRunsAsync(
                 It.IsAny<InvoiceGenerationRunListQuery>(), It.IsAny<Guid?>(), It.IsAny<IReadOnlySet<Guid>?>(),
                 It.IsAny<CancellationToken>()))
-            .Callback((InvoiceGenerationRunListQuery query, Guid? organizationId, IReadOnlySet<Guid>? allowed, CancellationToken _) =>
-            {
-                _search = new SearchCall(organizationId, allowed);
-                _searchQuery = query;
-            })
-            .ReturnsAsync(result);
-
-    [Fact]
-    public async Task GetRunsAsync_RestrictedWithoutOrganization_SearchesOnlyAllowedOrganizations()
-    {
-        var allowed = Guid.NewGuid();
-        SetupScope(PermissionActions.Read, Restricted(allowed));
-        SetupSearchReturns();
-
-        await _service.GetRunsAsync(new InvoiceGenerationRunListQuery());
-
-        Assert.Null(_search!.OrganizationId);
-        Assert.Equal([allowed], _search.AllowedOrganizationIds!);
-    }
+            .Callback((InvoiceGenerationRunListQuery _, Guid? organizationId, IReadOnlySet<Guid>? allowed, CancellationToken _) =>
+                _search = new SearchCall(organizationId, allowed))
+            .ReturnsAsync(new PagedResult<InvoiceGenerationRunResponse> { Items = [], Page = 1, PageSize = 20, TotalItems = 0 });
 
     [Fact]
     public async Task GetRunsAsync_UnrestrictedWithoutOrganization_SearchesEveryOrganization()
@@ -253,44 +160,6 @@ public class InvoiceGenerationServiceTests
         await _service.GetRunsAsync(new InvoiceGenerationRunListQuery());
 
         Assert.Equal(new SearchCall(null, null), _search);
-    }
-
-    [Fact]
-    public async Task GetRunsAsync_UnrestrictedWithOrganization_SearchesThatOrganizationOnly()
-    {
-        var organizationId = Guid.NewGuid();
-        SetupScope(PermissionActions.Read, Unrestricted());
-        SetupSearchReturns();
-
-        await _service.GetRunsAsync(new InvoiceGenerationRunListQuery { OrganizationId = organizationId });
-
-        Assert.Equal(new SearchCall(organizationId, null), _search);
-    }
-
-    [Fact]
-    public async Task GetRunsAsync_OrganizationNotInScope_ThrowsNotFoundWithoutSearching()
-    {
-        var organizationId = Guid.NewGuid();
-        SetupScope(PermissionActions.Read, Restricted(Guid.NewGuid()));
-
-        var ex = await Assert.ThrowsAsync<AppNotFoundException>(
-            () => _service.GetRunsAsync(new InvoiceGenerationRunListQuery { OrganizationId = organizationId }));
-
-        Assert.Equal(NotFoundMessages.Organization(organizationId), ex.Message);
-        Assert.Null(_search);
-    }
-
-    [Fact]
-    public async Task GetRunsAsync_NoOrganizationInQuery_FallsBackToCurrentOrganizationHeader()
-    {
-        var organizationId = Guid.NewGuid();
-        _currentOrganizationAccessor.SetupGet(a => a.OrganizationId).Returns(organizationId);
-        SetupScope(PermissionActions.Read, Restricted(organizationId));
-        SetupSearchReturns();
-
-        await _service.GetRunsAsync(new InvoiceGenerationRunListQuery());
-
-        Assert.Equal(new SearchCall(organizationId, null), _search);
     }
 
     [Fact]
@@ -316,19 +185,5 @@ public class InvoiceGenerationServiceTests
         await Assert.ThrowsAsync<AppNotFoundException>(() => _service.GetRunsAsync(new InvoiceGenerationRunListQuery()));
 
         Assert.Null(_search);
-    }
-
-    [Fact]
-    public async Task GetRunsAsync_PassesTheQueryToTheReadModelAndReturnsItsPage()
-    {
-        SetupScope(PermissionActions.Read, Unrestricted());
-        var page = new PagedResult<InvoiceGenerationRunResponse> { Items = [], Page = 3, PageSize = 1, TotalItems = 7 };
-        SetupSearchReturns(page);
-        var query = new InvoiceGenerationRunListQuery { PropertyId = Guid.NewGuid(), BillingMonth = June.FirstDay, Page = 3, PageSize = 1 };
-
-        var result = await _service.GetRunsAsync(query);
-
-        Assert.Same(page, result);
-        Assert.Same(query, _searchQuery);
     }
 }

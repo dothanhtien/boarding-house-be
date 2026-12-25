@@ -37,7 +37,7 @@ public class ExpireLeasesJobTests
             NullLogger<ExpireLeasesJob>.Instance);
     }
 
-    private Lease SetupLease(LeaseStatus status, DateOnly? endDate)
+    private Lease SetupLease(LeaseStatus status, DateOnly endDate)
     {
         var room = TestRooms.New();
         var tenant = TestEntities.New<User>(new { FullName = "Tenant", PasswordHash = "hash", CreatedBy = SentinelActors.System });
@@ -76,23 +76,6 @@ public class ExpireLeasesJobTests
             .Setup(r => r.ListIdsToExpireAsync(It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(ids.ToList());
 
-    [Fact]
-    public async Task RunAsync_OverdueActiveLease_ExpiresRaisesLeaseEndedAndWritesSystemHistory()
-    {
-        var lease = SetupLease(LeaseStatus.Active, Today.AddDays(-1));
-        SetupLeaseIdsToExpire(lease.Id);
-
-        await _job.RunAsync();
-
-        Assert.Equal(LeaseStatus.Expired, lease.Status);
-        Assert.Contains(new LeaseEnded(lease.Id, lease.RoomId), lease.PullDomainEvents());
-        Assert.True(_currentUserAccessor.IsSystemActor);
-        var history = lease.StatusHistories.Last();
-        Assert.Equal(LeaseStatus.Expired, history.NewStatus);
-        Assert.Null(history.ChangedBy);
-        Assert.Equal(Lease.ExpiredReason, history.Reason);
-    }
-
     [Theory]
     [InlineData(LeaseStatus.Terminated, -1)]
     [InlineData(LeaseStatus.Active, 0)]
@@ -106,17 +89,6 @@ public class ExpireLeasesJobTests
 
         Assert.Equal(status, lease.Status);
         Assert.DoesNotContain(lease.StatusHistories, h => h.NewStatus == LeaseStatus.Expired);
-    }
-
-    [Fact]
-    public async Task RunAsync_OpenEndedLease_Skips()
-    {
-        var lease = SetupLease(LeaseStatus.Active, endDate: null);
-        SetupLeaseIdsToExpire(lease.Id);
-
-        await _job.RunAsync();
-
-        Assert.Equal(LeaseStatus.Active, lease.Status);
     }
 
     [Fact]

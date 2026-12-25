@@ -212,6 +212,51 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
+    public async Task GetAll_ByOrganization_FromTheQueryOrTheHeader()
+    {
+        var otherOrganizationId = await _client.CreateOrganizationAsync("Other Org", _actorId);
+        var otherPropertyId = await _client.CreatePropertyAsync(otherOrganizationId, "Other Property");
+        var otherRoomId = await CreateRoomAsync(_client, otherPropertyId, "201", monthlyRent: 1_000_000, depositAmount: 500_000);
+        var lease = await CreateLeaseAsync(ValidCreateRequest());
+        var otherLease = await CreateLeaseAsync(ValidCreateRequest() with { RoomId = otherRoomId });
+
+        var byQuery = await GetLeasesAsync(_client, $"/api/leases?organizationId={_organizationId}");
+        Assert.Equal([lease.Id], byQuery.Items.Select(l => l.Id));
+
+        _client.DefaultRequestHeaders.Add("X-Organization-Id", otherOrganizationId.ToString());
+        var byHeader = await GetLeasesAsync(_client, "/api/leases");
+        Assert.Equal([otherLease.Id], byHeader.Items.Select(l => l.Id));
+
+        var queryOverHeader = await GetLeasesAsync(_client, $"/api/leases?organizationId={_organizationId}");
+        Assert.Equal([lease.Id], queryOverHeader.Items.Select(l => l.Id));
+    }
+
+    [Fact]
+    public async Task GetAll_AnotherOrganization_FromTheQueryOrTheHeader_Returns404()
+    {
+        await CreateLeaseAsync(ValidCreateRequest());
+        var (outsider, _) = await factory.CreateOtherOrganizationMemberClientAsync();
+
+        var byQuery = await outsider.GetAsync($"/api/leases?organizationId={_organizationId}");
+        Assert.Equal(HttpStatusCode.NotFound, byQuery.StatusCode);
+
+        outsider.DefaultRequestHeaders.Add("X-Organization-Id", _organizationId.ToString());
+        Assert.Equal(HttpStatusCode.NotFound, (await outsider.GetAsync("/api/leases")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Update_LeaseCodeOfAnotherLease_Returns409()
+    {
+        await CreateLeaseAsync(ValidCreateRequest() with { LeaseCode = "HD-001" });
+        var lease = await CreateLeaseAsync(ValidCreateRequest() with { LeaseCode = "HD-002" });
+
+        var response = await PatchLeaseAsync(lease.Id, new UpdateLeaseRequest { LeaseCode = "HD-001" });
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("A lease with this code already exists in the organization", await ReadTitleAsync(response));
+    }
+
+    [Fact]
     public async Task Create_RoomNotFound_Returns404()
     {
         var response = await _client.PostAsJsonAsync("/api/leases", ValidCreateRequest() with { RoomId = Guid.NewGuid() }, JsonOptions);

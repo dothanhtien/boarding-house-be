@@ -226,6 +226,27 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
     }
 
     [Fact]
+    public async Task Writes_MemberOfAnotherOrganization_Return404AndChangeNothing()
+    {
+        var (outsider, _) = await factory.CreateOtherOrganizationMemberClientAsync();
+        var depositReturn = await CreateOkAsync(await CreateEndedLeaseWithPaidDepositAsync());
+        var leaseWithoutReturn = await CreateEndedLeaseWithPaidDepositAsync();
+        var url = $"/api/deposit-returns/{depositReturn.Id}";
+
+        var create = await outsider.PostAsJsonAsync(
+            $"/api/leases/{leaseWithoutReturn}/deposit-returns", new CreateDepositReturnRequest(), JsonOptions);
+        var update = await outsider.PatchAsJsonAsync(url, new UpdateDepositReturnRequest { Note = "Mine now" }, JsonOptions);
+        var complete = await outsider.PostAsJsonAsync($"{url}/complete", CashNow(), JsonOptions);
+        var cancel = await outsider.PostAsync($"{url}/cancel", null);
+
+        Assert.All([create, update, complete, cancel], r => Assert.Equal(HttpStatusCode.NotFound, r.StatusCode));
+        var page = await ReadDataAsync<PagedResult<DepositReturnResponse>>(
+            await _client.GetAsync($"/api/deposit-returns?organizationId={_organizationId}"));
+        Assert.Equal((depositReturn.Id, DepositReturnStatus.Pending), (Assert.Single(page.Items).Id, page.Items[0].Status));
+        Assert.Null((await ReadDataAsync<DepositReturnDetailResponse>(await _client.GetAsync(url))).Note);
+    }
+
+    [Fact]
     public async Task Create_SecondLiveReturn_Returns409_ButAfterCancelOpensAgain()
     {
         var leaseId = await CreateEndedLeaseWithPaidDepositAsync();

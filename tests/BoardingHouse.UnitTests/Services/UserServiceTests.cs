@@ -405,6 +405,44 @@ public class UserServiceTests
         _mediaAttachmentService.VerifyNoOtherCalls();
     }
 
+    [Fact]
+    public async Task DeleteAvatarAsync_SaveFails_DiscardsTheChange_AndRethrows()
+    {
+        var change = SetupStageRemoveReturnsAChange();
+        var original = new InvalidOperationException("db down");
+        _unitOfWork.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>())).ThrowsAsync(original);
+
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => _userService.DeleteAvatarAsync(Guid.NewGuid()));
+
+        Assert.Same(original, thrown);
+        _mediaAttachmentService.Verify(s => s.DiscardAsync(change), Times.Once);
+        _mediaAttachmentService.Verify(s => s.CompleteAsync(It.IsAny<MediaAttachmentChange>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task DeleteAvatarAsync_ConcurrentAvatarChange_ThrowsAvatarConflict_AndDiscardsTheChange()
+    {
+        var change = SetupStageRemoveReturnsAChange();
+        SetupSaveChangesThrows(new UniqueConstraintViolationException(
+            UniqueIndexNames.MediaAssetEntityTypeEntityId, new Exception("duplicate key")));
+
+        var ex = await Assert.ThrowsAsync<AppConflictException>(() => _userService.DeleteAvatarAsync(Guid.NewGuid()));
+
+        Assert.Contains("Avatar", ex.Message);
+        _mediaAttachmentService.Verify(s => s.DiscardAsync(change), Times.Once);
+        _mediaAttachmentService.Verify(s => s.CompleteAsync(It.IsAny<MediaAttachmentChange>()), Times.Never);
+    }
+
+    private MediaAttachmentChange SetupStageRemoveReturnsAChange()
+    {
+        var change = new MediaAttachmentChange(null, NewAvatarAsset("root/users/x/old"));
+        _userRepository.Setup(r => r.ExistsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _mediaAttachmentService
+            .Setup(s => s.StageRemoveAsync(MediaAssetEntityType.UserAvatar, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(change);
+        return change;
+    }
+
     private void SetupStageReplaceReturns(MediaAttachmentChange change) =>
         _mediaAttachmentService
             .Setup(s => s.StageReplaceAsync(

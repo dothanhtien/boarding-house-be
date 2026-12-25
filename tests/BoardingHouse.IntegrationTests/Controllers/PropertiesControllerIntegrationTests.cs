@@ -75,6 +75,20 @@ public class PropertiesControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
+    public async Task Update_NameOfAnotherPropertyInTheOrganization_ReturnsConflict()
+    {
+        var first = await _client.PostAsJsonAsync("/api/properties", ValidCreateRequest());
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        var secondId = await _client.CreatePropertyAsync(_organizationId, "Second Property");
+
+        var response = await _client.PatchAsJsonAsync(
+            $"/api/properties/{secondId}", new UpdatePropertyRequest { Name = ValidCreateRequest().Name });
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("A property with this name already exists in the organization", await TestJson.ReadTitleAsync(response));
+    }
+
+    [Fact]
     public async Task Create_SameNameInDifferentOrganization_Returns201()
     {
         var otherOrganizationId = await _client.CreateOrganizationAsync("Other Org", _actorId);

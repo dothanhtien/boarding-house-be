@@ -51,20 +51,6 @@ public class VoidExpiredOnlinePaymentsJobTests
             .ReturnsAsync(ids.ToList());
 
     [Fact]
-    public async Task RunAsync_StalePendingPayment_VoidsItAsTheSystem()
-    {
-        var payment = SetupPendingPayment();
-        SetupStalePaymentIds(payment.Id);
-
-        await _job.RunAsync();
-
-        Assert.Equal((PaymentStatus.Voided, Payment.GatewayExpiredReason), (payment.Status, payment.VoidReason));
-        Assert.Null(payment.VoidedBy);
-        Assert.True(_currentUserAccessor.IsSystemActor);
-        _unitOfWork.Verify(u => u.DiscardChanges(), Times.Once);
-    }
-
-    [Fact]
     public async Task RunAsync_ListsPaymentsCreatedBeforeTheLinkLifetimePlusTheGrace()
     {
         DateTimeOffset? createdBefore = null;

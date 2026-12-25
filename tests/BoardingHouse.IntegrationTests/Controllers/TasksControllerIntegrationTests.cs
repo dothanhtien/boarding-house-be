@@ -552,6 +552,25 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
+    public async Task Writes_MemberOfAnotherOrganization_Return404AndChangeNothing()
+    {
+        var task = await CreateManualOkAsync(new CreateTaskRequest { Title = "Paint the gate" });
+        var (_, outsider) = await CreateOrganizationMemberAsync(_otherOrganizationId, RoleSlugs.OrganizationAdmin);
+        var url = $"/api/tasks/{task.Id}";
+
+        var create = await outsider.PostAsJsonAsync(
+            "/api/tasks", new CreateTaskRequest { OrganizationId = _organizationId, Title = "Not yours" });
+        var update = await outsider.PatchAsJsonAsync(url, new UpdateTaskRequest { Title = "Mine now" });
+        var start = await outsider.PostAsync($"{url}/start", null);
+        var complete = await outsider.PostAsync($"{url}/complete", null);
+        var cancel = await outsider.PostAsJsonAsync($"{url}/cancel", new CancelTaskRequest { Reason = "Not needed" });
+
+        Assert.All([create, update, start, complete, cancel], r => Assert.Equal(HttpStatusCode.NotFound, r.StatusCode));
+        var remaining = Assert.Single(await TasksOfAsync(_organizationId));
+        Assert.Equal(("Paint the gate", TaskItemStatus.Open), (remaining.Title, remaining.Status));
+    }
+
+    [Fact]
     public async Task Create_LowPriority_IsStoredAsLow()
     {
         // Low is the enum's CLR default: a column default on priority would turn it into NORMAL
