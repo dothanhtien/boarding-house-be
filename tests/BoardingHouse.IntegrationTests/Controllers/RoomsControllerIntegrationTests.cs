@@ -575,7 +575,7 @@ public class RoomsControllerIntegrationTests(PostgresApiFactory factory)
         using var scope = factory.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-        // Simulate an in-flight property deletion: property row locked FOR UPDATE and soft-deleted but not yet committed.
+        // Simulate an in-flight property deletion: property row locked FOR UPDATE and soft-deleted, not yet committed.
         await using (var transaction = await context.Database.BeginTransactionAsync())
         {
             var property = await context.Properties

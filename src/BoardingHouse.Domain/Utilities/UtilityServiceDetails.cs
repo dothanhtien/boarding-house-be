@@ -1,4 +1,3 @@
-
 namespace BoardingHouse.Domain.Utilities;
 
 public sealed record UtilityServiceDetails(

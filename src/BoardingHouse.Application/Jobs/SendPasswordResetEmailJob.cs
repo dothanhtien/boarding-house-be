@@ -38,7 +38,8 @@ public class SendPasswordResetEmailJob(
         string? token;
         try
         {
-            // Token, then user, like PasswordResetService.ResetAsync; re-checked under the locks: the account may have been disabled or its email changed since the request
+            // Token, then user, like PasswordResetService.ResetAsync; re-checked under the locks: the account may have
+            // been disabled or its email changed since the request
             token = await unitOfWork.ExecuteInTransactionAsync<string?>(async ct =>
             {
                 var existing = await tokenRepository.GetByUserIdForUpdateAsync(userId.Value, ct);

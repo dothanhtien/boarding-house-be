@@ -12,7 +12,7 @@ public static class DatabaseCommandHostExtensions
     /// <summary>
     /// Runs the one-off CLI commands that were passed (--migrate, --seed-rbac, --seed-admin), always in that order, so
     /// a deploy can run "--migrate --seed-rbac" in one process. Returns true when at least one command ran and the
-    /// process should exit without starting the web host. A failing command throws: Program.cs logs it and exits with 1.
+    /// process should exit without starting the web host. A failing command throws: Program.cs logs it, exit code 1.
     /// Must not start the host: ValidateOnStart (e.g. Cloudinary credentials) must not run for these commands.
     /// </summary>
     public static async Task<bool> TryRunCliCommandAsync(this IHost host, string[] args)

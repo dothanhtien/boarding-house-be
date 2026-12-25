@@ -9,8 +9,8 @@ namespace BoardingHouse.Application.Jobs;
 /// <summary>
 /// Creates this month's invoice of every lease whose billing day has come (on or before today, UTC) in organizations
 /// with <c>AutoGenerateInvoices</c>, through <c>IInvoiceGenerator</c>, and records one generation run per organization
-/// that had due leases. Scheduled daily by <c>RecurringJobRegistry</c> (Infrastructure); safe to re-run — invoiced
-/// leases are no longer due, each lease has its own transaction and one organization failing doesn't stop the others.
+/// that had due leases. Safe to re-run: invoiced leases are no longer due, each lease has its own transaction and one
+/// organization failing doesn't stop the others.
 /// </summary>
 public class GenerateDueInvoicesJob(
     IOrganizationSettingsRepository organizationSettingsRepository,

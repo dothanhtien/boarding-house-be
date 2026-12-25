@@ -200,7 +200,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    // Read on the 1st of the month before readingMonth (allowed by the ReadOn rule), billed to the lease active that month
+    // Read on the 1st of the month before readingMonth (allowed by the ReadOn rule), billed to that month's lease
     private async Task RecordAsync(Guid serviceId, DateOnly readingMonth, decimal? previousValue, decimal currentValue)
     {
         var response = await _client.PostAsJsonAsync($"/api/rooms/{_roomId}/utility-readings", new RecordRoomUtilityReadingsRequest
@@ -2497,7 +2497,7 @@ public class InvoicesControllerIntegrationTests(PostgresApiFactory factory)
         return await ReadDataAsync<PagedResult<InvoiceGenerationRunResponse>>(response);
     }
 
-    // A daily-job run (no property, no actor) written directly: the job itself comes in a later step
+    // A daily-job run (no property, no actor), written directly
     private async Task<Guid> InsertJobRunAsync(Guid organizationId, DateOnly billingMonth)
     {
         using var scope = factory.Services.CreateScope();

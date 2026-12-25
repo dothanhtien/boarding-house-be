@@ -1235,7 +1235,7 @@ public class InvoiceTests
         var invoice = Create();
         invoice.ApplyPayment(1_000_000, InvoiceDueDate, LateFeePolicy.None, ActorId, Later);
 
-        Assert.Equal(4_355_000,invoice.GetAmountToRequest());
+        Assert.Equal(4_355_000, invoice.GetAmountToRequest());
     }
 
     [Fact]

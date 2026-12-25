@@ -9,7 +9,7 @@ internal static class ClosedLeaseQueries
     {
         var sinceMoment = new DateTimeOffset(since.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
 
-        // MeterChain.MoveOutDeadline reads LastDayOfStay: without the tenants, a terminated lease falls back to TerminatedAt
+        // MeterChain.MoveOutDeadline reads LastDayOfStay: without tenants, a terminated lease uses TerminatedAt
         return context.Leases
             .AsNoTracking()
             .Include(l => l.Tenants)

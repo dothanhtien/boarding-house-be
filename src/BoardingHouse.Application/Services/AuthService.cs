@@ -64,7 +64,8 @@ public class AuthService(
 
         if (verification is not null)
         {
-            // The account is committed: a client that hangs up during the limit check must not turn the registration into an error
+            // The account is committed: a client that hangs up during the limit check must not turn the registration
+            // into an error
             await emailVerificationService.QueueAfterRegistrationAsync(verification, ipAddress, CancellationToken.None);
         }
 
@@ -115,8 +116,8 @@ public class AuthService(
             throw new AppForbiddenException(EmailNotVerifiedMessage) { ErrorCode = ErrorCodes.EmailNotVerified };
         }
 
-        // Checked again under the lock: a reset or deactivation committed since the check has already revoked every token,
-        // so a token issued now would outlive it
+        // Checked again under the lock: a reset or deactivation committed since the check has already revoked every
+        // token, so a token issued now would outlive it
         var checkedPasswordHash = user.PasswordHash;
         var tokens = await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
@@ -176,8 +177,8 @@ public class AuthService(
                         ? await refreshTokenRepository.GetByIdAsync(replacementId, ct)
                         : null;
 
-                    // Tabs sharing the cookie, or a retry after a timeout, send the same token again: no theft while its
-                    // replacement is active (a password change cannot end that one meanwhile: it waits for the user lock held here)
+                    // Tabs sharing the cookie, or a retry after a timeout, send the same token again: no theft while
+                    // its replacement is active (a password change cannot end it meanwhile: it waits for this lock)
                     if (replacement is not null
                         && !replacement.IsRevoked
                         && !replacement.IsExpiredAt(now)
@@ -191,8 +192,8 @@ public class AuthService(
                         return (reissued, null);
                     }
 
-                    // Replacement ended on purpose (logout, password change): a late copy, not theft; revoking the chain would
-                    // end the session a password change just issued
+                    // Replacement ended on purpose (logout, password change): a late copy, not theft; revoking the
+                    // chain would end the session a password change just issued
                     if (replacement is { IsRevoked: true, RevokedReason: not RevokedReason.Rotation })
                     {
                         logger.LogInformation(
@@ -263,7 +264,7 @@ public class AuthService(
                 return true;
             }
 
-            // Refreshed just before by this or another tab sharing the cookie: the browser may hold any of its successors
+            // Refreshed just before by this or another tab sharing the cookie: the browser may hold any successor
             if (!token.WasRotatedWithin(authOptions.Value.RefreshTokenReuseGracePeriod, now))
             {
                 return false;

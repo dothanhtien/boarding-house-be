@@ -1056,7 +1056,8 @@ public class PaymentsControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetAll_FiltersByStatusMethodAndDates()
     {
-        // One "today" for the payment dates and the filter bounds: a run across UTC midnight cannot shift one but not the other
+        // One "today" for the payment dates and the filter bounds: a run across UTC midnight cannot shift one but not
+        // the other
         var today = Today;
         var (invoice, _) = await CreateInvoiceAsync();
         var cash = await RecordOkAsync(invoice.Id, Cash(500_000, confirm: true) with { PaymentDate = NoonUtc(today.AddDays(-10)) });

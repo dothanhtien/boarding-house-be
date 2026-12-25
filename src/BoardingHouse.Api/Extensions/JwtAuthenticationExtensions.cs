@@ -20,9 +20,7 @@ public static class JwtAuthenticationExtensions
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             .AddJwtBearer(options =>
             {
-                // JwtSecurityTokenHandler maps the "sub" claim to ClaimTypes.NameIdentifier (a long URI)
-                // by default — disable that so FindFirst(JwtRegisteredClaimNames.Sub) in OnTokenValidatedAsync
-                // reads back the original "sub" claim set by TokenService.GenerateAccessToken.
+                // Keep "sub" as is: the default maps it to ClaimTypes.NameIdentifier
                 options.MapInboundClaims = false;
 
                 options.TokenValidationParameters = new TokenValidationParameters

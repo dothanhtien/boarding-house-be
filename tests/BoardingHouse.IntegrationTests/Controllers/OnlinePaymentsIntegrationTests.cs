@@ -323,7 +323,7 @@ public class OnlinePaymentsIntegrationTests(PostgresApiFactory factory)
 
         var responses = await Task.WhenAll(CheckoutAsync(client, invoiceId), CheckoutAsync(client, invoiceId));
 
-        // The second one waits on the invoice lock; it either reuses the link or, if the link is not saved yet, gets 409
+        // The second one waits on the invoice lock; it either reuses the link or, if it is not saved yet, gets 409
         Assert.Contains(responses, r => r.StatusCode == HttpStatusCode.OK);
         Assert.All(responses, r => Assert.Contains(r.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Conflict }));
         Assert.Equal(1, await QueryAsync(c => c.Payments.CountAsync()));

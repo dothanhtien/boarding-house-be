@@ -50,6 +50,7 @@ public class RecurringJobRegistry(IRecurringJobManager recurringJobManager) : IH
         recurringJobManager.AddOrUpdate<ReleaseUnverifiedAccountsJob>(
             ReleaseUnverifiedAccounts,
             job => job.RunAsync(CancellationToken.None),
+            // 01:00 in Vietnam, when nobody is likely to be opening a verification link
             "0 18 * * *",
             UtcOptions);
 

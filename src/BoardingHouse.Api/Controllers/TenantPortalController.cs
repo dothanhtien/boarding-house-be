@@ -42,7 +42,7 @@ public class TenantPortalController(
 
     [HttpGet("invoices")]
     public async Task<ActionResult<ApiResponse<PagedResult<MyInvoiceResponse>>>> GetInvoices(
-    [FromQuery] MyInvoiceListQuery query, CancellationToken cancellationToken)
+        [FromQuery] MyInvoiceListQuery query, CancellationToken cancellationToken)
     {
         var invoices = await tenantPortalService.GetInvoicesAsync(query, cancellationToken);
         return Ok(new ApiResponse<PagedResult<MyInvoiceResponse>> { Data = invoices });

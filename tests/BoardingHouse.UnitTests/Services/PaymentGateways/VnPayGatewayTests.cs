@@ -54,17 +54,17 @@ public class VnPayGatewayTests
 
     private static Dictionary<string, string> IpnFields(
         string responseCode = "00", string transactionStatus = "00", string amount = "300000000") => new()
-    {
-        ["vnp_Amount"] = amount,
-        ["vnp_BankCode"] = "NCB",
-        ["vnp_OrderInfo"] = "Invoice INV-202611-0001",
-        ["vnp_PayDate"] = "20261127103500",
-        ["vnp_ResponseCode"] = responseCode,
-        ["vnp_TmnCode"] = MerchantCode,
-        ["vnp_TransactionNo"] = "14123456",
-        ["vnp_TransactionStatus"] = transactionStatus,
-        ["vnp_TxnRef"] = PaymentId.ToString("N")
-    };
+        {
+            ["vnp_Amount"] = amount,
+            ["vnp_BankCode"] = "NCB",
+            ["vnp_OrderInfo"] = "Invoice INV-202611-0001",
+            ["vnp_PayDate"] = "20261127103500",
+            ["vnp_ResponseCode"] = responseCode,
+            ["vnp_TmnCode"] = MerchantCode,
+            ["vnp_TransactionNo"] = "14123456",
+            ["vnp_TransactionStatus"] = transactionStatus,
+            ["vnp_TxnRef"] = PaymentId.ToString("N")
+        };
 
     private static Dictionary<string, string> Signed(Dictionary<string, string> fields, string secret = Secret)
     {

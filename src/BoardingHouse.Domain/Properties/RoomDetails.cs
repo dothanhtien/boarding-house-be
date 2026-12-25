@@ -1,4 +1,3 @@
-
 namespace BoardingHouse.Domain.Properties;
 
 public sealed record RoomDetails(

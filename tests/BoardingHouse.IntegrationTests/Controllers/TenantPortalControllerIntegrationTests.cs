@@ -142,7 +142,7 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
         await context.SaveChangesAsync();
     }
 
-    // The tenant moves out on `leftDate`, then comes back to the same lease on `rejoinedDate`: a second lease_tenants row
+    // The tenant moves out on `leftDate`, then comes back to the same lease on `rejoinedDate`: a second tenant row
     private async Task RejoinAsync(Guid leaseId, Guid userId, DateOnly leftDate, DateOnly rejoinedDate)
     {
         await SetTenantDatesAsync(leaseId, userId, joinedDate: null, leftDate);
@@ -308,8 +308,9 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
         return await context.Invoices.Where(i => i.Id == invoiceId).Select(i => i.InvoiceNumber).SingleAsync();
     }
 
-    // The organization's bank account, set by a platform admin like VietQrControllerIntegrationTests.ConfigureBankAccountAsync.
-    // Permissions are read per request (IRolePermissionCache), so a token issued before the grant still works.
+    // The organization's bank account, set by a platform admin like
+    // VietQrControllerIntegrationTests.ConfigureBankAccountAsync. Permissions are read per request
+    // (IRolePermissionCache), so a token issued before the grant still works.
     private async Task ConfigureBankAccountAsync()
     {
         var (admin, adminId) = await RegisterAndLoginAsync("Admin");

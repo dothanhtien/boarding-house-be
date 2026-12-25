@@ -73,8 +73,8 @@ public class OnlinePaymentServiceTests
             .Setup(r => r.AddAsync(It.IsAny<PaymentTransaction>(), It.IsAny<CancellationToken>()))
             .Callback((PaymentTransaction transaction, CancellationToken _) => _transactions.Add(transaction));
 
-        // Run the delegates inline, as the real unit of work does inside its transaction, then hand the payment's events
-        // to InvoicePaymentHandler as the save does
+        // Run the delegates inline, as the real unit of work does inside its transaction, then hand the payment's
+        // events to InvoicePaymentHandler as the save does
         _unitOfWork
             .Setup(u => u.ExecuteInTransactionAsync(
                 It.IsAny<Func<CancellationToken, Task<It.IsAnyType>>>(), It.IsAny<CancellationToken>()))

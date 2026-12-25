@@ -98,7 +98,7 @@ public class OrganizationMembersControllerIntegrationTests(PostgresApiFactory fa
         return role.Id;
     }
 
-    // Logged-in member of `organizationId` holding the given organization-scoped role (an owner when organization_admin).
+    // Logged-in member of `organizationId` holding the given organization role (organization_admin: an owner).
     private async Task<HttpClient> CreateMemberClientAsync(Guid organizationId, string roleSlug, string email, string phone)
     {
         var userId = await RegisterUserAsync(email, phone);

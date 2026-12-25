@@ -1,4 +1,3 @@
-
 namespace BoardingHouse.Domain.Payments;
 
 public record PaymentDetails(

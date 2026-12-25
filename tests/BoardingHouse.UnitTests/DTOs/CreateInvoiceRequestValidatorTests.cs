@@ -15,21 +15,21 @@ public class CreateInvoiceRequestValidatorTests
         List<CreateInvoiceCustomItemRequest>? customItems = null,
         decimal discountAmount = 0,
         string? discountReason = null) => new()
-    {
-        LeaseId = Guid.NewGuid(),
-        BillingMonth = ThisMonth,
-        CustomItems = customItems,
-        DiscountAmount = discountAmount,
-        DiscountReason = discountReason
-    };
+        {
+            LeaseId = Guid.NewGuid(),
+            BillingMonth = ThisMonth,
+            CustomItems = customItems,
+            DiscountAmount = discountAmount,
+            DiscountReason = discountReason
+        };
 
     private static CreateInvoiceCustomItemRequest Item(
         string? description = "Repair", decimal quantity = 1, decimal? unitPrice = 100_000) => new()
-    {
-        Description = description,
-        Quantity = quantity,
-        UnitPrice = unitPrice
-    };
+        {
+            Description = description,
+            Quantity = quantity,
+            UnitPrice = unitPrice
+        };
 
     [Fact]
     public void Validate_ValidRequest_HasNoErrors()

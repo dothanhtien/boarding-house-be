@@ -1,4 +1,3 @@
-
 namespace BoardingHouse.Application.Repositories;
 
 public interface IUserRoleRepository

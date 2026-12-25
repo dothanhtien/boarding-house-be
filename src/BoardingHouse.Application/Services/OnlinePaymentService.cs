@@ -179,9 +179,6 @@ public class OnlinePaymentService(
     public async Task<GatewayHttpResponse> HandleCallbackAsync(
         PaymentGateway gateway, GatewayCallback callback, CancellationToken cancellationToken = default)
     {
-        // Anonymous request from the gateway: every write is the system's
-        currentUserAccessor.IsSystemActor = true;
-
         var adapter = GetCallbackAdapter(gateway);
 
         GatewayCallbackData data;
@@ -239,6 +236,7 @@ public class OnlinePaymentService(
         PaymentTransactionType source,
         CancellationToken cancellationToken)
     {
+        // The gateway decides, even when a signed-in tenant forwards its result
         currentUserAccessor.IsSystemActor = true;
 
         GatewayCallbackOutcome outcome;
@@ -250,7 +248,7 @@ public class OnlinePaymentService(
         catch (UniqueConstraintViolationException ex)
             when (ex.ConstraintName == UniqueIndexNames.PaymentTransactionGatewayGatewayTransactionId)
         {
-            // The same transaction delivered twice at once (two IPNs, or the IPN and the return): the other committed first
+            // The same transaction delivered twice at once (two IPNs, or IPN and return): the other committed first
             unitOfWork.DiscardChanges();
             return GatewayCallbackOutcome.AlreadyProcessed;
         }
@@ -306,7 +304,8 @@ public class OnlinePaymentService(
         var invoiceId = data.PaymentId is { } paymentId ? await paymentRepository.GetInvoiceIdAsync(paymentId, ct) : null;
         if (invoiceId is null)
         {
-            // No account to check the signature with: only logged, so an anonymous caller cannot fill payment_transactions
+            // No account to check the signature with: only logged, or an anonymous caller could fill
+            // payment_transactions
             logger.LogWarning("Payment gateway callback for an unknown payment ({Gateway}, {PaymentId})", gateway, data.PaymentId);
             return GatewayCallbackOutcome.PaymentNotFound;
         }

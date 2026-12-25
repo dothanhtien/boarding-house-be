@@ -382,7 +382,7 @@ public class PaymentPersistenceTests(PostgresContainerFixture fixture)
         AssertViolates(exception, PostgresErrorCodes.ForeignKeyViolation, "fk_payments_invoices_invoice_id");
     }
 
-    // Step 1 has no factory yet (Invoice.RecordPayment comes in step 3): build the row the way EF does.
+    // Built the way EF does: these tests need states RecordPayment refuses.
     // overrides: an anonymous object whose properties replace the defaults below
     private static Payment NewPayment(Guid? invoiceId, object overrides)
     {

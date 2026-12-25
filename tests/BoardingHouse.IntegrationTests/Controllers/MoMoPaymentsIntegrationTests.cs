@@ -137,7 +137,6 @@ public class MoMoPaymentsIntegrationTests(PostgresApiFactory factory)
 
     private Task<Payment> PaymentAsync(Guid paymentId) => QueryAsync(c => c.Payments.SingleAsync(p => p.Id == paymentId));
 
-
     private const string PartnerCode = "MOMOTEST";
     private const string AccessKey = "TESTACCESSKEY";
     private const string SecretKey = "TESTSECRETKEY0123456789";
@@ -172,20 +171,20 @@ public class MoMoPaymentsIntegrationTests(PostgresApiFactory factory)
 
     private static Dictionary<string, string> ResultFields(
         Guid paymentId, decimal amount = 3_000_000m, string resultCode = "0", string transId = TransId) => new()
-    {
-        ["partnerCode"] = PartnerCode,
-        ["orderId"] = MoMoGateway.OrderIdOf(paymentId),
-        ["requestId"] = MoMoGateway.OrderIdOf(paymentId),
-        ["amount"] = decimal.ToInt64(amount).ToString(CultureInfo.InvariantCulture),
-        ["orderInfo"] = "Invoice INV-2026-02",
-        ["orderType"] = "momo_wallet",
-        ["transId"] = transId,
-        ["resultCode"] = resultCode,
-        ["message"] = resultCode == "0" ? "Successful." : "Transaction denied by user.",
-        ["payType"] = "qr",
-        ["responseTime"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture),
-        ["extraData"] = ""
-    };
+        {
+            ["partnerCode"] = PartnerCode,
+            ["orderId"] = MoMoGateway.OrderIdOf(paymentId),
+            ["requestId"] = MoMoGateway.OrderIdOf(paymentId),
+            ["amount"] = decimal.ToInt64(amount).ToString(CultureInfo.InvariantCulture),
+            ["orderInfo"] = "Invoice INV-2026-02",
+            ["orderType"] = "momo_wallet",
+            ["transId"] = transId,
+            ["resultCode"] = resultCode,
+            ["message"] = resultCode == "0" ? "Successful." : "Transaction denied by user.",
+            ["payType"] = "qr",
+            ["responseTime"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture),
+            ["extraData"] = ""
+        };
 
     private static string SignatureOf(
         Dictionary<string, string> fields, string secretKey = SecretKey, string accessKey = AccessKey) =>

@@ -232,6 +232,7 @@ public static class DependencyInjection
             .SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
             .UseSimpleAssemblyNameTypeSerializer()
             .UseRecommendedSerializerSettings()
+            // No automatic retry: recurring jobs catch up on their next run
             .UseFilter(new AutomaticRetryAttribute { Attempts = 0 })
             .UsePostgreSqlStorage(
                 options => options.UseNpgsqlConnection(configuration.GetConnectionString("DefaultConnection")),

@@ -1,4 +1,3 @@
-
 namespace BoardingHouse.Domain.Media;
 
 public enum MediaAssetEntityType

@@ -532,23 +532,6 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
         Assert.Empty((await GetMetersOkAsync(CurrentMonth)).OtherCharges);
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     [Fact]
     public async Task GetRooms_ListsEveryRoomWithItsProgressInRoomNumberOrder()
     {
@@ -1109,7 +1092,6 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
         Assert.Null(recorded.Lease);
         Assert.Null(Meter(recorded, electricity.Id).Reading!.BilledLeaseId);
     }
-
 
     [Fact]
     public async Task Record_ReadOnSentAsNull_RecordsItAsToday()

@@ -247,7 +247,6 @@ public class InvoiceGenerationRunPersistenceTests(PostgresContainerFixture fixtu
         Assert.True(saved.AutoGenerateInvoices);
     }
 
-    // Step 1 has no factory yet (InvoiceGenerationRun.Record comes with IInvoiceGenerator): build the row the way EF does
     private static InvoiceGenerationRun NewRun(
         Guid organizationId,
         Guid? propertyId = null,

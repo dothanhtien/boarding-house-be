@@ -6,8 +6,8 @@ namespace BoardingHouse.Application.Services.Throttling;
 public interface IAttemptLimiter
 {
     /// <summary>
-    /// Records one attempt under every key, unless one of them already holds its limit in its current window: then records
-    /// nothing and is not allowed, <c>RetryAfter</c> being what is left of the longest such window.
+    /// Records one attempt under every key, unless one of them already holds its limit in its current window: then
+    /// records nothing and is not allowed, <c>RetryAfter</c> being what is left of the longest such window.
     /// </summary>
     Task<AttemptResult> TryAcquireAsync(IReadOnlyList<AttemptLimit> limits, CancellationToken cancellationToken = default);
 

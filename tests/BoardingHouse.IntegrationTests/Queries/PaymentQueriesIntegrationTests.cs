@@ -187,7 +187,7 @@ public class PaymentQueriesIntegrationTests(PostgresContainerFixture fixture)
         Assert.All(result.Items, p => Assert.Equal(organizationId, p.OrganizationId));
     }
 
-    // From/To are whole UTC days: [From 00:00, To + 1 day 00:00); To = DateOnly.MaxValue has no next day, so no upper bound
+    // From/To are whole UTC days: [From 00:00, To + 1 day 00:00); To = DateOnly.MaxValue: no upper bound
     [Fact]
     public async Task SearchAsync_FromAndTo_AreAHalfOpenRangeOfUtcDays()
     {

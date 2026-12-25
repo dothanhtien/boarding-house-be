@@ -6,8 +6,7 @@ namespace BoardingHouse.Application.Jobs;
 
 /// <summary>
 /// Brings every organization's system tasks in line with the business data (one transaction per organization and
-/// kind, see <c>TaskSynchronizer</c>). Scheduled every 15 minutes by <c>RecurringJobRegistry</c>
-/// (Infrastructure); safe to re-run — the sync only converges.
+/// kind, see <c>TaskSynchronizer</c>). Safe to re-run: the sync only converges.
 /// </summary>
 public class SyncTasksJob(
     IOrganizationRepository organizationRepository,

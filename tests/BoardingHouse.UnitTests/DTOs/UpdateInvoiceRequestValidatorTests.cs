@@ -10,11 +10,11 @@ public class UpdateInvoiceRequestValidatorTests
 
     private static UpdateInvoiceCustomItemRequest NewItem(
         string? description = "Repair", decimal? quantity = 1, decimal? unitPrice = 100_000) => new()
-    {
-        Description = description,
-        Quantity = quantity,
-        UnitPrice = unitPrice
-    };
+        {
+            Description = description,
+            Quantity = quantity,
+            UnitPrice = unitPrice
+        };
 
     [Fact]
     public void Validate_EmptyRequest_IsValid()
@@ -135,9 +135,9 @@ public class UpdateInvoiceRequestValidatorTests
         var id = Guid.NewGuid();
 
         _validator.TestValidate(new UpdateInvoiceRequest
-            {
-                CustomItems = new List<UpdateInvoiceCustomItemRequest> { new() { Id = id, Quantity = 2 }, new() { Id = id, IsDeleted = true } }
-            })
+        {
+            CustomItems = new List<UpdateInvoiceCustomItemRequest> { new() { Id = id, Quantity = 2 }, new() { Id = id, IsDeleted = true } }
+        })
             .ShouldHaveValidationErrorFor("CustomItems")
             .WithErrorMessage("Each item Id must appear at most once");
     }
@@ -146,9 +146,9 @@ public class UpdateInvoiceRequestValidatorTests
     public void Validate_SeveralNewItems_AreNotDuplicates()
     {
         _validator.TestValidate(new UpdateInvoiceRequest
-            {
-                CustomItems = new List<UpdateInvoiceCustomItemRequest> { NewItem(), NewItem() }
-            })
+        {
+            CustomItems = new List<UpdateInvoiceCustomItemRequest> { NewItem(), NewItem() }
+        })
             .ShouldNotHaveAnyValidationErrors();
     }
 
@@ -178,9 +178,9 @@ public class UpdateInvoiceRequestValidatorTests
     public void Validate_NewItemDeleted_HasError()
     {
         _validator.TestValidate(new UpdateInvoiceRequest
-            {
-                CustomItems = new List<UpdateInvoiceCustomItemRequest> { NewItem() with { IsDeleted = true } }
-            })
+        {
+            CustomItems = new List<UpdateInvoiceCustomItemRequest> { NewItem() with { IsDeleted = true } }
+        })
             .ShouldHaveValidationErrorFor("CustomItems[0].IsDeleted");
     }
 }

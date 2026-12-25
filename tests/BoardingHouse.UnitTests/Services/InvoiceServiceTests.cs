@@ -682,7 +682,8 @@ public class InvoiceServiceTests
                 CreatedBy = SentinelActors.System
             }));
 
-    // SetupInvoiceForUpdate: due 2026-06-08 (past), rent 3,000,000 + faucet 50,000 - discount 10,000 = 3,040,000 after Update
+    // SetupInvoiceForUpdate: due 2026-06-08 (past); after Update: rent 3,000,000 + faucet 50,000 - discount 10,000 =
+    // 3,040,000
     [Fact]
     public async Task UpdateAsync_PastDueDate_MarksTheInvoiceOverdueWithThePropertyLateFee()
     {
