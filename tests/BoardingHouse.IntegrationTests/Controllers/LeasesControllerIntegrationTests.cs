@@ -13,6 +13,7 @@ using BoardingHouse.Infrastructure.Persistence.Seed;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Leasing;
 using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Domain.Payments;
 using BoardingHouse.Domain.Properties;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.DTOs.Auth;
@@ -714,6 +715,123 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
         var page = await GetLeasesAsync(_client, "/api/leases?page=2&pageSize=2");
         Assert.Equal(3, page.TotalItems);
         Assert.Equal([early.Id], page.Items.Select(l => l.Id));
+    }
+
+    private async Task<LeaseResponse> CreateLeaseWithStatusAsync(
+        string leaseCode, LeaseStatus status, Guid? previousLeaseId = null, int startMonthOffset = 0, HttpClient? client = null, Guid? roomId = null)
+    {
+        var lease = await CreateLeaseAsync(ValidCreateRequest() with
+        {
+            RoomId = roomId ?? _roomId,
+            LeaseCode = leaseCode,
+            PreviousLeaseId = previousLeaseId,
+            StartDate = StartDate.AddMonths(startMonthOffset)
+        }, client);
+        if (status != LeaseStatus.Draft)
+        {
+            await SetLeaseStatusAsync(lease.Id, status);
+        }
+
+        return lease;
+    }
+
+    private Task AddDepositReturnAsync(LeaseResponse lease, DepositReturnStatus status) =>
+        WithContextAsync(async context =>
+        {
+            var completed = status == DepositReturnStatus.Completed;
+            context.DepositReturns.Add(TestEntities.New<DepositReturn>(new
+            {
+                lease.OrganizationId,
+                LeaseId = lease.Id,
+                Status = status,
+                DepositOriginal = 2_000_000m,
+                ReturnedAmount = completed ? 2_000_000m : (decimal?)null,
+                ReturnedAt = completed ? Today : (DateOnly?)null,
+                ProcessedBy = completed ? _actorId : (Guid?)null,
+                CreatedBy = _actorId
+            }));
+            await context.SaveChangesAsync();
+        });
+
+    [Fact]
+    public async Task GetAll_AwaitingDepositReturn_ListsEndedLeasesWithoutRenewalOrLiveReturn()
+    {
+        var expired = await CreateLeaseWithStatusAsync("HD-EXPIRED", LeaseStatus.Expired);
+        var onlyCancelledReturn = await CreateLeaseWithStatusAsync("HD-CANCELLED-RETURN", LeaseStatus.Terminated, startMonthOffset: 1);
+        await AddDepositReturnAsync(onlyCancelledReturn, DepositReturnStatus.Cancelled);
+        var activeRoomId = await CreateRoomAsync(_client, _propertyId, "102", monthlyRent: 1_000_000, depositAmount: 500_000);
+        await CreateLeaseWithStatusAsync("HD-ACTIVE", LeaseStatus.Active, startMonthOffset: 2, roomId: activeRoomId);
+        await CreateLeaseWithStatusAsync("HD-DRAFT", LeaseStatus.Draft, startMonthOffset: 3);
+
+        var renewalRoomId = await CreateRoomAsync(_client, _propertyId, "103", monthlyRent: 1_000_000, depositAmount: 500_000);
+        var renewed = await CreateLeaseWithStatusAsync("HD-RENEWED", LeaseStatus.Expired, startMonthOffset: 4, roomId: renewalRoomId);
+        await CreateLeaseWithStatusAsync("HD-RENEWAL-ACTIVE", LeaseStatus.Active, renewed.Id, startMonthOffset: 5, roomId: renewalRoomId);
+        var chainFirst = await CreateLeaseWithStatusAsync("HD-CHAIN-FIRST", LeaseStatus.Expired, startMonthOffset: 6);
+        var chainLast = await CreateLeaseWithStatusAsync("HD-CHAIN-LAST", LeaseStatus.Expired, chainFirst.Id, startMonthOffset: 7);
+        var draftRenewed = await CreateLeaseWithStatusAsync("HD-DRAFT-RENEWED", LeaseStatus.Terminated, startMonthOffset: 8);
+        await CreateLeaseWithStatusAsync("HD-RENEWAL-DRAFT", LeaseStatus.Draft, draftRenewed.Id, startMonthOffset: 9);
+
+        var pendingReturn = await CreateLeaseWithStatusAsync("HD-PENDING-RETURN", LeaseStatus.Terminated, startMonthOffset: 10);
+        await AddDepositReturnAsync(pendingReturn, DepositReturnStatus.Pending);
+        var completedReturn = await CreateLeaseWithStatusAsync("HD-COMPLETED-RETURN", LeaseStatus.Expired, startMonthOffset: 11);
+        await AddDepositReturnAsync(completedReturn, DepositReturnStatus.Completed);
+
+        var awaiting = await GetLeasesAsync(_client, "/api/leases?awaitingDepositReturn=true");
+
+        Assert.Equal([chainLast.Id, onlyCancelledReturn.Id, expired.Id], awaiting.Items.Select(l => l.Id));
+        Assert.Equal(3, awaiting.TotalItems);
+    }
+
+    [Fact]
+    public async Task GetAll_AwaitingDepositReturn_RenewalSoftDeleted_ListsPreviousLeaseAgain()
+    {
+        var previous = await CreateLeaseWithStatusAsync("HD-PREVIOUS", LeaseStatus.Expired);
+        var renewal = await CreateLeaseWithStatusAsync("HD-RENEWAL", LeaseStatus.Draft, previous.Id, startMonthOffset: 1);
+        Assert.Empty((await GetLeasesAsync(_client, "/api/leases?awaitingDepositReturn=true")).Items);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.DeleteAsync($"/api/leases/{renewal.Id}")).StatusCode);
+
+        var awaiting = await GetLeasesAsync(_client, "/api/leases?awaitingDepositReturn=true");
+        Assert.Equal([previous.Id], awaiting.Items.Select(l => l.Id));
+    }
+
+    [Fact]
+    public async Task GetAll_AwaitingDepositReturn_CombinesWithOtherFilters()
+    {
+        var otherPropertyId = await CreatePropertyAsync(_client, _organizationId, "Other Property");
+        var otherRoomId = await CreateRoomAsync(_client, otherPropertyId, "201", monthlyRent: 1_000_000, depositAmount: 500_000);
+        var here = await CreateLeaseWithStatusAsync("HD-HERE", LeaseStatus.Expired);
+        var hereAgain = await CreateLeaseWithStatusAsync("HD-HERE-AGAIN", LeaseStatus.Terminated, startMonthOffset: 1);
+        var elsewhere = await CreateLeaseWithStatusAsync("HD-ELSEWHERE", LeaseStatus.Expired, roomId: otherRoomId);
+        var active = await CreateLeaseWithStatusAsync("HD-ACTIVE", LeaseStatus.Active, startMonthOffset: 2);
+
+        var byProperty = await GetLeasesAsync(_client, $"/api/leases?awaitingDepositReturn=true&propertyId={_propertyId}");
+        Assert.Equal([hereAgain.Id, here.Id], byProperty.Items.Select(l => l.Id));
+
+        var bySearch = await GetLeasesAsync(_client, "/api/leases?awaitingDepositReturn=true&search=again");
+        Assert.Equal([hereAgain.Id], bySearch.Items.Select(l => l.Id));
+
+        var withActiveStatus = await GetLeasesAsync(_client, "/api/leases?awaitingDepositReturn=true&status=active");
+        Assert.Empty(withActiveStatus.Items);
+
+        var notFiltered = await GetLeasesAsync(_client, "/api/leases?awaitingDepositReturn=false");
+        Assert.Equal(
+            new[] { here.Id, hereAgain.Id, elsewhere.Id, active.Id }.Order(),
+            notFiltered.Items.Select(l => l.Id).Order());
+    }
+
+    [Fact]
+    public async Task GetAll_AwaitingDepositReturn_OrganizationStaffOnlySeesOwnOrganization()
+    {
+        var (memberClient, memberOrganizationId) = await CreateOrganizationScopedMemberAsync(RoleSlugs.OrganizationStaff);
+        var memberPropertyId = await CreatePropertyAsync(_client, memberOrganizationId, "Member Property");
+        var memberRoomId = await CreateRoomAsync(_client, memberPropertyId, "301", monthlyRent: 2_000_000, depositAmount: 500_000);
+        await CreateLeaseWithStatusAsync("HD-OTHER-ORG", LeaseStatus.Expired);
+        var own = await CreateLeaseWithStatusAsync("HD-OWN", LeaseStatus.Expired, client: memberClient, roomId: memberRoomId);
+
+        var awaiting = await GetLeasesAsync(memberClient, "/api/leases?awaitingDepositReturn=true");
+
+        Assert.Equal([own.Id], awaiting.Items.Select(l => l.Id));
     }
 
     [Fact]

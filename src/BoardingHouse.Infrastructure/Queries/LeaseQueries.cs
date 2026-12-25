@@ -4,6 +4,7 @@ using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.DTOs.Leases;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Payments;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Infrastructure.Persistence.Listing;
 
@@ -93,6 +94,14 @@ public class LeaseQueries(AppDbContext context) : ILeaseQueries
         if (query.TenantUserId is not null)
         {
             leases = leases.Where(l => l.Tenants.Any(t => t.UserId == query.TenantUserId && t.DeletedAt == null));
+        }
+
+        if (query.AwaitingDepositReturn == true)
+        {
+            leases = leases.Where(l =>
+                (l.Status == LeaseStatus.Expired || l.Status == LeaseStatus.Terminated)
+                && !context.Leases.Any(r => r.PreviousLeaseId == l.Id && r.DeletedAt == null)
+                && !context.DepositReturns.Any(d => d.LeaseId == l.Id && d.Status != DepositReturnStatus.Cancelled));
         }
 
         if (!string.IsNullOrWhiteSpace(query.Search))
