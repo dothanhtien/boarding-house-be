@@ -12,5 +12,5 @@ public interface IDepositReturnRepository
 
     Task<bool> ExistsLiveForDepositInvoiceAsync(Guid invoiceId, CancellationToken cancellationToken = default);
 
-    Task<bool> ExistsPendingByOrganizationIdAsync(Guid organizationId, CancellationToken cancellationToken = default);
+    Task<bool> ExistsUnreturnedDepositByOrganizationIdAsync(Guid organizationId, CancellationToken cancellationToken = default);
 }

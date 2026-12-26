@@ -155,12 +155,12 @@ public class OrganizationService(
                     "Cannot delete an organization that still has properties — delete its properties first, or deactivate it");
             }
 
-            // A deposit return outlives its room and property, and no member could complete it after the delete
-            if (await depositReturnRepository.ExistsPendingByOrganizationIdAsync(id, ct))
+            // A deposit is often returned after its room and property are deleted, and no member could do it after this delete
+            if (await depositReturnRepository.ExistsUnreturnedDepositByOrganizationIdAsync(id, ct))
             {
-                logger.LogWarning("Delete organization failed: it still has pending deposit returns ({OrganizationId})", id);
+                logger.LogWarning("Delete organization failed: it still holds tenants' deposits ({OrganizationId})", id);
                 throw new AppConflictException(
-                    "Cannot delete an organization that still has pending deposit returns — complete or cancel them first");
+                    "Cannot delete an organization that still holds tenants' deposits — complete their deposit returns first");
             }
 
             var userIds = organization.Members.Select(m => m.UserId).ToList();
