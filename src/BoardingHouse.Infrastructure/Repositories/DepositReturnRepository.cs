@@ -19,15 +19,15 @@ public class DepositReturnRepository(AppDbContext context) : IDepositReturnRepos
         context.DepositReturns
             .AnyAsync(d => d.LeaseId == leaseId && d.Status != DepositReturnStatus.Cancelled, cancellationToken);
 
-    // Collected as InvoiceRepository.GetDepositCollectionForShareAsync counts it, so a deposit found here can be returned
-    public async Task<bool> ExistsUnreturnedDepositByOrganizationIdAsync(
+    // Unpaid deposit invoices count too: a payment confirmed at any moment leaves the answer unchanged, so no lock is needed
+    public async Task<bool> ExistsUnsettledDepositByOrganizationIdAsync(
         Guid organizationId, CancellationToken cancellationToken = default) =>
         await context.Database
             .SqlQuery<bool>($"""
                 WITH RECURSIVE chain AS (
                     SELECT i.source_id AS deposit_lease_id, i.source_id AS lease_id
                     FROM invoices v JOIN invoice_items i ON i.invoice_id = v.id
-                    WHERE v.organization_id = {organizationId} AND v.deleted_at IS NULL AND v.status = 'PAID'
+                    WHERE v.organization_id = {organizationId} AND v.deleted_at IS NULL AND v.status <> 'CANCELLED'
                         AND i.source_type = 'DEPOSIT' AND i.amount > v.discount_amount
                     UNION
                     SELECT c.deposit_lease_id, l.id

@@ -200,9 +200,25 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
     }
 
     [Fact]
-    public async Task DeleteOrganization_NoDepositCollected_Returns204()
+    public async Task DeleteOrganization_DepositInvoiceStillPayable_Returns409UntilItIsCancelled()
     {
         var lease = await CreateActiveLeaseAsync();
+        var invoice = await CreateInvoiceAsync(lease.Id, PreviousMonth);
+        await RecordPendingPaymentAsync(invoice.Id, 100_000);
+        await TerminateAsync(lease.Id);
+        await DeleteRoomAndPropertyAsync(lease.Id);
+        Assert.Equal(HttpStatusCode.Conflict, (await DeleteOrganizationAsync()).StatusCode);
+
+        var cancel = await _client.PostAsJsonAsync(
+            $"/api/invoices/{invoice.Id}/cancel", new CancelInvoiceRequest { Reason = "Never paid" }, JsonOptions);
+        Assert.Equal(HttpStatusCode.OK, cancel.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await DeleteOrganizationAsync()).StatusCode);
+    }
+
+    [Fact]
+    public async Task DeleteOrganization_UnpaidInvoiceWithoutDeposit_Returns204()
+    {
+        var lease = await CreateActiveLeaseAsync(deposit: 0);
         await CreateInvoiceAsync(lease.Id, PreviousMonth);
         await TerminateAsync(lease.Id);
         await DeleteRoomAndPropertyAsync(lease.Id);

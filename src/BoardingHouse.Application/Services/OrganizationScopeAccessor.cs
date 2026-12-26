@@ -65,8 +65,17 @@ public class OrganizationScopeAccessor(
         {
             memberships = await organizationRepository.GetActiveMembershipsByUserIdAsync(userId, cancellationToken);
             await organizationMembershipCache.SetAsync(userId, memberships, cancellationToken);
+            return memberships;
         }
 
-        return memberships;
+        if (memberships.Count == 0)
+        {
+            return memberships;
+        }
+
+        var activeIds = await organizationRepository.ListActiveIdsAsync(
+            memberships.Select(m => m.OrganizationId).ToList(), cancellationToken);
+
+        return memberships.Where(m => activeIds.Contains(m.OrganizationId)).ToList();
     }
 }

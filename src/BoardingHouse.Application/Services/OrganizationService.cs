@@ -156,11 +156,12 @@ public class OrganizationService(
             }
 
             // A deposit is often returned after its room and property are deleted, and no member could do it after this delete
-            if (await depositReturnRepository.ExistsUnreturnedDepositByOrganizationIdAsync(id, ct))
+            if (await depositReturnRepository.ExistsUnsettledDepositByOrganizationIdAsync(id, ct))
             {
-                logger.LogWarning("Delete organization failed: it still holds tenants' deposits ({OrganizationId})", id);
+                logger.LogWarning("Delete organization failed: it still has unsettled deposits ({OrganizationId})", id);
                 throw new AppConflictException(
-                    "Cannot delete an organization that still holds tenants' deposits — complete their deposit returns first");
+                    "Cannot delete an organization with unsettled deposits — complete their deposit returns, "
+                    + "or cancel the deposit invoices that were never paid, first");
             }
 
             var userIds = organization.Members.Select(m => m.UserId).ToList();

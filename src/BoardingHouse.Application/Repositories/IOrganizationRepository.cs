@@ -10,6 +10,8 @@ public interface IOrganizationRepository : IRepository<Organization>
 
     Task<List<Guid>> ListIdsAsync(CancellationToken cancellationToken = default);
 
+    Task<List<Guid>> ListActiveIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default);
+
     Task<List<(Guid OrganizationId, Guid RoleId)>> GetActiveMembershipsByUserIdAsync(
         Guid userId, CancellationToken cancellationToken = default);
 

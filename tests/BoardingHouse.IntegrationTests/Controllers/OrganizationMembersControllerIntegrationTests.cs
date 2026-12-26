@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using BoardingHouse.Api.Common;
 using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.Services;
+using BoardingHouse.Application.Services.Caching;
 using BoardingHouse.Application.DTOs.Organizations;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.IntegrationTests.Fixtures;
@@ -83,6 +84,30 @@ public class OrganizationMembersControllerIntegrationTests(PostgresApiFactory fa
 
         await _client.PatchAsJsonAsync($"/api/organizations/{organizationId}", new { isActive = true });
         Assert.Equal(HttpStatusCode.OK, (await GetMembersAsync(member, organizationId)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CutOffOrganization_StaleCachedMembership_GrantsNothing(bool delete)
+    {
+        var organizationId = await CreateOrganizationAsync();
+        var (member, userId) = await factory.RegisterAndLoginAsync("Member User");
+        await factory.AddOrganizationMemberAsync(organizationId, userId, "organization_admin");
+        Assert.Equal(HttpStatusCode.OK, (await GetMembersAsync(member, organizationId)).StatusCode);
+
+        using var scope = factory.Services.CreateScope();
+        var cache = scope.ServiceProvider.GetRequiredService<IOrganizationMembershipCache>();
+        var stale = await cache.GetAsync(userId);
+        Assert.NotNull(stale);
+
+        var cutOff = delete
+            ? await _client.DeleteAsync($"/api/organizations/{organizationId}")
+            : await _client.PatchAsJsonAsync($"/api/organizations/{organizationId}", new { isActive = false });
+        Assert.True(cutOff.IsSuccessStatusCode);
+        await cache.SetAsync(userId, stale);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await GetMembersAsync(member, organizationId)).StatusCode);
     }
 
     [Fact]

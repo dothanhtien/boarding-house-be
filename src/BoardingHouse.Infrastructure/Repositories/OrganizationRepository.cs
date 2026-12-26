@@ -30,6 +30,9 @@ public class OrganizationRepository(AppDbContext context)
     public Task<List<Guid>> ListIdsAsync(CancellationToken cancellationToken = default) =>
         Context.Organizations.Select(o => o.Id).ToListAsync(cancellationToken);
 
+    public Task<List<Guid>> ListActiveIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default) =>
+        Context.Organizations.Where(o => ids.Contains(o.Id) && o.IsActive).Select(o => o.Id).ToListAsync(cancellationToken);
+
     // Members of a deleted organization are dropped by its soft-delete filter, applied through the join
     public Task<List<(Guid OrganizationId, Guid RoleId)>> GetActiveMembershipsByUserIdAsync(Guid userId, CancellationToken cancellationToken = default) =>
         Context.OrganizationMembers
