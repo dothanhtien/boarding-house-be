@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Sockets;
+using MailKit.Net.Smtp;
 using MailKit.Security;
 using MimeKit;
 using BoardingHouse.Application.Services.Email;
@@ -47,4 +50,75 @@ public class SmtpEmailSenderTests
     [InlineData(SmtpSecurity.SslOnConnect, SecureSocketOptions.SslOnConnect)]
     public void ToSocketOptions_MapsEverySecurityMode(SmtpSecurity security, SecureSocketOptions expected) =>
         Assert.Equal(expected, SmtpEmailSender.ToSocketOptions(security));
+
+    [Theory]
+    [InlineData("550 5.4.5 Daily user sending limit exceeded.")]
+    [InlineData("421 4.7.0 Try again later, closing connection.")]
+    public async Task SendAsync_ProviderQuotaReached_ThrowsEmailQuotaExceeded(string reply)
+    {
+        var exception = await Record.ExceptionAsync(() => SendThroughServerAsync(reply));
+
+        Assert.IsType<EmailQuotaExceededException>(exception);
+    }
+
+    [Fact]
+    public async Task SendAsync_MailboxRefused_ThrowsTheProviderError() =>
+        Assert.IsType<SmtpCommandException>(
+            await Record.ExceptionAsync(() => SendThroughServerAsync("550 5.1.1 The email account does not exist.")));
+
+    // A one-connection SMTP server that accepts everything, then answers the mail body with the given reply
+    private static async Task SendThroughServerAsync(string replyToData)
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var server = ServeAsync(listener, replyToData);
+
+        var sender = new SmtpEmailSender(
+            Microsoft.Extensions.Options.Options.Create(Options),
+            Microsoft.Extensions.Options.Options.Create(new SmtpOptions
+            {
+                Host = "127.0.0.1", Port = ((IPEndPoint)listener.LocalEndpoint).Port, Security = SmtpSecurity.None
+            }));
+
+        try
+        {
+            await sender.SendAsync(new OutgoingEmail("tenant@example.com", "Subject", "<p>body</p>"));
+        }
+        finally
+        {
+            await server.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+    }
+
+    private static async Task ServeAsync(TcpListener listener, string replyToData)
+    {
+        using var client = await listener.AcceptTcpClientAsync();
+        await using var stream = client.GetStream();
+        using var reader = new StreamReader(stream);
+        await using var writer = new StreamWriter(stream) { NewLine = "\r\n", AutoFlush = true };
+
+        await writer.WriteLineAsync("220 smtp.test ESMTP");
+        while (await reader.ReadLineAsync() is { } line)
+        {
+            if (line.StartsWith("EHLO", StringComparison.Ordinal))
+            {
+                await writer.WriteLineAsync("250-smtp.test");
+                await writer.WriteLineAsync("250 ENHANCEDSTATUSCODES");
+            }
+            else if (line == "DATA")
+            {
+                await writer.WriteLineAsync("354 Go ahead");
+                while (await reader.ReadLineAsync() is { } body && body != ".")
+                {
+                }
+
+                await writer.WriteLineAsync(replyToData);
+                return;
+            }
+            else
+            {
+                await writer.WriteLineAsync("250 2.0.0 OK");
+            }
+        }
+    }
 }

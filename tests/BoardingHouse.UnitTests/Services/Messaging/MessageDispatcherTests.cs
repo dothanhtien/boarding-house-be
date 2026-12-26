@@ -57,10 +57,23 @@ public class MessageDispatcherTests
 
         var result = await CreateDispatcher().SendEmailAsync(Email, MessageKind.EmailVerification, null);
 
-        Assert.Equal(MessageDeliveryResult.Failed, result);
+        Assert.Equal(MessageDeliveryResult.Failed(nameof(EmptyMessageException)), result);
         _deliveries.Verify(d => d.AddAsync(
             It.Is<MessageDelivery>(m => m.Status == MessageDeliveryStatus.Failed && m.Error == nameof(EmptyMessageException)),
             CancellationToken.None), Times.Once);
+    }
+
+    [Fact]
+    public async Task SendEmailAsync_ProviderQuotaReached_LogsTheFailureAndTellsTheCaller()
+    {
+        _emailSender.Setup(s => s.SendAsync(Email, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new EmailQuotaExceededException("5.4.5 Daily user sending limit exceeded", new IOException()));
+
+        var result = await CreateDispatcher().SendEmailAsync(Email, MessageKind.EmailVerification, null);
+
+        Assert.Equal(MessageDeliveryResult.QuotaExceeded("5.4.5 Daily user sending limit exceeded"), result);
+        _deliveries.Verify(d => d.AddAsync(
+            It.Is<MessageDelivery>(m => m.Status == MessageDeliveryStatus.Failed), CancellationToken.None), Times.Once);
     }
 
     [Fact]
@@ -110,7 +123,7 @@ public class MessageDispatcherTests
 
         var result = await CreateDispatcher(EmailMode.DryRun).SendEmailAsync(Email, MessageKind.EmailVerification, null);
 
-        Assert.Equal(MessageDeliveryResult.Failed, result);
+        Assert.Equal(MessageDeliveryResult.Failed(MessageDispatcher.LogFailedError), result);
         _emailSender.VerifyNoOtherCalls();
         _unitOfWork.Verify(u => u.DiscardChanges(), Times.Once);
     }
@@ -123,7 +136,7 @@ public class MessageDispatcherTests
             .ReturnsAsync("<id@example.com>")
             .Callback(cancellation.Cancel);
 
-        await CreateDispatcher().SendEmailAsync(Email, MessageKind.EmailVerification, null, cancellation.Token);
+        await CreateDispatcher().SendEmailAsync(Email, MessageKind.EmailVerification, null, cancellationToken: cancellation.Token);
 
         _deliveries.Verify(d => d.AddAsync(
             It.Is<MessageDelivery>(m => m.Status == MessageDeliveryStatus.Sent), CancellationToken.None), Times.Once);

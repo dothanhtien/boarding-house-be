@@ -28,7 +28,14 @@ public sealed class SmtpEmailSender(IOptions<EmailOptions> emailOptions, IOption
             await client.AuthenticateAsync(username, smtp.Password ?? "", cancellationToken);
         }
 
-        await client.SendAsync(new SendRequest(message), cancellationToken);
+        try
+        {
+            await client.SendAsync(new SendRequest(message), cancellationToken);
+        }
+        catch (SmtpCommandException ex) when (IsQuotaError(ex))
+        {
+            throw new EmailQuotaExceededException(ex.Message, ex);
+        }
 
         try
         {
@@ -41,6 +48,11 @@ public sealed class SmtpEmailSender(IOptions<EmailOptions> emailOptions, IOption
 
         return message.MessageId;
     }
+
+    // Gmail: "550 5.4.5 Daily user sending limit exceeded", "421 4.7.0 Try again later"
+    public static bool IsQuotaError(SmtpCommandException exception) =>
+        ((int)exception.StatusCode == 550 && exception.Message.Contains("5.4.5", StringComparison.Ordinal))
+        || ((int)exception.StatusCode == 421 && exception.Message.Contains("4.7.0", StringComparison.Ordinal));
 
     public static MimeMessage BuildMessage(OutgoingEmail email, EmailOptions options)
     {

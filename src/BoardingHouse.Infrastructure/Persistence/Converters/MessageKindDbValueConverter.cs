@@ -10,6 +10,7 @@ public static class MessageKindDbValueConverter
         {
             [MessageKind.EmailVerification] = "EMAIL_VERIFICATION",
             [MessageKind.EmailConfirmation] = "EMAIL_CONFIRMATION",
-            [MessageKind.PasswordReset] = "PASSWORD_RESET"
+            [MessageKind.PasswordReset] = "PASSWORD_RESET",
+            [MessageKind.Notification] = "NOTIFICATION"
         });
 }

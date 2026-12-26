@@ -11,11 +11,6 @@ using BoardingHouse.Domain.Messaging;
 
 namespace BoardingHouse.Application.Jobs;
 
-/// <summary>
-/// Mails a new password reset link to <c>email</c> if an active account uses it; does nothing otherwise. Enqueued by
-/// <c>POST /api/auth/password/forgot</c> once its limits passed, so the response does not wait for, nor tell about, the
-/// account.
-/// </summary>
 public class SendPasswordResetEmailJob(
     IUserRepository userRepository,
     IPasswordResetTokenRepository tokenRepository,
@@ -29,6 +24,7 @@ public class SendPasswordResetEmailJob(
     {
         currentUserAccessor.IsSystemActor = true;
 
+        // Looked up here, not in the request: its response time would tell whether the email has an account
         var userId = (await userRepository.GetByEmailAsync(email, cancellationToken))?.Id;
         if (userId is null)
         {
@@ -76,7 +72,7 @@ public class SendPasswordResetEmailJob(
         }
 
         var result = await messageDispatcher.SendEmailAsync(
-            PasswordResetTemplates.Build(email, options.Value.LinkUrl, token), MessageKind.PasswordReset, userId, cancellationToken);
+            PasswordResetTemplates.Build(email, options.Value.LinkUrl, token), MessageKind.PasswordReset, userId, cancellationToken: cancellationToken);
 
         if (result != MessageDeliveryResult.Sent)
         {

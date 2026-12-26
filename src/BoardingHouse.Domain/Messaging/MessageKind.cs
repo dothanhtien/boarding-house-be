@@ -4,5 +4,6 @@ public enum MessageKind
 {
     EmailVerification,
     EmailConfirmation,
-    PasswordReset
+    PasswordReset,
+    Notification
 }
