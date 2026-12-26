@@ -1115,6 +1115,31 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
+    public async Task Activate_StartDateInsideTheStayOfAClosedLease_Returns409UntilItIsMoved()
+    {
+        var closed = await CreateActiveLeaseAsync();
+        Assert.Equal(
+            HttpStatusCode.OK, (await TerminateAsync(closed.Id, new TerminateLeaseRequest { Reason = "Moved out" })).StatusCode);
+        var lastDay = (await GetLeaseLeftDateAsync(closed.Id))!.Value;
+        var next = await CreateActivatableLeaseAsync();
+        await PatchLeaseAsync(next.Id, new UpdateLeaseRequest { StartDate = lastDay.AddDays(-1) });
+
+        Assert.Equal(HttpStatusCode.Conflict, (await ActivateAsync(next.Id)).StatusCode);
+        Assert.Equal(RoomStatus.Available, await GetRoomStatusAsync(_roomId));
+
+        await PatchLeaseAsync(next.Id, new UpdateLeaseRequest { StartDate = lastDay });
+        Assert.Equal(HttpStatusCode.OK, (await ActivateAsync(next.Id)).StatusCode);
+    }
+
+    private async Task<DateOnly?> GetLeaseLeftDateAsync(Guid leaseId)
+    {
+        DateOnly? leftDate = null;
+        await WithContextAsync(async context =>
+            leftDate = await context.LeaseTenants.Where(t => t.LeaseId == leaseId).MaxAsync(t => t.LeftDate));
+        return leftDate;
+    }
+
+    [Fact]
     public async Task Activate_AlreadyActiveLease_Returns409()
     {
         var active = await CreateActiveLeaseAsync();

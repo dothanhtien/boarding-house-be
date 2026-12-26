@@ -1376,7 +1376,9 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
         await PostReadingsOkAsync(ReadYesterday(CurrentMonth, Item(electricity.Id, 150, 100)));
         await TerminateAsync(first.Id);
         var renewal = await CreateActiveLeaseAsync(
-            [new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id }], previousLeaseId: first.Id);
+            [new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id }],
+            previousLeaseId: first.Id,
+            startDate: Today.AddDays(1));
 
         var reading = Meter(await PostReadingsOkAsync(Readings(CurrentMonth.AddMonths(1), Item(electricity.Id, 200))), electricity.Id).Reading!;
         var refusedMoveOut = await PostReadingsAsync(MoveOut(first.Id, Item(electricity.Id, 210)));

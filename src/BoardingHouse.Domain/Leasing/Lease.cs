@@ -407,6 +407,20 @@ public class Lease : BaseEntity, IAggregateRoot
         }
     }
 
+    // A new tenant may move in on the day the last one left; a renewal keeps the same tenant, who would pay that day twice
+    public void EnsureStartsAfterStaysOf(IEnumerable<Lease> closedLeases)
+    {
+        var overlapping = closedLeases.FirstOrDefault(l => !l.EndedBeforeStart
+            && (l.LastDayOfStay > StartDate || (l.LastDayOfStay == StartDate && l.Id == PreviousLeaseId)));
+
+        if (overlapping is not null)
+        {
+            throw DomainException.Conflict(
+                $"StartDate {StartDate:yyyy-MM-dd} overlaps lease '{overlapping.LeaseCode}', " +
+                $"whose last day in the room was {overlapping.LastDayOfStay:yyyy-MM-dd}");
+        }
+    }
+
     public void Activate(
         Room room, IReadOnlyDictionary<Guid, User> tenantUsers, DateTimeOffset now, DateOnly today, Guid changedBy)
     {

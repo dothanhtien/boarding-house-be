@@ -610,6 +610,41 @@ public class LeaseTests
         Assert.Equal(LeaseStatus.Draft, lease.Status);
     }
 
+    [Theory]
+    [InlineData("2026-06-19", false, true)]
+    [InlineData("2026-06-20", false, false)]
+    [InlineData("2026-06-20", true, true)]
+    [InlineData("2026-06-21", true, false)]
+    public void EnsureStartsAfterStaysOf_ComparesWithTheLastDayOfTheClosedLease(string startDate, bool isRenewal, bool overlaps)
+    {
+        var closed = TestLeases.Active(new DateOnly(2026, 1, 1), endDate: new DateOnly(2026, 12, 31));
+        TestLeases.Terminate(closed, new DateOnly(2026, 6, 20));
+        var lease = TestLeases.Draft(DateOnly.Parse(startDate), previousLeaseId: isRenewal ? closed.Id : null);
+
+        var ex = Record.Exception(() => lease.EnsureStartsAfterStaysOf([closed]));
+
+        if (!overlaps)
+        {
+            Assert.Null(ex);
+            return;
+        }
+
+        Assert.Equal(DomainErrorKind.Conflict, Assert.IsType<DomainException>(ex).Kind);
+        Assert.Contains("2026-06-20", ex.Message);
+    }
+
+    [Fact]
+    public void EnsureStartsAfterStaysOf_LeaseTerminatedBeforeItsStartDate_IsIgnored()
+    {
+        var backedOut = TestLeases.Active(new DateOnly(2026, 6, 10));
+        TestLeases.TerminateBeforeStart(backedOut, new DateOnly(2026, 6, 5));
+        var lease = TestLeases.Draft(new DateOnly(2026, 6, 6));
+
+        lease.EnsureStartsAfterStaysOf([backedOut]);
+
+        Assert.True(backedOut.EndedBeforeStart);
+    }
+
     [Fact]
     public void Activate_AnotherRoom_Throws()
     {
