@@ -33,4 +33,11 @@ public class MyNotificationsController(INotificationService notificationService)
         await notificationService.MarkReadAsync(id, cancellationToken);
         return NoContent();
     }
+
+    [HttpPost("read-all")]
+    public async Task<IActionResult> MarkAllRead(CancellationToken cancellationToken)
+    {
+        await notificationService.MarkAllReadAsync(cancellationToken);
+        return NoContent();
+    }
 }

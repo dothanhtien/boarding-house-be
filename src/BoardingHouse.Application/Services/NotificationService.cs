@@ -32,4 +32,7 @@ public class NotificationService(
 
             notification.MarkRead(DateTimeOffset.UtcNow);
         }, cancellationToken);
+
+    public Task MarkAllReadAsync(CancellationToken cancellationToken = default) =>
+        notificationRepository.MarkAllReadAsync(CurrentUserId, DateTimeOffset.UtcNow, cancellationToken);
 }

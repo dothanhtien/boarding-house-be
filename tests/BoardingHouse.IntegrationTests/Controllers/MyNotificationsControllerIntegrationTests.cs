@@ -123,4 +123,22 @@ public class MyNotificationsControllerIntegrationTests(PostgresApiFactory factor
 
         Assert.All(await factory.ListNotificationsAsync(), n => Assert.False(n.IsRead));
     }
+
+    [Fact]
+    public async Task MarkAllRead_LeavesOtherUsersAndOtherChannelsAlone()
+    {
+        var (otherUserId, _) = await factory.RegisterUserAsync("Other tenant");
+        await factory.PublishAsync(_userId, channels: [NotificationChannel.InApp, NotificationChannel.Email]);
+        await factory.PublishAsync(_userId);
+        await factory.PublishAsync(otherUserId);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.PostAsync($"{Url}/read-all", null)).StatusCode);
+
+        Assert.Equal(0, await GetUnreadCountAsync());
+        var notifications = await factory.ListNotificationsAsync();
+        Assert.Equal(2, notifications.Count(n => n.IsRead && n.ReadAt is not null));
+        Assert.All(
+            notifications.Where(n => n.IsRead),
+            n => Assert.Equal((_userId, NotificationChannel.InApp), (n.UserId, n.Channel)));
+    }
 }
