@@ -51,4 +51,14 @@ public class NotificationRepository(AppDbContext context) : INotificationReposit
         context.Notifications
             .Where(n => n.DeliveryStatus == NotificationDeliveryStatus.Pending && n.Channel == channel && n.NextAttemptAt <= now)
             .ExecuteUpdateAsync(s => s.SetProperty(n => n.NextAttemptAt, until), cancellationToken);
+
+    public Task<int> DeleteReadBeforeAsync(DateTimeOffset cutoff, CancellationToken cancellationToken = default) =>
+        context.Notifications
+            .Where(n => n.Channel == NotificationChannel.InApp && n.ReadAt < cutoff)
+            .ExecuteDeleteAsync(cancellationToken);
+
+    public Task<int> DeleteSentBeforeAsync(DateTimeOffset cutoff, CancellationToken cancellationToken = default) =>
+        context.Notifications
+            .Where(n => n.Channel != NotificationChannel.InApp && n.SentAt < cutoff)
+            .ExecuteDeleteAsync(cancellationToken);
 }

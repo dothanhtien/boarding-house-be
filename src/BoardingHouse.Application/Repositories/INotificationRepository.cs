@@ -17,4 +17,8 @@ public interface INotificationRepository
 
     Task PostponeDueAsync(
         NotificationChannel channel, DateTimeOffset now, DateTimeOffset until, CancellationToken cancellationToken = default);
+
+    Task<int> DeleteReadBeforeAsync(DateTimeOffset cutoff, CancellationToken cancellationToken = default);
+
+    Task<int> DeleteSentBeforeAsync(DateTimeOffset cutoff, CancellationToken cancellationToken = default);
 }

@@ -403,6 +403,17 @@ outside any transaction; a provider failure is logged, never thrown.
 - **Gmail quota**: about 500 recipients a day for a personal account, 2,000 for Workspace; over it Google blocks
   sending for up to 24 hours (the mails fail and are logged `FAILED`).
 
+### Notification emails
+
+Notifications (`notifications`: one row per user and channel) are saved with the change they tell about; the
+`dispatch-notifications` job mails the `EMAIL` ones within a minute, 30 per run. A failed mail is tried 5 times (after 1
+minute, 5 minutes, 30 minutes, 2 hours), then marked `FAILED` with `last_error`. When Gmail refuses because of its daily
+quota, every mail that is due moves to the next day and the attempt does not count. With `Email:Mode = Disabled` they stay
+`PENDING` and go out once it is turned back on. Only a verified email, or one entered by staff, gets any.
+
+A user reads their in-app notifications, of every organization, through `/api/me/notifications` (`GET`, `GET
+unread-count`, `POST {id}/read`, `POST read-all`).
+
 ## Email verification
 
 A user who registers with an email (`POST /api/auth/register`) cannot log in **with that email** until they open the
@@ -493,6 +504,8 @@ Jobs (all cron expressions are in **UTC**, the same "today" as the rest of the b
 | `void-expired-online-payments` | `*/10 * * * *` (every 10 minutes) | Voids online gateway payments (VNPay, MoMo) still `PENDING` 30 minutes after they were created (15-minute link + 15 minutes for a late IPN), so the tenant can start a new one. |
 | `sync-tasks` | `*/15 * * * *` (every 15 minutes) | Opens, refreshes and resolves every organization's system tasks (missing utility readings, overdue invoices, leases ending within 30 days). |
 | `release-unverified-accounts` | `0 18 * * *` (18:00 UTC daily, 01:00 Vietnam time) | Soft-deletes self-registered accounts whose email was not verified within `EmailVerification:UnverifiedAccountRetention` of their creation or last edit and that nothing uses, so their email / phone can register again. |
+| `dispatch-notifications` | `* * * * *` (every minute) | Mails the `EMAIL` notifications that are due (see [Notification emails](#notification-emails)). |
+| `purge-notifications` | `30 18 * * *` (18:30 UTC daily, 01:30 Vietnam time) | Deletes in-app notifications read more than 90 days ago and email ones sent more than 30 days ago. |
 
 - **Dashboard** (`/hangfire`) requires the `background-job:manage` permission — by default only `platform_admin` has
   it. Log in first (e.g. `POST /api/auth/login` from Scalar on the same host) so the browser sends the `accessToken`

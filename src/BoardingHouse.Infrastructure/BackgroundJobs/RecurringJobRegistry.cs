@@ -13,6 +13,7 @@ public class RecurringJobRegistry(IRecurringJobManager recurringJobManager) : IH
     public const string SyncTasks = "sync-tasks";
     public const string ReleaseUnverifiedAccounts = "release-unverified-accounts";
     public const string DispatchNotifications = "dispatch-notifications";
+    public const string PurgeNotifications = "purge-notifications";
 
     private static readonly RecurringJobOptions UtcOptions = new() { TimeZone = TimeZoneInfo.Utc };
 
@@ -59,6 +60,12 @@ public class RecurringJobRegistry(IRecurringJobManager recurringJobManager) : IH
             DispatchNotifications,
             job => job.RunAsync(CancellationToken.None),
             "* * * * *",
+            UtcOptions);
+
+        recurringJobManager.AddOrUpdate<PurgeOldNotificationsJob>(
+            PurgeNotifications,
+            job => job.RunAsync(CancellationToken.None),
+            "30 18 * * *",
             UtcOptions);
 
         return Task.CompletedTask;

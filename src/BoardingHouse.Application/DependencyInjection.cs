@@ -83,6 +83,7 @@ public static class DependencyInjection
         services.AddScoped<SendPasswordResetEmailJob>();
         services.AddScoped<ReleaseUnverifiedAccountsJob>();
         services.AddScoped<DispatchPendingNotificationsJob>();
+        services.AddScoped<PurgeOldNotificationsJob>();
 
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
 
