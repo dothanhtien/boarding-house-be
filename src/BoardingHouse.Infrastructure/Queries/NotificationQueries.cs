@@ -4,6 +4,7 @@ using BoardingHouse.Application.Queries;
 using BoardingHouse.Domain.Notifications;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Infrastructure.Persistence.Listing;
+using Microsoft.EntityFrameworkCore;
 
 namespace BoardingHouse.Infrastructure.Queries;
 
@@ -20,6 +21,9 @@ public class NotificationQueries(AppDbContext context) : INotificationQueries
 
         return notifications.ToPagedResultAsync(query, n => n.CreatedAt, SortOrder.Desc, Project, cancellationToken);
     }
+
+    public Task<int> CountUnreadAsync(Guid userId, CancellationToken cancellationToken = default) =>
+        InAppOf(userId).CountAsync(n => !n.IsRead, cancellationToken);
 
     // Every organization of the user on purpose: the bell is shared by both workspaces
     private IQueryable<Notification> InAppOf(Guid userId) =>

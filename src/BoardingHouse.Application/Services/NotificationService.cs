@@ -14,4 +14,7 @@ public class NotificationService(
     public Task<PagedResult<NotificationResponse>> GetMyNotificationsAsync(
         NotificationListQuery query, CancellationToken cancellationToken = default) =>
         notificationQueries.SearchAsync(CurrentUserId, query, cancellationToken);
+
+    public async Task<UnreadNotificationCountResponse> CountMyUnreadAsync(CancellationToken cancellationToken = default) =>
+        new(await notificationQueries.CountUnreadAsync(CurrentUserId, cancellationToken));
 }

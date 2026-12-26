@@ -7,4 +7,6 @@ public interface INotificationService
 {
     Task<PagedResult<NotificationResponse>> GetMyNotificationsAsync(
         NotificationListQuery query, CancellationToken cancellationToken = default);
+
+    Task<UnreadNotificationCountResponse> CountMyUnreadAsync(CancellationToken cancellationToken = default);
 }

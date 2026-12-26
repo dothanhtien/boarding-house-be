@@ -19,4 +19,11 @@ public class MyNotificationsController(INotificationService notificationService)
         var notifications = await notificationService.GetMyNotificationsAsync(query, cancellationToken);
         return Ok(new ApiResponse<PagedResult<NotificationResponse>> { Data = notifications });
     }
+
+    [HttpGet("unread-count")]
+    public async Task<ActionResult<ApiResponse<UnreadNotificationCountResponse>>> GetUnreadCount(CancellationToken cancellationToken)
+    {
+        var count = await notificationService.CountMyUnreadAsync(cancellationToken);
+        return Ok(new ApiResponse<UnreadNotificationCountResponse> { Data = count });
+    }
 }

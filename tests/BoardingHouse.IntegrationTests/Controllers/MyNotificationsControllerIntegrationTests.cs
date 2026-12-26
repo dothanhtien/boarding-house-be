@@ -30,6 +30,13 @@ public class MyNotificationsControllerIntegrationTests(PostgresApiFactory factor
         return await ReadDataAsync<PagedResult<NotificationResponse>>(response);
     }
 
+    private async Task<int> GetUnreadCountAsync()
+    {
+        var response = await _client.GetAsync($"{Url}/unread-count");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return (await ReadDataAsync<UnreadNotificationCountResponse>(response)).Count;
+    }
+
     [Fact]
     public async Task GetAll_Anonymous_Returns401() =>
         Assert.Equal(HttpStatusCode.Unauthorized, (await factory.CreateClient().GetAsync(Url)).StatusCode);
@@ -67,5 +74,18 @@ public class MyNotificationsControllerIntegrationTests(PostgresApiFactory factor
         var page = await GetPageAsync();
 
         Assert.Equal([organizationB, organizationA], page.Items.Select(n => n.OrganizationId!.Value));
+        Assert.Equal(2, await GetUnreadCountAsync());
+    }
+
+    [Fact]
+    public async Task GetUnreadCount_CountsOwnInAppNotificationsOnly()
+    {
+        var (otherUserId, _) = await factory.RegisterUserAsync("Other tenant");
+        Assert.Equal(0, await GetUnreadCountAsync());
+
+        await factory.PublishAsync(_userId, channels: [NotificationChannel.InApp, NotificationChannel.Email]);
+        await factory.PublishAsync(otherUserId);
+
+        Assert.Equal(1, await GetUnreadCountAsync());
     }
 }
