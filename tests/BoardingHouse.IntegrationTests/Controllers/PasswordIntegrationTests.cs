@@ -399,7 +399,7 @@ public partial class PasswordIntegrationTests(PostgresApiFactory factory)
         using var scope = factory.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var user = await context.Users.SingleAsync(u => u.Email == email);
-        user.SetActive(false);
+        user.SetActive(false, DateTimeOffset.UtcNow);
         await context.SaveChangesAsync();
     }
 }

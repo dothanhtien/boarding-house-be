@@ -659,6 +659,29 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
+    public async Task Deactivate_EndsTheSessionsForGood_EvenAfterReactivation()
+    {
+        var user = await CreateUserAsync(ValidCreateRequest());
+        var client = factory.CreateClient();
+        var login = await client.PostAsJsonAsync("/api/auth/login",
+            new LoginRequest { Identifier = user.Email!, Password = "password123" });
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+
+        foreach (var isActive in new[] { false, true })
+        {
+            var update = await _client.PatchAsJsonAsync($"/api/users/{user.Id}", new { isActive });
+            Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+        }
+
+        var refresh = await client.PostAsync("/api/auth/refresh-token", null);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, refresh.StatusCode);
+        using var scope = factory.Services.CreateScope();
+        var token = await scope.ServiceProvider.GetRequiredService<AppDbContext>().RefreshTokens.SingleAsync(t => t.UserId == user.Id);
+        Assert.Equal(RevokedReason.AccountDeactivated, token.RevokedReason);
+    }
+
+    [Fact]
     public async Task Delete_OrganizationOwner_Returns409()
     {
         var owner = await CreateUserAsync(ValidCreateRequest("owner@test.com"));

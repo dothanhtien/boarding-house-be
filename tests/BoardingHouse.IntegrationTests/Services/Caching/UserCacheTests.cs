@@ -52,7 +52,7 @@ public class UserCacheTests : IAsyncLifetime
     public async Task GetOrLoadAsync_CacheHit_RestoresThePrivateSetFields()
     {
         var user = NewUser();
-        user.SetActive(false);
+        user.SetActive(false, DateTimeOffset.UtcNow);
         var sut = CreateSut();
 
         await CacheAsync(sut, user);

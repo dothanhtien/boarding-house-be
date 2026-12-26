@@ -142,6 +142,7 @@ public class AuthServiceTests
     [Theory]
     [InlineData(RevokedReason.Logout)]
     [InlineData(RevokedReason.PasswordChanged)]
+    [InlineData(RevokedReason.AccountDeactivated)]
     public async Task RefreshTokenAsync_TokenEndedOnPurpose_ThrowsAppUnauthorizedException_AndKeepsTheOtherSessions(RevokedReason reason)
     {
         var user = NewStoredUser();
@@ -159,7 +160,7 @@ public class AuthServiceTests
     public async Task RefreshTokenAsync_InactiveUser_ThrowsAppUnauthorizedException()
     {
         var user = NewStoredUser();
-        user.SetActive(false);
+        user.SetActive(false, DateTimeOffset.UtcNow);
         var token = TestRefreshTokens.New(user.Id, "token-hash");
 
         _tokenService.Setup(t => t.HashToken("token")).Returns("token-hash");
@@ -216,6 +217,7 @@ public class AuthServiceTests
     [InlineData(RevokedReason.PasswordChanged)]
     [InlineData(RevokedReason.PasswordReset)]
     [InlineData(RevokedReason.Suspicious)]
+    [InlineData(RevokedReason.AccountDeactivated)]
     public async Task RefreshTokenAsync_RotatedTokenSentAgainWithinTheGracePeriod_ReplacementEndedOnPurpose_KeepsTheOtherSessions(
         RevokedReason reason)
     {

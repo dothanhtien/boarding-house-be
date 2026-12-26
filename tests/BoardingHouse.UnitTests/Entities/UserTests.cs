@@ -152,6 +152,23 @@ public class UserTests
     }
 
     [Fact]
+    public void SetActive_RaisesUserDeactivated_OnlyWhenTheAccountWasActive()
+    {
+        var user = User.Register(EmailAddress.Create("user@test.com"), null, "hash", "A", SentinelActors.System);
+        var now = DateTimeOffset.UtcNow;
+
+        user.SetActive(true, now);
+        Assert.Empty(user.PullDomainEvents());
+
+        user.SetActive(false, now);
+        Assert.Equal(new UserDeactivated(user.Id, now), Assert.Single(user.PullDomainEvents()));
+
+        user.SetActive(false, now);
+        user.SetActive(true, now);
+        Assert.Empty(user.PullDomainEvents());
+    }
+
+    [Fact]
     public void ResetPassword_AlsoVerifiesTheEmail()
     {
         var user = User.Register(
