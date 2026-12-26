@@ -758,9 +758,9 @@ public class InvoiceTests
 
         Assert.True(changed);
         Assert.Equal(InvoiceStatus.Overdue, invoice.Status);
-        Assert.Equal(267_750, invoice.LateFeeAmount);
-        Assert.Equal(5_622_750, invoice.TotalAmount);
-        Assert.Equal(5_622_750, invoice.RemainingAmount);
+        Assert.Equal(167_750, invoice.LateFeeAmount);
+        Assert.Equal(5_522_750, invoice.TotalAmount);
+        Assert.Equal(5_522_750, invoice.RemainingAmount);
         // Only the fee moves: total = subtotal + vat + late fee - discount still holds (DB CHECK)
         Assert.Equal(5_050_000, invoice.Subtotal);
         Assert.Equal(invoice.Subtotal + invoice.VatAmount + invoice.LateFeeAmount - invoice.DiscountAmount, invoice.TotalAmount);
@@ -786,17 +786,20 @@ public class InvoiceTests
         Assert.Equal(5_455_000, invoice.TotalAmount);
     }
 
-    [Fact]
-    public void RefreshStatus_PartialBecomingOverdue_ChargesTheFeeOnTheWholeTotal()
+    // 3,355,000 of the total is not the deposit
+    [Theory]
+    [InlineData(1_000_000, 167_750)]
+    [InlineData(5_255_000, 5_000)]
+    public void RefreshStatus_PartialBecomingOverdue_ChargesTheFeeOnTheUnpaidAmountWithoutTheDeposit(int paid, int expectedFee)
     {
         var invoice = Create();
-        TestEntities.Set(invoice, new { Status = InvoiceStatus.Partial, PaidAmount = 1_000_000m });
+        TestEntities.Set(invoice, new { Status = InvoiceStatus.Partial, PaidAmount = (decimal)paid });
 
         invoice.RefreshStatus(InvoiceDueDate.AddDays(1), FivePercent, changedBy: null, Later);
 
         Assert.Equal(InvoiceStatus.Overdue, invoice.Status);
-        Assert.Equal(267_750, invoice.LateFeeAmount);
-        Assert.Equal(4_622_750, invoice.RemainingAmount);
+        Assert.Equal(expectedFee, invoice.LateFeeAmount);
+        Assert.Equal(5_355_000 - paid + expectedFee, invoice.RemainingAmount);
         Assert.Equal(InvoiceStatus.Partial, invoice.StatusHistories.Last().OldStatus);
     }
 
@@ -824,8 +827,8 @@ public class InvoiceTests
         invoice.RefreshStatus(InvoiceDueDate.AddDays(1), FivePercent, changedBy: null, Later);
 
         Assert.Equal(InvoiceStatus.Overdue, invoice.Status);
-        Assert.Equal(267_750, invoice.LateFeeAmount);
-        Assert.Equal(5_622_750, invoice.TotalAmount);
+        Assert.Equal(167_750, invoice.LateFeeAmount);
+        Assert.Equal(5_522_750, invoice.TotalAmount);
         Assert.Equal(
             new[] { InvoiceStatus.Pending, InvoiceStatus.Overdue, InvoiceStatus.Pending, InvoiceStatus.Overdue },
             invoice.StatusHistories.Select(h => h.NewStatus));
@@ -843,7 +846,7 @@ public class InvoiceTests
         Assert.True(invoice.RefreshStatus(InvoiceDueDate.AddDays(2), FivePercent, ActorId, Later));
 
         Assert.Equal(InvoiceStatus.Paid, invoice.Status);
-        Assert.Equal(267_750, invoice.LateFeeAmount);
+        Assert.Equal(167_750, invoice.LateFeeAmount);
         var history = invoice.StatusHistories.Last();
         Assert.Equal(InvoiceStatus.Overdue, history.OldStatus);
         Assert.Equal(InvoiceStatus.Paid, history.NewStatus);
@@ -861,7 +864,7 @@ public class InvoiceTests
         Assert.False(invoice.RefreshStatus(InvoiceDueDate.AddDays(2), FivePercent, ActorId, Later));
 
         Assert.Equal(InvoiceStatus.Overdue, invoice.Status);
-        Assert.Equal(267_750, invoice.RemainingAmount);
+        Assert.Equal(167_750, invoice.RemainingAmount);
     }
 
     [Fact]
@@ -956,8 +959,8 @@ public class InvoiceTests
         invoice.Cancel("Wrong meter reading", ActorId, Later);
 
         Assert.Equal("INV-202606-0001", invoice.InvoiceNumber);
-        Assert.Equal(267_750, invoice.LateFeeAmount);
-        Assert.Equal(5_622_750, invoice.TotalAmount);
+        Assert.Equal(167_750, invoice.LateFeeAmount);
+        Assert.Equal(5_522_750, invoice.TotalAmount);
         Assert.Equal(3, invoice.Items.Count);
         Assert.False(invoice.IsEditable);
     }
@@ -1133,10 +1136,10 @@ public class InvoiceTests
         var invoice = Create();
 
         var ex = Assert.Throws<DomainException>(
-            () => invoice.ApplyPayment(5_622_751, InvoiceDueDate.AddDays(1), FivePercent, ActorId, Later));
+            () => invoice.ApplyPayment(5_522_751, InvoiceDueDate.AddDays(1), FivePercent, ActorId, Later));
 
-        Assert.Equal("Amount must not exceed the remaining amount of the invoice (5622750)", ex.Message);
-        Assert.Equal(267_750, invoice.LateFeeAmount);
+        Assert.Equal("Amount must not exceed the remaining amount of the invoice (5522750)", ex.Message);
+        Assert.Equal(167_750, invoice.LateFeeAmount);
         Assert.Equal(0, invoice.PaidAmount);
     }
 
@@ -1195,8 +1198,8 @@ public class InvoiceTests
 
         Assert.Equal(InvoiceStatus.Overdue, invoice.Status);
         Assert.Equal(0, invoice.PaidAmount);
-        Assert.Equal(267_750, invoice.LateFeeAmount);
-        Assert.Equal(5_622_750, invoice.TotalAmount);
+        Assert.Equal(167_750, invoice.LateFeeAmount);
+        Assert.Equal(5_522_750, invoice.TotalAmount);
     }
 
     [Fact]

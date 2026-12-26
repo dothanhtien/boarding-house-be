@@ -191,8 +191,7 @@ public class Invoice : BaseEntity, IAggregateRoot
 
         if (next == InvoiceStatus.Overdue && LateFeeAmount == 0)
         {
-            LateFeeAmount = lateFee.FeeFor(TotalAmount);
-            TotalAmount += LateFeeAmount;
+            SetLateFee(FeeOnUnpaidAmount(lateFee));
         }
 
         TransitionTo(next, changedBy, now, next == InvoiceStatus.Overdue ? OverdueReason : null);
@@ -350,6 +349,22 @@ public class Invoice : BaseEntity, IAggregateRoot
         Subtotal = totals.Subtotal;
         VatAmount = totals.VatAmount;
         TotalAmount = totals.TotalAmount;
+    }
+
+    // The deposit is not owed rent: no fee on it
+    private decimal FeeOnUnpaidAmount(LateFeePolicy lateFee)
+    {
+        var withoutFee = TotalAmount - LateFeeAmount;
+        var deposit = _items.Where(i => i.SourceType == InvoiceItemSourceType.Deposit).Sum(i => i.Amount);
+        var unpaid = Math.Min(withoutFee - PaidAmount, withoutFee - deposit);
+
+        return unpaid < SettlementTolerance ? 0 : lateFee.FeeFor(unpaid);
+    }
+
+    private void SetLateFee(decimal amount)
+    {
+        TotalAmount += amount - LateFeeAmount;
+        LateFeeAmount = amount;
     }
 
     private InvoiceStatus ResolveStatus(DateOnly today)
