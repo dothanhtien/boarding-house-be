@@ -1,0 +1,216 @@
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using BoardingHouse.Application.Jobs;
+using BoardingHouse.Application.Persistence;
+using BoardingHouse.Application.Services.Email;
+using BoardingHouse.Application.Services.Notifications;
+using BoardingHouse.Domain.Messaging;
+using BoardingHouse.Domain.Notifications;
+using BoardingHouse.Infrastructure.Persistence;
+using BoardingHouse.IntegrationTests.Fixtures;
+
+namespace BoardingHouse.IntegrationTests.Jobs;
+
+public class DispatchPendingNotificationsJobTests(PostgresApiFactory factory)
+    : IClassFixture<PostgresApiFactory>, IAsyncLifetime
+{
+    public Task InitializeAsync() => factory.ResetAsync();
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    [Fact]
+    public async Task Publish_RolledBack_LeavesNoRow()
+    {
+        var (userId, _) = await factory.RegisterUserAsync("Tenant");
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var publisher = scope.ServiceProvider.GetRequiredService<INotificationPublisher>();
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                scope.ServiceProvider.GetRequiredService<IUnitOfWork>().ExecuteInTransactionAsync(async ct =>
+                {
+                    await publisher.PublishAsync(
+                        [userId], new NotificationMessage(NotificationAudience.Tenant, "Title"), [NotificationChannel.InApp], null, ct);
+                    await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(ct);
+                    throw new InvalidOperationException("The business change failed");
+                }));
+        }
+
+        Assert.Empty(await factory.ListNotificationsAsync());
+    }
+
+    [Fact]
+    public async Task RunAsync_SendsTheEmailAndLogsItAgainstTheNotification()
+    {
+        var (userId, email) = await factory.RegisterUserAsync("Tenant");
+        await factory.PublishAsync(userId, channels: [NotificationChannel.InApp, NotificationChannel.Email]);
+
+        await RunJobAsync();
+        await RunJobAsync();
+
+        var mail = Assert.Single(factory.Email.Sent);
+        Assert.Equal((email, "Title"), (mail.To, mail.Subject));
+
+        var notification = await SingleEmailAsync();
+        Assert.Equal(
+            (NotificationDeliveryStatus.Delivered, 1, (DateTimeOffset?)null),
+            (notification.DeliveryStatus, notification.AttemptCount, notification.NextAttemptAt));
+        Assert.NotNull(notification.SentAt);
+
+        var delivery = await SingleDeliveryAsync();
+        Assert.Equal(
+            (MessageKind.Notification, (Guid?)notification.Id, (Guid?)userId),
+            (delivery.Kind, delivery.NotificationId, delivery.UserId));
+    }
+
+    [Fact]
+    public async Task RunAsync_ProviderKeepsFailing_GivesUpAfterFiveAttempts()
+    {
+        await PublishEmailAsync();
+        factory.Email.FailWith = new InvalidOperationException("Connection refused");
+
+        for (var attempt = 1; attempt <= Notification.MaxAttempts; attempt++)
+        {
+            await RunJobAsync();
+            Assert.Equal(attempt, (await SingleEmailAsync()).AttemptCount);
+            await RunJobAsync();
+            Assert.Equal(attempt, (await SingleEmailAsync()).AttemptCount);
+            await MakeDueAsync();
+        }
+
+        var notification = await SingleEmailAsync();
+        Assert.Equal(
+            (NotificationDeliveryStatus.Failed, "Connection refused"), (notification.DeliveryStatus, notification.LastError));
+    }
+
+    [Fact]
+    public async Task RunAsync_QuotaReached_PostponesEveryPendingEmailWithoutCountingTheAttempt()
+    {
+        await PublishEmailAsync();
+        await PublishEmailAsync();
+        factory.Email.FailWith = new EmailQuotaExceededException("5.4.5 Daily user sending limit exceeded", new IOException());
+
+        await RunJobAsync();
+
+        var notifications = await factory.ListNotificationsAsync();
+        Assert.All(notifications, n =>
+        {
+            Assert.Equal((NotificationDeliveryStatus.Pending, 0), (n.DeliveryStatus, n.AttemptCount));
+            Assert.True(n.NextAttemptAt > DateTimeOffset.UtcNow.AddHours(23));
+        });
+        Assert.Single(notifications, n => n.LastError == "5.4.5 Daily user sending limit exceeded");
+        await SingleDeliveryAsync();
+    }
+
+    [Fact]
+    public async Task RunAsync_ParallelRuns_SendEachEmailOnce()
+    {
+        for (var i = 0; i < 10; i++)
+        {
+            await PublishEmailAsync();
+        }
+
+        await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => RunJobAsync()));
+
+        Assert.Equal(10, factory.Email.Sent.Count);
+        Assert.Equal(10, factory.Email.Sent.Select(m => m.To).Distinct().Count());
+        Assert.All(await factory.ListNotificationsAsync(), n => Assert.Equal(NotificationDeliveryStatus.Delivered, n.DeliveryStatus));
+    }
+
+    [Fact]
+    public async Task RunAsync_ClaimedByAProcessThatDied_IsSentOnceTheClaimExpires()
+    {
+        await PublishEmailAsync();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (await context.Notifications.SingleAsync()).Claim(DateTimeOffset.UtcNow);
+            await context.SaveChangesAsync();
+        }
+
+        await RunJobAsync();
+        Assert.Empty(factory.Email.Sent);
+
+        await MakeDueAsync();
+        await RunJobAsync();
+        Assert.Single(factory.Email.Sent);
+    }
+
+    [Fact]
+    public async Task RunAsync_UserDeactivatedSincePublishing_GivesUpWithoutSending()
+    {
+        var userId = await PublishEmailAsync();
+        using (var scope = factory.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users
+                .Where(u => u.Id == userId)
+                .ExecuteUpdateAsync(s => s.SetProperty(u => u.IsActive, false));
+        }
+
+        await RunJobAsync();
+
+        Assert.Empty(factory.Email.Sent);
+        var notification = await SingleEmailAsync();
+        Assert.Equal(
+            (NotificationDeliveryStatus.Failed, DispatchPendingNotificationsJob.UnreachableError),
+            (notification.DeliveryStatus, notification.LastError));
+    }
+
+    [Fact]
+    public async Task RunAsync_EmailDisabled_KeepsTheRowUntilItIsTurnedOn()
+    {
+        await PublishEmailAsync();
+        await using var disabled = await factory.WithWebHostBuilderAsync(b => b.UseSetting("Email:Mode", "Disabled"));
+
+        await RunJobAsync(disabled);
+        var waiting = await SingleEmailAsync();
+        Assert.Equal((NotificationDeliveryStatus.Pending, 0), (waiting.DeliveryStatus, waiting.AttemptCount));
+
+        await RunJobAsync();
+        Assert.Single(factory.Email.Sent);
+    }
+
+    [Fact]
+    public async Task RunAsync_DryRun_MarksTheRowDeliveredWithoutSending()
+    {
+        await PublishEmailAsync();
+        await using var dryRun = await factory.WithWebHostBuilderAsync(b => b.UseSetting("Email:Mode", "DryRun"));
+
+        await RunJobAsync(dryRun);
+
+        Assert.Empty(factory.Email.Sent);
+        Assert.Equal(NotificationDeliveryStatus.Delivered, (await SingleEmailAsync()).DeliveryStatus);
+        Assert.Equal(MessageDeliveryStatus.Simulated, (await SingleDeliveryAsync()).Status);
+    }
+
+    private async Task<Guid> PublishEmailAsync()
+    {
+        var (userId, _) = await factory.RegisterUserAsync("Tenant");
+        await factory.PublishAsync(userId, channels: NotificationChannel.Email);
+        return userId;
+    }
+
+    private async Task RunJobAsync(WebApplicationFactory<Program>? host = null)
+    {
+        using var scope = (host ?? factory).Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<DispatchPendingNotificationsJob>().RunAsync();
+    }
+
+    private async Task MakeDueAsync()
+    {
+        using var scope = factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<AppDbContext>().Notifications
+            .Where(n => n.DeliveryStatus == NotificationDeliveryStatus.Pending)
+            .ExecuteUpdateAsync(s => s.SetProperty(n => n.NextAttemptAt, DateTimeOffset.UtcNow.AddSeconds(-1)));
+    }
+
+    private async Task<Notification> SingleEmailAsync() =>
+        Assert.Single(await factory.ListNotificationsAsync(), n => n.Channel == NotificationChannel.Email);
+
+    private async Task<MessageDelivery> SingleDeliveryAsync()
+    {
+        using var scope = factory.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<AppDbContext>().MessageDeliveries.AsNoTracking().SingleAsync();
+    }
+}

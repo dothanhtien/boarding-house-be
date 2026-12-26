@@ -25,6 +25,7 @@ public class RecurringJobRegistryTests
     [InlineData(RecurringJobRegistry.VoidExpiredOnlinePayments, typeof(VoidExpiredOnlinePaymentsJob), "*/10 * * * *")]
     [InlineData(RecurringJobRegistry.SyncTasks, typeof(SyncTasksJob), "*/15 * * * *")]
     [InlineData(RecurringJobRegistry.ReleaseUnverifiedAccounts, typeof(ReleaseUnverifiedAccountsJob), "0 18 * * *")]
+    [InlineData(RecurringJobRegistry.DispatchNotifications, typeof(DispatchPendingNotificationsJob), "* * * * *")]
     public async Task StartAsync_RegistersTheJobInUtc(string id, Type jobType, string cron)
     {
         await new RecurringJobRegistry(_recurringJobManager.Object).StartAsync(CancellationToken.None);
@@ -48,7 +49,8 @@ public class RecurringJobRegistryTests
                 RecurringJobRegistry.GenerateDueInvoices,
                 RecurringJobRegistry.VoidExpiredOnlinePayments,
                 RecurringJobRegistry.SyncTasks,
-                RecurringJobRegistry.ReleaseUnverifiedAccounts
+                RecurringJobRegistry.ReleaseUnverifiedAccounts,
+                RecurringJobRegistry.DispatchNotifications
             ],
             _registered.Select(r => r.Id));
     }

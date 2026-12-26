@@ -12,6 +12,7 @@ public class RecurringJobRegistry(IRecurringJobManager recurringJobManager) : IH
     public const string VoidExpiredOnlinePayments = "void-expired-online-payments";
     public const string SyncTasks = "sync-tasks";
     public const string ReleaseUnverifiedAccounts = "release-unverified-accounts";
+    public const string DispatchNotifications = "dispatch-notifications";
 
     private static readonly RecurringJobOptions UtcOptions = new() { TimeZone = TimeZoneInfo.Utc };
 
@@ -52,6 +53,12 @@ public class RecurringJobRegistry(IRecurringJobManager recurringJobManager) : IH
             job => job.RunAsync(CancellationToken.None),
             // 01:00 in Vietnam, when nobody is likely to be opening a verification link
             "0 18 * * *",
+            UtcOptions);
+
+        recurringJobManager.AddOrUpdate<DispatchPendingNotificationsJob>(
+            DispatchNotifications,
+            job => job.RunAsync(CancellationToken.None),
+            "* * * * *",
             UtcOptions);
 
         return Task.CompletedTask;

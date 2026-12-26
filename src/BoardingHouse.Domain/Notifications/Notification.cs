@@ -6,6 +6,18 @@ public class Notification : Entity, IAggregateRoot
 {
     public const int TitleMaxLength = 255;
     public const int LastErrorMaxLength = 1000;
+    public const int MaxAttempts = 5;
+
+    // Must outlast the slowest send, or the mail goes out twice
+    public static readonly TimeSpan ClaimDuration = TimeSpan.FromMinutes(10);
+
+    private static readonly TimeSpan[] RetryDelays =
+    [
+        TimeSpan.FromMinutes(1),
+        TimeSpan.FromMinutes(5),
+        TimeSpan.FromMinutes(30),
+        TimeSpan.FromHours(2)
+    ];
 
     public Guid? OrganizationId { get; private set; }
     public Guid UserId { get; private set; }
@@ -63,6 +75,61 @@ public class Notification : Entity, IAggregateRoot
 
         IsRead = true;
         ReadAt ??= now;
+    }
+
+    public void Claim(DateTimeOffset now)
+    {
+        EnsurePending();
+        // Counted before the send: one that kills the process must count too, or it is retried forever
+        AttemptCount++;
+        NextAttemptAt = now + ClaimDuration;
+    }
+
+    public void MarkSent(DateTimeOffset now)
+    {
+        EnsurePending();
+        DeliveryStatus = NotificationDeliveryStatus.Delivered;
+        SentAt = now;
+        NextAttemptAt = null;
+        LastError = null;
+    }
+
+    public void MarkFailed(string error, DateTimeOffset now)
+    {
+        EnsurePending();
+        if (AttemptCount >= MaxAttempts)
+        {
+            GiveUp(error);
+            return;
+        }
+
+        LastError = Truncate(error, LastErrorMaxLength);
+        NextAttemptAt = now + RetryDelays[Math.Max(AttemptCount, 1) - 1];
+    }
+
+    public void Postpone(string error, DateTimeOffset until)
+    {
+        EnsurePending();
+        // Gives back the attempt Claim counted: the provider refused every message, not this one
+        AttemptCount = Math.Max(AttemptCount - 1, 0);
+        LastError = Truncate(error, LastErrorMaxLength);
+        NextAttemptAt = until;
+    }
+
+    public void GiveUp(string error)
+    {
+        EnsurePending();
+        DeliveryStatus = NotificationDeliveryStatus.Failed;
+        LastError = Truncate(error, LastErrorMaxLength);
+        NextAttemptAt = null;
+    }
+
+    private void EnsurePending()
+    {
+        if (DeliveryStatus != NotificationDeliveryStatus.Pending)
+        {
+            throw new InvalidOperationException($"The notification is already {DeliveryStatus}");
+        }
     }
 
     private static string Truncate(string value, int maxLength) =>

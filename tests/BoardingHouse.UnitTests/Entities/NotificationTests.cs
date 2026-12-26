@@ -67,4 +67,65 @@ public class NotificationTests
     [Fact]
     public void MarkRead_Email_IsAProgrammingError() =>
         Assert.Throws<InvalidOperationException>(() => Create().MarkRead(Now));
+
+    [Fact]
+    public void Claim_CountsTheAttemptAndHidesTheRowFromOtherRuns()
+    {
+        var notification = Create();
+
+        notification.Claim(Now);
+
+        Assert.Equal((1, (DateTimeOffset?)(Now + Notification.ClaimDuration)), (notification.AttemptCount, notification.NextAttemptAt));
+    }
+
+    [Fact]
+    public void MarkSent_ClosesTheNotification()
+    {
+        var notification = Create();
+        notification.Claim(Now);
+
+        notification.MarkSent(Now.AddSeconds(2));
+
+        Assert.Equal(
+            (NotificationDeliveryStatus.Delivered, (DateTimeOffset?)Now.AddSeconds(2), (DateTimeOffset?)null),
+            (notification.DeliveryStatus, notification.SentAt, notification.NextAttemptAt));
+        Assert.Throws<InvalidOperationException>(() => notification.Claim(Now));
+    }
+
+    [Fact]
+    public void MarkFailed_WaitsLongerEachTimeThenGivesUp()
+    {
+        var notification = Create();
+        var delays = new List<TimeSpan>();
+
+        for (var attempt = 1; attempt < Notification.MaxAttempts; attempt++)
+        {
+            notification.Claim(Now);
+            notification.MarkFailed("Connection refused", Now);
+            Assert.Equal(NotificationDeliveryStatus.Pending, notification.DeliveryStatus);
+            delays.Add(notification.NextAttemptAt!.Value - Now);
+        }
+
+        notification.Claim(Now);
+        notification.MarkFailed("Mailbox unavailable", Now);
+
+        Assert.Equal(
+            [TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(30), TimeSpan.FromHours(2)], delays);
+        Assert.Equal(
+            (NotificationDeliveryStatus.Failed, "Mailbox unavailable", (DateTimeOffset?)null, Notification.MaxAttempts),
+            (notification.DeliveryStatus, notification.LastError, notification.NextAttemptAt, notification.AttemptCount));
+    }
+
+    [Fact]
+    public void Postpone_DoesNotCountTheAttempt()
+    {
+        var notification = Create();
+        notification.Claim(Now);
+
+        notification.Postpone("Daily limit exceeded", Now.AddDays(1));
+
+        Assert.Equal(
+            (NotificationDeliveryStatus.Pending, 0, (DateTimeOffset?)Now.AddDays(1), "Daily limit exceeded"),
+            (notification.DeliveryStatus, notification.AttemptCount, notification.NextAttemptAt, notification.LastError));
+    }
 }
