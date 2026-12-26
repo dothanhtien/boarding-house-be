@@ -12,7 +12,7 @@ namespace BoardingHouse.UnitTests.Authorization;
 public class EndpointPermissionTests
 {
     // Only read or change what belongs to the caller
-    private static readonly string[] SelfServiceControllers = ["Auth", "TenantPortal", "TenantProfile"];
+    private static readonly string[] SelfServiceControllers = ["Auth", "MyNotifications", "TenantPortal", "TenantProfile"];
 
     private static readonly List<(string Controller, string Name, MethodInfo Method)> Actions =
         typeof(RequirePermissionAttribute).Assembly.GetTypes()

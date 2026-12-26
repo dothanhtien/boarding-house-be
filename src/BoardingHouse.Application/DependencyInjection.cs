@@ -66,6 +66,7 @@ public static class DependencyInjection
         services.AddScoped<IDashboardService, DashboardService>();
         services.AddScoped<ITaskSynchronizer, TaskSynchronizer>();
         services.AddScoped<IMessageDispatcher, MessageDispatcher>();
+        services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<IEmailVerificationService, EmailVerificationService>();
         services.AddScoped<IPasswordResetService, PasswordResetService>();
         services.AddScoped<EmailLinkThrottle>();

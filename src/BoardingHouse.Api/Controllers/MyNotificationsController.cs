@@ -1,0 +1,22 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using BoardingHouse.Api.Common;
+using BoardingHouse.Application.Common.Listing;
+using BoardingHouse.Application.DTOs.Notifications;
+using BoardingHouse.Application.Services;
+
+namespace BoardingHouse.Api.Controllers;
+
+[ApiController]
+[Route("api/me/notifications")]
+[Authorize]
+public class MyNotificationsController(INotificationService notificationService) : ControllerBase
+{
+    [HttpGet]
+    public async Task<ActionResult<ApiResponse<PagedResult<NotificationResponse>>>> GetAll(
+        [FromQuery] NotificationListQuery query, CancellationToken cancellationToken)
+    {
+        var notifications = await notificationService.GetMyNotificationsAsync(query, cancellationToken);
+        return Ok(new ApiResponse<PagedResult<NotificationResponse>> { Data = notifications });
+    }
+}

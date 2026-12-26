@@ -110,6 +110,7 @@ public static class DependencyInjection
         services.AddScoped<IRoleQueries, RoleQueries>();
         services.AddScoped<ITaskQueries, TaskQueries>();
         services.AddScoped<IDepositReturnQueries, DepositReturnQueries>();
+        services.AddScoped<INotificationQueries, NotificationQueries>();
 
         services.AddScoped<ITaskProvider, MissingUtilityReadingTaskProvider>();
         services.AddScoped<ITaskProvider, OverdueInvoiceTaskProvider>();

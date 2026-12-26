@@ -1,0 +1,71 @@
+using System.Net;
+using BoardingHouse.Application.Common.Listing;
+using BoardingHouse.Application.DTOs.Notifications;
+using BoardingHouse.Domain.Notifications;
+using BoardingHouse.IntegrationTests.Fixtures;
+using static BoardingHouse.IntegrationTests.Fixtures.TestJson;
+
+namespace BoardingHouse.IntegrationTests.Controllers;
+
+public class MyNotificationsControllerIntegrationTests(PostgresApiFactory factory)
+    : IClassFixture<PostgresApiFactory>, IAsyncLifetime
+{
+    private const string Url = "/api/me/notifications";
+
+    private HttpClient _client = null!;
+    private Guid _userId;
+
+    public async Task InitializeAsync()
+    {
+        await factory.ResetAsync();
+        (_client, _userId) = await factory.RegisterAndLoginAsync("Tenant");
+    }
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    private async Task<PagedResult<NotificationResponse>> GetPageAsync(string query = "")
+    {
+        var response = await _client.GetAsync($"{Url}{query}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return await ReadDataAsync<PagedResult<NotificationResponse>>(response);
+    }
+
+    [Fact]
+    public async Task GetAll_Anonymous_Returns401() =>
+        Assert.Equal(HttpStatusCode.Unauthorized, (await factory.CreateClient().GetAsync(Url)).StatusCode);
+
+    [Fact]
+    public async Task GetAll_ReturnsOwnInAppNotificationsNewestFirst()
+    {
+        var (otherUserId, _) = await factory.RegisterUserAsync("Other tenant");
+        await factory.PublishAsync(_userId, "First", channels: [NotificationChannel.InApp, NotificationChannel.Email]);
+        await factory.PublishAsync(_userId, "Second");
+        await factory.PublishAsync(otherUserId, "Not mine");
+
+        var page = await GetPageAsync();
+
+        Assert.Equal(["Second", "First"], page.Items.Select(n => n.Title));
+        var first = page.Items[1];
+        Assert.Equal(
+            (NotificationAudience.Tenant, "Content", NotificationEntityTypes.Invoice, false, null),
+            (first.Audience, first.Content, first.EntityType, first.IsRead, first.ReadAt));
+        Assert.NotNull(first.EntityId);
+
+        var second = await GetPageAsync("?page=2&pageSize=1");
+        Assert.Equal((2, "First"), (second.TotalItems, Assert.Single(second.Items).Title));
+    }
+
+    [Fact]
+    public async Task GetAll_OrganizationHeader_IsIgnored()
+    {
+        var (_, organizationA) = await factory.CreateOtherOrganizationMemberClientAsync();
+        var (_, organizationB) = await factory.CreateOtherOrganizationMemberClientAsync();
+        await factory.PublishAsync(_userId, "From A", organizationA);
+        await factory.PublishAsync(_userId, "From B", organizationB);
+        _client.DefaultRequestHeaders.Add("X-Organization-Id", organizationA.ToString());
+
+        var page = await GetPageAsync();
+
+        Assert.Equal([organizationB, organizationA], page.Items.Select(n => n.OrganizationId!.Value));
+    }
+}
