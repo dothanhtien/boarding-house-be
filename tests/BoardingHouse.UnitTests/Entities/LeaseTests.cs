@@ -621,7 +621,7 @@ public class LeaseTests
         TestLeases.Terminate(closed, new DateOnly(2026, 6, 20));
         var lease = TestLeases.Draft(DateOnly.Parse(startDate), previousLeaseId: isRenewal ? closed.Id : null);
 
-        var ex = Record.Exception(() => lease.EnsureStartsAfterStaysOf([closed]));
+        var ex = Record.Exception(() => lease.EnsureStartsAfterStaysOf([closed], isRenewal ? [closed.Id] : []));
 
         if (!overlaps)
         {
@@ -640,7 +640,7 @@ public class LeaseTests
         TestLeases.TerminateBeforeStart(backedOut, new DateOnly(2026, 6, 5));
         var lease = TestLeases.Draft(new DateOnly(2026, 6, 6));
 
-        lease.EnsureStartsAfterStaysOf([backedOut]);
+        lease.EnsureStartsAfterStaysOf([backedOut], [backedOut.Id]);
 
         Assert.True(backedOut.EndedBeforeStart);
     }

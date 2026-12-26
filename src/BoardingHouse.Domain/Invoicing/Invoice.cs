@@ -364,7 +364,7 @@ public class Invoice : BaseEntity, IAggregateRoot
         TotalAmount = totals.TotalAmount;
     }
 
-    // The deposit is not owed rent: no fee on it
+    // No fee on the deposit. Payments cover it first: the rent only starts to be paid once the deposit is settled
     private decimal FeeOnUnpaidAmount(LateFeePolicy lateFee)
     {
         var withoutFee = TotalAmount - LateFeeAmount;

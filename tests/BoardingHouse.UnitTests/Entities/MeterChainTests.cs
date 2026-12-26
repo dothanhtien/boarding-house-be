@@ -82,6 +82,36 @@ public class MeterChainTests
     }
 
     [Fact]
+    public void Resolve_RenewalTerminatedBeforeItsStartDate_LeavesTheLastSegmentToTheRenewedLease()
+    {
+        var closed = TerminatedOn(June15);
+        var cancelled = CancelledRenewalOf(closed);
+        var chain = Chain(Reading(June1, closed.Id), closed: [closed, cancelled]);
+
+        Assert.Equal(BilledLeaseResolution.Billed(closed.Id), Periodic(chain, July1));
+        Assert.Equal(BilledLeaseResolution.Billed(closed.Id), MoveOut(chain, closed, June15));
+    }
+
+    [Fact]
+    public void Resolve_RenewedAgainAfterACancelledRenewal_KeepsTheSameTenantOnTheMeter()
+    {
+        var closed = TerminatedOn(June15);
+        var cancelled = CancelledRenewalOf(closed);
+        var renewal = TestLeases.Active(new DateOnly(2026, 6, 16), previousLeaseId: cancelled.Id);
+        var chain = Chain(Reading(June1, closed.Id), renewal, [closed, cancelled]);
+
+        Assert.Equal(BilledLeaseResolution.Billed(renewal.Id), Periodic(chain, July1));
+        Assert.Equal(BilledLeaseResolution.Fail(UtilityReadingIssue.AlreadyMovedIn), MoveIn(chain, June20));
+    }
+
+    private static Lease CancelledRenewalOf(Lease closed)
+    {
+        var cancelled = TestLeases.Active(new DateOnly(2026, 6, 16), previousLeaseId: closed.Id);
+        TestLeases.TerminateBeforeStart(cancelled, June15);
+        return cancelled;
+    }
+
+    [Fact]
     public void Periodic_LeaseClosedOnTheDayOfItsFinalReading_IsNotBilledAgain()
     {
         var lease = TerminatedOn(June15);

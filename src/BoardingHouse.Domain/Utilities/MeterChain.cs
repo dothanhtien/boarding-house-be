@@ -79,22 +79,26 @@ public sealed record MeterChain(
 
     // After a gap the room may have stood empty: that segment is not the renewal's to pay
     private bool IsRenewedWithoutGap(Lease closed) =>
-        ClosedLeases.Append(ActiveLease)
-            .OfType<Lease>()
-            .Any(r => r.PreviousLeaseId == closed.Id && r.StartDate <= closed.ClosedOn!.Value.AddDays(1));
+        FindRenewal(closed)?.StartDate <= closed.ClosedOn!.Value.AddDays(1);
+
+    // A renewal cancelled before its start date settles nothing: the one that renews it in turn counts, if any
+    private Lease? FindRenewal(Lease closed)
+    {
+        var renewal = ClosedLeases.Append(ActiveLease).FirstOrDefault(l => l?.PreviousLeaseId == closed.Id);
+        return renewal is { EndedBeforeStart: true } ? FindRenewal(renewal) : renewal;
+    }
 
     private bool IsBilledOnMeter(Lease lease) =>
         Latest?.BilledLeaseId is { } billedLeaseId
         && (billedLeaseId == lease.Id
-            || (billedLeaseId == lease.PreviousLeaseId
-                && Latest.Type != UtilityReadingType.MoveOut
-                && ClosedLeases.Any(l => l.Id == billedLeaseId && IsRenewedWithoutGap(l))));
+            || (Latest.Type != UtilityReadingType.MoveOut
+                && ClosedLeases.Any(l => l.Id == billedLeaseId && FindRenewal(l) == lease && IsRenewedWithoutGap(l))));
 
     // A second move-in would bill the units since the first to nobody
     private bool HasMoveInBaseline(Lease lease) =>
         Latest is { Type: UtilityReadingType.MoveIn } moveIn
         && (moveIn.ReadOn >= lease.StartDate
-            || ClosedLeases.Any(l => l.Id == lease.PreviousLeaseId
+            || ClosedLeases.Any(l => FindRenewal(l) == lease
                 && IsRenewedWithoutGap(l)
                 && moveIn.ReadOn >= l.StartDate));
 

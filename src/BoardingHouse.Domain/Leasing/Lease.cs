@@ -408,10 +408,11 @@ public class Lease : BaseEntity, IAggregateRoot
     }
 
     // A new tenant may move in on the day the last one left; a renewal keeps the same tenant, who would pay that day twice
-    public void EnsureStartsAfterStaysOf(IEnumerable<Lease> closedLeases)
+    // (renewedLeaseIds: the whole chain, as the lease renewed may itself have been cancelled before its start date)
+    public void EnsureStartsAfterStaysOf(IEnumerable<Lease> closedLeases, IReadOnlyCollection<Guid> renewedLeaseIds)
     {
         var overlapping = closedLeases.FirstOrDefault(l => !l.EndedBeforeStart
-            && (l.LastDayOfStay > StartDate || (l.LastDayOfStay == StartDate && l.Id == PreviousLeaseId)));
+            && (l.LastDayOfStay > StartDate || (l.LastDayOfStay == StartDate && renewedLeaseIds.Contains(l.Id))));
 
         if (overlapping is not null)
         {

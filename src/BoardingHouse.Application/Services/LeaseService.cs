@@ -275,7 +275,8 @@ public class LeaseService(
                     }
 
                     existing.EnsureStartsAfterStaysOf(
-                        await leaseRepository.ListClosedByRoomIdSinceAsync(room.Id, existing.StartDate, ct));
+                        await leaseRepository.ListClosedByRoomIdSinceAsync(room.Id, existing.StartDate, ct),
+                        await leaseRepository.ListRenewalChainIdsAsync(existing.Id, ct));
                 }
 
                 var tenantUsers = await userRepository.ListByIdsAsync(existing.Tenants.Select(t => t.UserId).ToList(), ct);
