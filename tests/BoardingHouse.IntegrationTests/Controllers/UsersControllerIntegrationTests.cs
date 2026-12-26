@@ -648,6 +648,52 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
+    public async Task DeleteOrDeactivate_OwnAccount_Returns409()
+    {
+        var delete = await _client.DeleteAsync($"/api/users/{_actorId}");
+        var deactivate = await _client.PatchAsJsonAsync($"/api/users/{_actorId}", new { isActive = false });
+
+        Assert.Equal(HttpStatusCode.Conflict, delete.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, deactivate.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await _client.GetAsync("/api/auth/me")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Delete_OrganizationOwner_Returns409()
+    {
+        var owner = await CreateUserAsync(ValidCreateRequest("owner@test.com"));
+        var organization = await _client.PostAsJsonAsync("/api/organizations", new { name = "Owned", ownerId = owner.Id });
+        Assert.Equal(HttpStatusCode.Created, organization.StatusCode);
+
+        var response = await _client.DeleteAsync($"/api/users/{owner.Id}");
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Delete_TenantOfOpenLease_Returns409UntilTheLeaseIsGone()
+    {
+        var tenant = await CreateUserAsync(ValidCreateRequest("tenant@test.com"));
+        var leaseId = await CreateLeaseAsync(await CreateRoomAsync(await CreateOrganizationAsync("Alpha")), tenant.Id);
+
+        Assert.Equal(HttpStatusCode.Conflict, (await _client.DeleteAsync($"/api/users/{tenant.Id}")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.DeleteAsync($"/api/leases/{leaseId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.DeleteAsync($"/api/users/{tenant.Id}")).StatusCode);
+    }
+
+    private async Task<HttpClient> CreateClientOfSecondAdminAsync()
+    {
+        var admin = await CreateUserAsync(ValidCreateRequest("admin-2@test.com") with
+        {
+            PlatformRoleId = await GetRoleIdAsync(RoleSlugs.PlatformAdmin)
+        });
+        var client = factory.CreateClient();
+        await client.LoginAsync(admin.Email!);
+        return client;
+    }
+
+    [Fact]
     public async Task Delete_UserWithTenantProfile_SoftDeletesProfileAndFreesIdentityNumber()
     {
         var created = (await (await _client.PostAsJsonAsync("/api/users", ValidCreateRequest()))
@@ -759,8 +805,9 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
     public async Task Delete_UserWithAvatar_KeepsAvatarAndItsFileForRestore()
     {
         await UpdateActorAvatarAsync();
+        var otherAdmin = await CreateClientOfSecondAdminAsync();
 
-        var response = await _client.DeleteAsync($"/api/users/{_actorId}");
+        var response = await otherAdmin.DeleteAsync($"/api/users/{_actorId}");
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         var row = Assert.Single(await GetAvatarRowsAsync(_actorId));
