@@ -645,6 +645,29 @@ public class PaymentsControllerIntegrationTests(PostgresApiFactory factory)
         Assert.Equal((InvoiceStatus.Paid, 0m, 3_000_000m), (after.Status, after.LateFeeAmount, after.TotalAmount));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ConfirmAndVoid_OnTimeAndLatePayments_KeepTheFeeOnWhatWasUnpaidAfterTheDueDate(bool lateFirst)
+    {
+        var (invoice, _) = await CreateInvoiceAsync();
+        await SetLateFeeAsync(10);
+        var dueDate = Today.AddDays(-2);
+        // The last moment of the due date still counts as on time
+        var paidAt = new DateTimeOffset(dueDate.ToDateTime(new TimeOnly(23, 59, 59)), TimeSpan.Zero);
+        var onTime = await RecordOkAsync(invoice.Id, Cash(1_000_000) with { PaymentDate = paidAt });
+        var late = await RecordOkAsync(invoice.Id, Cash(1_500_000));
+        await SetDueDateAsync(invoice.Id, dueDate);
+
+        await ConfirmOkAsync(lateFirst ? late.Id : onTime.Id);
+        await ConfirmOkAsync(lateFirst ? onTime.Id : late.Id);
+        Assert.Equal(200_000, (await GetInvoiceOkAsync(invoice.Id)).LateFeeAmount);
+
+        await VoidOkAsync(onTime.Id);
+        var after = await GetInvoiceOkAsync(invoice.Id);
+        Assert.Equal((InvoiceStatus.Overdue, 300_000m, 1_500_000m), (after.Status, after.LateFeeAmount, after.PaidAmount));
+    }
+
     private async Task SetLateFeeAsync(decimal percent)
     {
         var response = await _client.PatchAsJsonAsync(

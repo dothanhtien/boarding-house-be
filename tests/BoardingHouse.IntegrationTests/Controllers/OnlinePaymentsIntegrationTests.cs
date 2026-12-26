@@ -171,6 +171,35 @@ public class OnlinePaymentsIntegrationTests(PostgresApiFactory factory)
 
     private Task<Payment> PaymentAsync(Guid paymentId) => QueryAsync(c => c.Payments.SingleAsync(p => p.Id == paymentId));
 
+    [Theory]
+    [InlineData(false, InvoiceStatus.Paid, 0)]
+    [InlineData(true, InvoiceStatus.Overdue, 300_000)]
+    public async Task Ipn_CheckoutOpenedOnTheDueDate_OwesTheLateFeeOnlyWhenPaidAfterIt(
+        bool paidLate, InvoiceStatus expectedStatus, int expectedFee)
+    {
+        var (_, invoiceId, paymentId) = await StartCheckoutAsync();
+        var midnight = new DateTimeOffset(DateTime.UtcNow.Date, TimeSpan.Zero);
+        var dueDate = DateOnly.FromDateTime(midnight.UtcDateTime).AddDays(-1);
+        await ExecuteAsync(async context =>
+        {
+            var property = await context.Rooms.Where(r => r.Id == _roomId).Select(r => r.Property!).SingleAsync();
+            TestEntities.Set(property, new { LateFee = new LateFeePolicy(LateFeeType.Percent, 10, null) });
+            TestEntities.Set(await context.Invoices.SingleAsync(i => i.Id == invoiceId), new { DueDate = dueDate });
+            TestEntities.Set(
+                await context.Payments.SingleAsync(p => p.Id == paymentId), new { PaymentDate = midnight.AddMinutes(-5) });
+            await context.SaveChangesAsync();
+        });
+        var paidAt = midnight.AddMinutes(paidLate ? 0 : -1);
+        var fields = IpnFields(paymentId);
+        fields["vnp_PayDate"] = VnPayGateway.FormatDate(paidAt);
+
+        Assert.Equal("00", await SendIpnAsync(fields));
+
+        var invoice = await QueryAsync(c => c.Invoices.SingleAsync(i => i.Id == invoiceId));
+        Assert.Equal((expectedStatus, (decimal)expectedFee), (invoice.Status, invoice.LateFeeAmount));
+        Assert.Equal(paidAt, (await PaymentAsync(paymentId)).PaymentDate);
+    }
+
     [Fact]
     public async Task GetGateways_ActiveVnPay_ListsIt()
     {

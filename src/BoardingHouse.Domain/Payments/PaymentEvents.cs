@@ -11,4 +11,10 @@ public sealed record PaymentConfirmed(
     DateTimeOffset ConfirmedAt) : IDomainEvent;
 
 public sealed record PaymentVoided(
-    Guid PaymentId, Guid? InvoiceId, decimal Amount, bool WasConfirmed, Guid? VoidedBy, DateTimeOffset VoidedAt) : IDomainEvent;
+    Guid PaymentId,
+    Guid? InvoiceId,
+    decimal Amount,
+    DateTimeOffset PaymentDate,
+    bool WasConfirmed,
+    Guid? VoidedBy,
+    DateTimeOffset VoidedAt) : IDomainEvent;

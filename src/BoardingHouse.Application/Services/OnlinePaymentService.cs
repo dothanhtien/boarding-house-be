@@ -401,7 +401,7 @@ public class OnlinePaymentService(
         {
             GatewaySuccessOutcome.ConfirmedByAnotherTransaction => AlreadyConfirmedError,
             GatewaySuccessOutcome.PaidAfterVoid => PaidAfterVoidError,
-            _ => await ConfirmOrRejectAsync(invoice, payment, data.GatewayTransactionId, now, ct)
+            _ => await ConfirmOrRejectAsync(invoice, payment, data, now, ct)
         };
 
         await RecordCallbackAsync(
@@ -426,7 +426,7 @@ public class OnlinePaymentService(
     // The invoice takes the payment when the transaction saves (InvoicePaymentHandler). It is asked first, so money it
     // cannot take is recorded for review instead of failing the callback
     private async Task<string?> ConfirmOrRejectAsync(
-        Invoice invoice, Payment payment, string? gatewayTransactionId, DateTimeOffset now, CancellationToken ct)
+        Invoice invoice, Payment payment, GatewayCallbackData data, DateTimeOffset now, CancellationToken ct)
     {
         invoice.RefreshStatus(Today, await lateFeeResolver.ResolveAsync(invoice, ct), changedBy: null, now);
 
@@ -438,7 +438,7 @@ public class OnlinePaymentService(
 
         try
         {
-            payment.ConfirmByGateway(gatewayTransactionId, now);
+            payment.ConfirmByGateway(data.GatewayTransactionId, data.PaidAt, now);
             return null;
         }
         catch (DomainException ex)

@@ -1,5 +1,6 @@
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Payments;
+using BoardingHouse.UnitTests.Fixtures;
 
 namespace BoardingHouse.UnitTests.Entities;
 
@@ -194,7 +195,7 @@ public class PaymentTests
     {
         var payment = RecordWith(PaymentMethod.VnPay);
 
-        payment.ConfirmByGateway(" 14123456 ", Now);
+        payment.ConfirmByGateway(" 14123456 ", paidAt: null, Now);
 
         Assert.Equal(PaymentStatus.Confirmed, payment.Status);
         Assert.Null(payment.ConfirmedBy);
@@ -204,13 +205,31 @@ public class PaymentTests
             Assert.Single(payment.PullDomainEvents()));
     }
 
+    // Minutes before Now; the checkout opened 10 minutes before it
+    [Theory]
+    [InlineData(4, 4)]
+    [InlineData(null, 0)]
+    [InlineData(-5, 0)]
+    [InlineData(60, 0)]
+    public void ConfirmByGateway_DatesThePaymentWhenItWasPaid(int? paidMinutesAgo, int expectedMinutesAgo)
+    {
+        var payment = RecordWith(PaymentMethod.VnPay);
+        TestEntities.Set(payment, new { PaymentDate = Now.AddMinutes(-10) });
+
+        payment.ConfirmByGateway("14123456", paidMinutesAgo is { } minutes ? Now.AddMinutes(-minutes) : null, Now);
+
+        Assert.Equal(Now.AddMinutes(-expectedMinutesAgo), payment.PaymentDate);
+        Assert.Equal(
+            payment.PaymentDate, Assert.IsType<PaymentConfirmed>(Assert.Single(payment.PullDomainEvents())).PaymentDate);
+    }
+
     [Fact]
     public void ConfirmByGateway_TooLongTransactionId_ThrowsAndStaysPending()
     {
         var payment = RecordWith(PaymentMethod.VnPay);
 
         var ex = Assert.Throws<DomainException>(
-            () => payment.ConfirmByGateway(new string('1', Payment.TransactionReferenceMaxLength + 1), Now));
+            () => payment.ConfirmByGateway(new string('1', Payment.TransactionReferenceMaxLength + 1), paidAt: null, Now));
 
         Assert.Equal("TransactionReference must not exceed 100 characters", ex.Message);
         Assert.Equal(PaymentStatus.Pending, payment.Status);
@@ -222,7 +241,7 @@ public class PaymentTests
     {
         var pending = RecordWith(PaymentMethod.VnPay);
         var confirmed = RecordWith(PaymentMethod.VnPay);
-        confirmed.ConfirmByGateway("14123456", Now);
+        confirmed.ConfirmByGateway("14123456", paidAt: null, Now);
         var voided = RecordWith(PaymentMethod.VnPay);
         voided.VoidIfPending(Payment.GatewayExpiredReason, voidedBy: null, Now);
 
@@ -245,7 +264,7 @@ public class PaymentTests
         Assert.Equal("Typed the wrong amount", payment.VoidReason);
         Assert.Null(payment.ConfirmedAt);
         Assert.Equal(
-            new PaymentVoided(payment.Id, InvoiceId, 1_000_000, WasConfirmed: false, ActorId, Now),
+            new PaymentVoided(payment.Id, InvoiceId, 1_000_000, payment.PaymentDate, WasConfirmed: false, ActorId, Now),
             Assert.Single(payment.PullDomainEvents()));
     }
 
@@ -277,7 +296,7 @@ public class PaymentTests
     public void VoidByStaff_ConfirmedGatewayPayment_Voids()
     {
         var payment = RecordWith(PaymentMethod.VnPay);
-        payment.ConfirmByGateway("14123456", Now);
+        payment.ConfirmByGateway("14123456", paidAt: null, Now);
 
         payment.VoidByStaff("Refunded", ActorId, Now);
 
@@ -338,7 +357,7 @@ public class PaymentTests
     public void VoidIfPending_Confirmed_LeavesItConfirmed()
     {
         var payment = RecordWith(PaymentMethod.VnPay);
-        payment.ConfirmByGateway("14123456", Now);
+        payment.ConfirmByGateway("14123456", paidAt: null, Now);
         payment.PullDomainEvents();
 
         Assert.False(payment.VoidIfPending(Payment.GatewayExpiredReason, voidedBy: null, Now));

@@ -55,6 +55,19 @@ public class PaymentRepository(AppDbContext context) : IPaymentRepository
                 && (p.Method == PaymentMethod.Cash || p.Method == PaymentMethod.BankTransfer),
             cancellationToken);
 
+    public Task<decimal> SumConfirmedPaidByAsync(
+        Guid invoiceId, DateOnly lastDay, Guid excludingPaymentId, CancellationToken cancellationToken = default)
+    {
+        var dayAfter = new DateTimeOffset(lastDay.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+
+        return context.Payments
+            .Where(p => p.InvoiceId == invoiceId
+                && p.Id != excludingPaymentId
+                && p.Status == PaymentStatus.Confirmed
+                && p.PaymentDate < dayAfter)
+            .SumAsync(p => p.Amount, cancellationToken);
+    }
+
     public Task<List<Guid>> ListStaleGatewayPaymentIdsAsync(
         DateTimeOffset createdBefore, CancellationToken cancellationToken = default) =>
         context.Payments

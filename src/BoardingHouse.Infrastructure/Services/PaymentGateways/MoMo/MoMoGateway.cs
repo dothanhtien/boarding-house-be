@@ -115,8 +115,15 @@ public class MoMoGateway(HttpClient httpClient, IOptions<MoMoOptions> options) :
             amount,
             isSuccess,
             ToJson(Masked(fields)),
-            IsInProgress: resultCode is not null && InProgressCodes.Contains(resultCode));
+            IsInProgress: resultCode is not null && InProgressCodes.Contains(resultCode),
+            PaidAt: ParseTime(fields.GetValueOrDefault("responseTime")));
     }
+
+    private static DateTimeOffset? ParseTime(string? unixMilliseconds) =>
+        long.TryParse(unixMilliseconds, NumberStyles.None, CultureInfo.InvariantCulture, out var value)
+            && value <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds()
+                ? DateTimeOffset.FromUnixTimeMilliseconds(value)
+                : null;
 
     public bool VerifyCallback(GatewayCallback callback, GatewayCredentials credentials)
     {

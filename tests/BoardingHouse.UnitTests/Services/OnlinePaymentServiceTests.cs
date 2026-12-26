@@ -120,6 +120,7 @@ public class OnlinePaymentServiceTests
     {
         var handler = new InvoicePaymentHandler(
             _invoiceRepository.Object,
+            _paymentRepository.Object,
             new InvoiceLateFeeResolver(_propertyRepository.Object, _organizationSettingsRepository.Object));
         var services = new ServiceCollection()
             .AddSingleton<IDomainEventHandler<PaymentConfirmed>>(handler)

@@ -186,6 +186,20 @@ public class VnPayGatewayTests
         Assert.Equal(3_000_000m, data.Amount);
         Assert.True(data.IsSuccess);
         Assert.Equal("14123456", data.GatewayTransactionId);
+        Assert.Equal(new DateTimeOffset(2026, 11, 27, 3, 35, 0, TimeSpan.Zero), data.PaidAt);
+        Assert.Equal(TimeSpan.Zero, data.PaidAt!.Value.Offset);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("not-a-date")]
+    [InlineData("00010101000000")]
+    public void ParseCallback_UnreadablePayDate_HasNoPaidAt(string payDate)
+    {
+        var fields = IpnFields();
+        fields["vnp_PayDate"] = payDate;
+
+        Assert.Null(_gateway.ParseCallback(Callback(fields)).PaidAt);
     }
 
     [Theory]

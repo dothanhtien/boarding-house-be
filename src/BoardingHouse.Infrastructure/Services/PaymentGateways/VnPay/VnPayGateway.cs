@@ -14,7 +14,7 @@ public class VnPayGateway(IOptions<VnPayOptions> options) : IPaymentGateway
     public const string SuccessCode = "00";
     public const string SuspiciousCode = "07";
 
-    // vnp_CreateDate / vnp_ExpireDate are Vietnam time (GMT+7), yyyyMMddHHmmss
+    // vnp_CreateDate / vnp_ExpireDate / vnp_PayDate are Vietnam time (GMT+7), yyyyMMddHHmmss
     private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
     private const string DateFormat = "yyyyMMddHHmmss";
     private const string MaskedValue = "***";
@@ -86,8 +86,15 @@ public class VnPayGateway(IOptions<VnPayOptions> options) : IPaymentGateway
             amount,
             isSuccess,
             ToJson(Masked(fields)),
-            isSuspicious);
+            isSuspicious,
+            PaidAt: ParseDate(fields.GetValueOrDefault("vnp_PayDate")));
     }
+
+    private static DateTimeOffset? ParseDate(string? value) =>
+        DateTimeOffset.TryParseExact(
+            $"{value}+07:00", $"{DateFormat}zzz", CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var date)
+                ? date
+                : null;
 
     public bool VerifyCallback(GatewayCallback callback, GatewayCredentials credentials) =>
         callback.Query.GetValueOrDefault("vnp_TmnCode") == credentials.MerchantCode

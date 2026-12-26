@@ -107,8 +107,10 @@ public class Payment : AuditableEntity, IAggregateRoot
         Confirm(staffId, now, transactionReference: null);
     }
 
-    public void ConfirmByGateway(string? gatewayTransactionId, DateTimeOffset now) =>
-        Confirm(confirmedBy: null, now, gatewayTransactionId);
+    // PaymentDate was only when the checkout opened. Without a usable paidAt the money counts as received now
+    public void ConfirmByGateway(string? gatewayTransactionId, DateTimeOffset? paidAt, DateTimeOffset now) =>
+        Confirm(
+            confirmedBy: null, now, gatewayTransactionId, paidAt is { } paid && paid >= PaymentDate && paid <= now ? paid : now);
 
     // What a successful gateway result means for this payment; only Apply confirms it
     public GatewaySuccessOutcome ClassifyGatewaySuccess(string? gatewayTransactionId) => Status switch
@@ -143,7 +145,8 @@ public class Payment : AuditableEntity, IAggregateRoot
 
     public static bool IsGatewayMethod(PaymentMethod method) => method is not (PaymentMethod.Cash or PaymentMethod.BankTransfer);
 
-    private void Confirm(Guid? confirmedBy, DateTimeOffset now, string? transactionReference)
+    private void Confirm(
+        Guid? confirmedBy, DateTimeOffset now, string? transactionReference, DateTimeOffset? paidAt = null)
     {
         if (Status != PaymentStatus.Pending)
         {
@@ -158,6 +161,7 @@ public class Payment : AuditableEntity, IAggregateRoot
         Status = PaymentStatus.Confirmed;
         ConfirmedBy = confirmedBy;
         ConfirmedAt = now;
+        PaymentDate = paidAt ?? PaymentDate;
 
         if (!string.IsNullOrWhiteSpace(transactionReference))
         {
@@ -190,7 +194,7 @@ public class Payment : AuditableEntity, IAggregateRoot
         VoidedAt = now;
         VoidReason = reason.Trim();
 
-        Raise(new PaymentVoided(Id, InvoiceId, Amount, wasConfirmed, voidedBy, now));
+        Raise(new PaymentVoided(Id, InvoiceId, Amount, PaymentDate, wasConfirmed, voidedBy, now));
     }
 
     private static void EnsureDetailsValid(PaymentDetails details, DateTimeOffset now)
