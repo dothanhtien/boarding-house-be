@@ -12,6 +12,7 @@ public static class RevokedReasonDbValueConverter
             [RevokedReason.Logout] = "LOGOUT",
             [RevokedReason.Suspicious] = "SUSPICIOUS",
             [RevokedReason.PasswordChanged] = "PASSWORD_CHANGED",
-            [RevokedReason.PasswordReset] = "PASSWORD_RESET"
+            [RevokedReason.PasswordReset] = "PASSWORD_RESET",
+            [RevokedReason.AccountDeactivated] = "ACCOUNT_DEACTIVATED"
         });
 }

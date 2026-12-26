@@ -169,7 +169,8 @@ public class AuthService(
 
             if (token.IsRevoked)
             {
-                // Ended by a logout or a password change: old, not copied; revoking the chain would end the new session
+                // Ended by a logout, a password change or a deactivation: old, not copied; revoking the chain would end
+                // the new session
                 if (token.RevokedReason == RevokedReason.Rotation)
                 {
                     var gracePeriod = authOptions.Value.RefreshTokenReuseGracePeriod;
@@ -192,8 +193,8 @@ public class AuthService(
                         return (reissued, null);
                     }
 
-                    // Replacement ended on purpose (logout, password change): a late copy, not theft; revoking the
-                    // chain would end the session a password change just issued
+                    // Replacement ended on purpose (logout, password change, deactivation): a late copy, not theft;
+                    // revoking the chain would end the session a password change just issued
                     if (replacement is { IsRevoked: true, RevokedReason: not RevokedReason.Rotation })
                     {
                         logger.LogInformation(
@@ -307,8 +308,14 @@ public class AuthService(
         {
             tokens = await unitOfWork.ExecuteInTransactionAsync<AuthTokens?>(async ct =>
             {
-                var user = await userRepository.GetByIdForUpdateAsync(userId, ct)
-                    ?? throw new AppUnauthorizedException("Current user is not set on an authenticated request");
+                var user = await userRepository.GetByIdForUpdateAsync(userId, ct);
+
+                // Checked again under the lock: a deactivation committed since the JWT check has already revoked every
+                // token, so a token issued now would outlive it
+                if (user is not { IsActive: true })
+                {
+                    throw new AppUnauthorizedException("Current user is not set on an authenticated request");
+                }
 
                 if (!passwordHasher.Verify(request.CurrentPassword, user.PasswordHash))
                 {

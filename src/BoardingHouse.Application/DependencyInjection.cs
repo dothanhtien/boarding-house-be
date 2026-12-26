@@ -58,6 +58,7 @@ public static class DependencyInjection
         services.AddScoped<IDomainEventHandler<LeaseActivated>, RoomOccupancyHandler>();
         services.AddScoped<IDomainEventHandler<LeaseEnded>, RoomOccupancyHandler>();
         services.AddScoped<IDomainEventHandler<PasswordChanged>, SessionRevocationHandler>();
+        services.AddScoped<IDomainEventHandler<UserDeactivated>, SessionRevocationHandler>();
 
         services.AddScoped<IVietQrService, VietQrService>();
         services.AddScoped<ITenantPortalService, TenantPortalService>();

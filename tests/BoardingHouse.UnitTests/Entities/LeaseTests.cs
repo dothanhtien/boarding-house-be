@@ -584,7 +584,7 @@ public class LeaseTests
     {
         var user = NewUser();
         var lease = NewLease(LeaseStatus.Draft, NewTenant(isRepresentative: true, user: user));
-        user.SetActive(false);
+        user.SetActive(false, DateTimeOffset.UtcNow);
 
         Assert.Throws<DomainException>(() => TestLeases.Activate(lease, Now, Today, ActorId));
     }

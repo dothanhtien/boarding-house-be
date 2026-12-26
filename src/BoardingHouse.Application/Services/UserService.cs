@@ -159,7 +159,7 @@ public class UserService(
                 }
 
                 request.FullName.ApplyIfSet(v => user.Rename(v!));
-                request.IsActive.ApplyIfSet(user.SetActive);
+                request.IsActive.ApplyIfSet(v => user.SetActive(v, DateTimeOffset.UtcNow));
 
                 if (user.Email == previousEmail)
                 {

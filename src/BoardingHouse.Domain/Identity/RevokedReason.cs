@@ -6,5 +6,6 @@ public enum RevokedReason
     Logout,
     Suspicious,
     PasswordChanged,
-    PasswordReset
+    PasswordReset,
+    AccountDeactivated
 }

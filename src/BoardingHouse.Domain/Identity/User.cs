@@ -82,7 +82,16 @@ public class User : BaseEntity, IAggregateRoot
         FullName = fullName;
     }
 
-    public void SetActive(bool isActive) => IsActive = isActive;
+    public void SetActive(bool isActive, DateTimeOffset now)
+    {
+        if (IsActive && !isActive)
+        {
+            // Without this, the refresh tokens of before the deactivation would work again after a reactivation
+            Raise(new UserDeactivated(Id, now));
+        }
+
+        IsActive = isActive;
+    }
 
     public void RecordLogin(DateTimeOffset now) => LastLoginAt = now;
 
