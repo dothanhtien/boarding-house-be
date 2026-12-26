@@ -6,7 +6,6 @@ using BoardingHouse.Application.DTOs.Roles;
 using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Services.Storage;
-using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
 using BoardingHouse.Domain.Leasing;
 using BoardingHouse.Domain.Media;
@@ -17,8 +16,6 @@ namespace BoardingHouse.Infrastructure.Queries;
 
 public class UserQueries(AppDbContext context, IStorageProvider storageProvider) : IUserQueries
 {
-    private const int MinPhoneSearchDigits = 3;
-
     private static readonly Dictionary<string, Expression<Func<User, object>>> SortableFields = new(StringComparer.OrdinalIgnoreCase)
     {
         [""] = u => u.CreatedAt,
@@ -42,7 +39,7 @@ public class UserQueries(AppDbContext context, IStorageProvider storageProvider)
         {
             var term = query.Search.Trim();
             var pattern = LikePattern.Contains(term);
-            var phonePattern = PhoneSearchPattern(term);
+            var phonePattern = PhoneLikePattern.Contains(term);
             users = users.Where(u =>
                 EF.Functions.ILike(u.Email!, pattern, LikePattern.EscapeCharacter) ||
                 EF.Functions.ILike(u.FullName, pattern, LikePattern.EscapeCharacter) ||
@@ -92,6 +89,7 @@ public class UserQueries(AppDbContext context, IStorageProvider storageProvider)
                 g.Key.UserId,
                 g.Key.OrganizationId,
                 g.Key.OrganizationName,
+                // Same rule as StayRank.Current in TenantQueries: change them together
                 HasActiveLease = g.Max(t =>
                     t.Lease!.Status == LeaseStatus.Active
                     && (t.JoinedDate ?? t.Lease.StartDate) <= today
@@ -112,17 +110,6 @@ public class UserQueries(AppDbContext context, IStorageProvider storageProvider)
                         HasActiveLease = r.HasActiveLease
                     })
                     .ToList());
-    }
-
-    private static string? PhoneSearchPattern(string term)
-    {
-        if (!PhoneNumber.IsValid(term))
-        {
-            return null;
-        }
-
-        var normalized = PhoneNumber.Normalize(term)!;
-        return normalized.TrimStart('+').Length >= MinPhoneSearchDigits ? LikePattern.Contains(normalized) : null;
     }
 
     private IQueryable<UserRow> Project(IQueryable<User> users) =>

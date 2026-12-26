@@ -3,6 +3,7 @@ using BoardingHouse.Api.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using BoardingHouse.Application.Common;
+using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.DTOs.TenantProfiles;
 using BoardingHouse.Application.DTOs.Tenants;
 using BoardingHouse.Application.Services;
@@ -14,6 +15,15 @@ namespace BoardingHouse.Api.Controllers;
 [Authorize]
 public class TenantsController(ITenantService tenantService) : ControllerBase
 {
+    [HttpGet]
+    [RequireOrganizationScopedPermission(PermissionResources.Tenant, PermissionActions.Read)]
+    public async Task<ActionResult<ApiResponse<PagedResult<TenantListItemResponse>>>> GetAll(
+        [FromQuery] TenantListQuery query, CancellationToken cancellationToken)
+    {
+        var tenants = await tenantService.GetAllAsync(query, cancellationToken);
+        return Ok(new ApiResponse<PagedResult<TenantListItemResponse>> { Data = tenants });
+    }
+
     [HttpGet("lookup")]
     [RequireOrganizationScopedPermission(PermissionResources.Tenant, PermissionActions.Read)]
     public async Task<ActionResult<ApiResponse<TenantLookupResponse>>> Lookup(

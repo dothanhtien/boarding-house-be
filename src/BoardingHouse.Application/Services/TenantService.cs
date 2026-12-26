@@ -1,6 +1,7 @@
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.CurrentOrganization;
 using BoardingHouse.Application.Common.CurrentUser;
+using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.DTOs.Tenants;
 using BoardingHouse.Application.DTOs.TenantProfiles;
 using BoardingHouse.Application.Exceptions;
@@ -119,6 +120,25 @@ public class TenantService(
             logger.LogWarning("Create tenant failed: phone or email already in use (organization {OrganizationId})", organizationId);
             throw new AppConflictException(DuplicateUserMessage);
         }
+    }
+
+    public async Task<PagedResult<TenantListItemResponse>> GetAllAsync(
+        TenantListQuery query, CancellationToken cancellationToken = default)
+    {
+        var organizationId = query.OrganizationId ?? currentOrganizationAccessor.OrganizationId;
+
+        var scope = await organizationScopeAccessor.GetScopeAsync(
+            PermissionResources.Tenant, PermissionActions.Read, cancellationToken);
+
+        if (organizationId is not null)
+        {
+            scope.EnsureAllows(organizationId.Value);
+        }
+
+        var allowedOrganizationIds = organizationId is null && !scope.IsUnrestricted ? scope.OrganizationIds : null;
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+
+        return await tenantQueries.SearchAsync(query, organizationId, allowedOrganizationIds, today, cancellationToken);
     }
 
     public async Task<TenantResponse> GetByIdAsync(Guid userId, CancellationToken cancellationToken = default)
