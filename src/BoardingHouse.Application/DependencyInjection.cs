@@ -34,6 +34,7 @@ public static class DependencyInjection
         services.AddScoped<ILeaseService, LeaseService>();
         services.AddScoped<ILeaseUtilityServiceService, LeaseUtilityServiceService>();
         services.AddScoped<IUtilityReadingService, UtilityReadingService>();
+        services.AddScoped<IMeterReadingRecognitionService, MeterReadingRecognitionService>();
         services.AddScoped<ITenantProfileService, TenantProfileService>();
         services.AddScoped<ITenantService, TenantService>();
         services.AddScoped<IInvoiceService, InvoiceService>();
