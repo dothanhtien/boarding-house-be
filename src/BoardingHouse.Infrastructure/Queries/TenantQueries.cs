@@ -88,17 +88,13 @@ public class TenantQueries(AppDbContext context) : ITenantQueries
                 Phone = u.Phone,
                 Email = u.Email,
                 IsActive = u.IsActive,
-                Rank = listed.Where(s => s.UserId == u.Id).Min(s => s.Rank)
+                Stays = listed
+                    .Where(s => s.UserId == u.Id)
+                    .OrderByDescending(s => s.From)
+                    .ThenBy(s => s.LeaseTenantId)
+                    .ToList()
             }),
             cancellationToken);
-
-        var userIds = page.Items.Select(u => u.Id).ToList();
-        var stays = await listed
-            .Where(s => userIds.Contains(s.UserId))
-            .OrderByDescending(s => s.From)
-            .ThenBy(s => s.LeaseTenantId)
-            .ToListAsync(cancellationToken);
-        var staysByUser = stays.ToLookup(s => s.UserId, ToStayResponse);
 
         return new PagedResult<TenantListItemResponse>
         {
@@ -110,8 +106,8 @@ public class TenantQueries(AppDbContext context) : ITenantQueries
                     Phone = u.Phone,
                     Email = u.Email,
                     IsActive = u.IsActive,
-                    Status = ToStatus(u.Rank),
-                    Stays = staysByUser[u.Id].ToList()
+                    Status = ToStatus(u.Stays[0].Rank),
+                    Stays = u.Stays.Select(ToStayResponse).ToList()
                 })
                 .ToList(),
             Page = page.Page,
@@ -270,6 +266,6 @@ public class TenantQueries(AppDbContext context) : ITenantQueries
         public string? Phone { get; init; }
         public string? Email { get; init; }
         public required bool IsActive { get; init; }
-        public required int Rank { get; init; }
+        public required List<Stay> Stays { get; init; }
     }
 }

@@ -262,7 +262,7 @@ public class TenantQueriesIntegrationTests(PostgresContainerFixture fixture)
     }
 
     [Fact]
-    public async Task SearchAsync_SameNumberOfQueriesWhateverTheTenantCount()
+    public async Task SearchAsync_ReadsTenantsAndStaysInOneStatement_WhateverTheTenantCount()
     {
         var lease = AddLease(AddRoom(_propertyA, "101"), LeaseStatus.Active);
         for (var i = 0; i < 5; i++)
@@ -272,7 +272,9 @@ public class TenantQueriesIntegrationTests(PostgresContainerFixture fixture)
 
         await SaveAsync();
 
-        Assert.Equal(await CountQueriesAsync(pageSize: 1), await CountQueriesAsync(pageSize: 5));
+        const int countAndPage = 2;
+        Assert.Equal(countAndPage, await CountQueriesAsync(pageSize: 1));
+        Assert.Equal(countAndPage, await CountQueriesAsync(pageSize: 5));
     }
 
     private async Task<PagedResult<TenantListItemResponse>> SearchAsync(TenantListQuery? query = null)
