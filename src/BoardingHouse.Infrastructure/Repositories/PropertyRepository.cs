@@ -26,4 +26,7 @@ public class PropertyRepository(AppDbContext context) : Repository<Property>(con
             .Where(p => p.Id == id)
             .Select(p => (Guid?)p.OrganizationId)
             .FirstOrDefaultAsync(cancellationToken);
+
+    public Task<bool> ExistsByOrganizationIdAsync(Guid organizationId, CancellationToken cancellationToken = default) =>
+        Context.Properties.AnyAsync(p => p.OrganizationId == organizationId, cancellationToken);
 }

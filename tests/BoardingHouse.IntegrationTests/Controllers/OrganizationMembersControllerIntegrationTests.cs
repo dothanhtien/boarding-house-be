@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using BoardingHouse.Api.Common;
 using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.Services;
+using BoardingHouse.Application.Services.Caching;
 using BoardingHouse.Application.DTOs.Organizations;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.IntegrationTests.Fixtures;
@@ -59,6 +60,120 @@ public class OrganizationMembersControllerIntegrationTests(PostgresApiFactory fa
             .Where(m => m.OrganizationId == organizationId && m.UserId == userId)
             .Select(m => m.Id)
             .SingleAsync();
+    }
+
+    private static Task<HttpResponseMessage> GetMembersAsync(HttpClient client, Guid organizationId) =>
+        client.GetAsync($"/api/organizations/{organizationId}/members");
+
+    [Fact]
+    public async Task DeactivatedOrganization_CutsOffItsMembersUntilReactivated()
+    {
+        var organizationId = await CreateOrganizationAsync();
+        var member = await CreateMemberClientAsync(organizationId, "organization_admin", "admin-of-org@test.com", "0900000011");
+        var propertyId = await member.CreatePropertyAsync(organizationId, "House");
+
+        var deactivate = await _client.PatchAsJsonAsync($"/api/organizations/{organizationId}", new { isActive = false });
+        var members = await GetMembersAsync(member, organizationId);
+        var create = await member.PostAsJsonAsync("/api/properties", new { organizationId, name = "Another house" });
+        var update = await member.PatchAsJsonAsync($"/api/properties/{propertyId}", new { name = "Renamed" });
+        var byPlatform = await GetMembersAsync(_client, organizationId);
+
+        Assert.Equal(HttpStatusCode.OK, deactivate.StatusCode);
+        Assert.All([members, create, update], r => Assert.Equal(HttpStatusCode.Forbidden, r.StatusCode));
+        Assert.Equal(HttpStatusCode.OK, byPlatform.StatusCode);
+
+        await _client.PatchAsJsonAsync($"/api/organizations/{organizationId}", new { isActive = true });
+        Assert.Equal(HttpStatusCode.OK, (await GetMembersAsync(member, organizationId)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CutOffOrganization_StaleCachedMembership_GrantsNothing(bool delete)
+    {
+        var organizationId = await CreateOrganizationAsync();
+        var (member, userId) = await factory.RegisterAndLoginAsync("Member User");
+        await factory.AddOrganizationMemberAsync(organizationId, userId, "organization_admin");
+        Assert.Equal(HttpStatusCode.OK, (await GetMembersAsync(member, organizationId)).StatusCode);
+
+        using var scope = factory.Services.CreateScope();
+        var cache = scope.ServiceProvider.GetRequiredService<IOrganizationMembershipCache>();
+        var stale = await cache.GetAsync(userId);
+        Assert.NotNull(stale);
+
+        var cutOff = delete
+            ? await _client.DeleteAsync($"/api/organizations/{organizationId}")
+            : await _client.PatchAsJsonAsync($"/api/organizations/{organizationId}", new { isActive = false });
+        Assert.True(cutOff.IsSuccessStatusCode);
+        await cache.SetAsync(userId, stale);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await GetMembersAsync(member, organizationId)).StatusCode);
+    }
+
+    [Fact]
+    public async Task DeactivatedOrganization_KeepsItsMembersAccessToTheirOtherOrganizations()
+    {
+        var organizationId = await CreateOrganizationAsync();
+        var member = factory.CreateClient();
+        var (userId, email) = await member.RegisterAsync("Member User", "admin-of-two@test.com", "0900000012");
+        await factory.AddOrganizationMemberAsync(organizationId, userId, "organization_admin");
+        var otherOrganizationId = await _client.CreateOrganizationAsync("Other Organization", userId);
+        await member.LoginAsync(email);
+        Assert.Equal(HttpStatusCode.OK, (await GetMembersAsync(member, organizationId)).StatusCode);
+
+        await _client.PatchAsJsonAsync($"/api/organizations/{organizationId}", new { isActive = false });
+
+        Assert.Equal(HttpStatusCode.NotFound, (await GetMembersAsync(member, organizationId)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await GetMembersAsync(member, otherOrganizationId)).StatusCode);
+    }
+
+    [Fact]
+    public async Task ChangeIsActive_ByOrganizationAdmin_Returns403_ButOtherFieldsStillWork()
+    {
+        var organizationId = await CreateOrganizationAsync();
+        var member = await CreateMemberClientAsync(organizationId, "organization_admin", "admin-of-org@test.com", "0900000011");
+
+        var deactivate = await member.PatchAsJsonAsync($"/api/organizations/{organizationId}", new { isActive = false });
+        var rename = await member.PatchAsJsonAsync($"/api/organizations/{organizationId}", new { name = "Renamed", isActive = true });
+
+        Assert.Equal(HttpStatusCode.Forbidden, deactivate.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, rename.StatusCode);
+    }
+
+    [Fact]
+    public async Task DeleteOrganization_WithProperties_Returns409_ThenCutsOffMembersOnceEmpty()
+    {
+        var organizationId = await CreateOrganizationAsync();
+        var member = await CreateMemberClientAsync(organizationId, "organization_admin", "admin-of-org@test.com", "0900000011");
+        var propertyId = await member.CreatePropertyAsync(organizationId, "House");
+
+        Assert.Equal(HttpStatusCode.Conflict, (await _client.DeleteAsync($"/api/organizations/{organizationId}")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await member.DeleteAsync($"/api/properties/{propertyId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.DeleteAsync($"/api/organizations/{organizationId}")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await member.GetAsync($"/api/properties?organizationId={organizationId}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task DeleteOrganization_WhileAPropertyIsCreated_NeverLeavesAPropertyBehind()
+    {
+        for (var i = 0; i < 10; i++)
+        {
+            var organizationId = await _client.CreateOrganizationAsync($"Organization {i}", _actorId);
+
+            var responses = await Task.WhenAll(
+                _client.PostAsJsonAsync("/api/properties", new { organizationId, name = "House" }),
+                _client.DeleteAsync($"/api/organizations/{organizationId}"));
+
+            var outcome = (Create: responses[0].StatusCode, Delete: responses[1].StatusCode);
+            Assert.Contains(outcome, new[]
+            {
+                (HttpStatusCode.Created, HttpStatusCode.Conflict),
+                (HttpStatusCode.NotFound, HttpStatusCode.NoContent)
+            });
+        }
     }
 
     [Fact]

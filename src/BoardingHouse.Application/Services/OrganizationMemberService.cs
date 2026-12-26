@@ -87,7 +87,7 @@ public class OrganizationMemberService(
                 return (member, user, role);
             }, cancellationToken);
 
-            await organizationMembershipCache.InvalidateAsync(request.UserId, cancellationToken);
+            await organizationMembershipCache.InvalidateAsync(request.UserId, CancellationToken.None);
 
             logger.LogInformation("Organization member added ({OrganizationId}, {MemberId})", organizationId, member.Id);
 
@@ -119,7 +119,7 @@ public class OrganizationMemberService(
             return (organization.ChangeMemberRole(memberId, role, ownerRole.Id), role);
         }, cancellationToken);
 
-        await organizationMembershipCache.InvalidateAsync(member.UserId, cancellationToken);
+        await organizationMembershipCache.InvalidateAsync(member.UserId, CancellationToken.None);
 
         logger.LogInformation("Organization member role updated ({OrganizationId}, {MemberId})", organizationId, memberId);
 
@@ -142,7 +142,7 @@ public class OrganizationMemberService(
             return organization.RemoveMember(memberId, ownerRole.Id);
         }, cancellationToken);
 
-        await organizationMembershipCache.InvalidateAsync(member.UserId, cancellationToken);
+        await organizationMembershipCache.InvalidateAsync(member.UserId, CancellationToken.None);
 
         logger.LogInformation("Organization member removed ({OrganizationId}, {MemberId})", organizationId, memberId);
     }

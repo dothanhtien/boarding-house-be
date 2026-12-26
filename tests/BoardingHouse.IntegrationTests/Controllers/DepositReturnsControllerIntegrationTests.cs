@@ -164,6 +164,78 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
     }
 
     [Fact]
+    public async Task DeleteOrganization_HoldingADeposit_Returns409UntilItsReturnIsCompleted()
+    {
+        var leaseId = await CreateEndedLeaseWithPaidDepositAsync();
+        await DeleteRoomAndPropertyAsync(leaseId);
+        Assert.Equal(HttpStatusCode.Conflict, (await DeleteOrganizationAsync()).StatusCode);
+
+        var cancelled = await CreateOkAsync(leaseId);
+        Assert.Equal(HttpStatusCode.Conflict, (await DeleteOrganizationAsync()).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await _client.PostAsync($"/api/deposit-returns/{cancelled.Id}/cancel", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await DeleteOrganizationAsync()).StatusCode);
+
+        var completed = await CreateOkAsync(leaseId);
+        Assert.Equal(HttpStatusCode.OK, (await CompleteAsync(completed.Id, CashNow())).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await DeleteOrganizationAsync()).StatusCode);
+    }
+
+    [Fact]
+    public async Task DeleteOrganization_RenewedLease_TheReturnOnTheLastLeaseIsEnough()
+    {
+        var root = await CreateActiveLeaseAsync();
+        await PayAsync(await CreateInvoiceAsync(root.Id, PreviousMonth));
+        var rootLeftDate = PreviousMonth.AddDays(9);
+        await TerminateAsync(root.Id, rootLeftDate);
+        var renewal = await CreateActiveLeaseAsync(
+            roomId: root.RoomId, startDate: rootLeftDate.AddDays(1), deposit: 0, previousLeaseId: root.Id);
+        await TerminateAsync(renewal.Id);
+        await DeleteRoomAndPropertyAsync(renewal.Id);
+        Assert.Equal(HttpStatusCode.Conflict, (await DeleteOrganizationAsync()).StatusCode);
+
+        var depositReturn = await CreateOkAsync(renewal.Id);
+        Assert.Equal(HttpStatusCode.OK, (await CompleteAsync(depositReturn.Id, CashNow())).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await DeleteOrganizationAsync()).StatusCode);
+    }
+
+    [Fact]
+    public async Task DeleteOrganization_DepositInvoiceStillPayable_Returns409UntilItIsCancelled()
+    {
+        var lease = await CreateActiveLeaseAsync();
+        var invoice = await CreateInvoiceAsync(lease.Id, PreviousMonth);
+        await RecordPendingPaymentAsync(invoice.Id, 100_000);
+        await TerminateAsync(lease.Id);
+        await DeleteRoomAndPropertyAsync(lease.Id);
+        Assert.Equal(HttpStatusCode.Conflict, (await DeleteOrganizationAsync()).StatusCode);
+
+        var cancel = await _client.PostAsJsonAsync(
+            $"/api/invoices/{invoice.Id}/cancel", new CancelInvoiceRequest { Reason = "Never paid" }, JsonOptions);
+        Assert.Equal(HttpStatusCode.OK, cancel.StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await DeleteOrganizationAsync()).StatusCode);
+    }
+
+    [Fact]
+    public async Task DeleteOrganization_UnpaidInvoiceWithoutDeposit_Returns204()
+    {
+        var lease = await CreateActiveLeaseAsync(deposit: 0);
+        await CreateInvoiceAsync(lease.Id, PreviousMonth);
+        await TerminateAsync(lease.Id);
+        await DeleteRoomAndPropertyAsync(lease.Id);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await DeleteOrganizationAsync()).StatusCode);
+    }
+
+    private Task<HttpResponseMessage> DeleteOrganizationAsync() => _client.DeleteAsync($"/api/organizations/{_organizationId}");
+
+    private async Task DeleteRoomAndPropertyAsync(Guid leaseId)
+    {
+        var roomId = (await ReadDataAsync<LeaseResponse>(await _client.GetAsync($"/api/leases/{leaseId}"))).RoomId;
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.DeleteAsync($"/api/rooms/{roomId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.DeleteAsync($"/api/properties/{_propertyId}")).StatusCode);
+    }
+
+    [Fact]
     public async Task VoidPendingPaymentOfTheDepositInvoice_WhileTheDepositIsReturned_Voids()
     {
         var lease = await CreateActiveLeaseAsync();
