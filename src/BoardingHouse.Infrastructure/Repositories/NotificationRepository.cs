@@ -7,6 +7,9 @@ namespace BoardingHouse.Infrastructure.Repositories;
 
 public class NotificationRepository(AppDbContext context) : INotificationRepository
 {
+    public async Task AddAsync(Notification notification, CancellationToken cancellationToken = default) =>
+        await context.Notifications.AddAsync(notification, cancellationToken);
+
     public Task<Notification?> GetInAppForUpdateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default) =>
         context.Notifications
             .FromSql($"SELECT * FROM notifications WHERE id = {id} AND user_id = {userId} AND channel = 'IN_APP' FOR UPDATE")

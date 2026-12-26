@@ -5,8 +5,8 @@ using BoardingHouse.Application.Jobs;
 using BoardingHouse.Application.Services;
 using BoardingHouse.Application.Services.Authentication;
 using BoardingHouse.Application.Services.Email;
-using BoardingHouse.Application.Services.EmailVerification;
 using BoardingHouse.Application.Services.Messaging;
+using BoardingHouse.Application.Services.Notifications;
 using BoardingHouse.Application.Services.Storage;
 using BoardingHouse.Application.Services.Tasks;
 using BoardingHouse.Domain.Identity;
@@ -67,6 +67,8 @@ public static class DependencyInjection
         services.AddScoped<ITaskSynchronizer, TaskSynchronizer>();
         services.AddScoped<IMessageDispatcher, MessageDispatcher>();
         services.AddScoped<INotificationService, NotificationService>();
+        services.AddScoped<INotificationPublisher, NotificationPublisher>();
+        services.AddScoped<INotificationChannelSender, EmailNotificationSender>();
         services.AddScoped<IEmailVerificationService, EmailVerificationService>();
         services.AddScoped<IPasswordResetService, PasswordResetService>();
         services.AddScoped<EmailLinkThrottle>();

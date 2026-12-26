@@ -1,3 +1,5 @@
+using BoardingHouse.Application.Persistence;
+using BoardingHouse.Application.Services.Notifications;
 using BoardingHouse.Domain.Notifications;
 using BoardingHouse.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -16,12 +18,13 @@ internal static class TestNotifications
         params NotificationChannel[] channels)
     {
         using var scope = factory.Services.CreateScope();
-        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var message = new NotificationMessage(
-            NotificationAudience.Tenant, title, "Content", NotificationEntityTypes.Invoice, Guid.NewGuid());
-        context.Notifications.AddRange((channels is [] ? [NotificationChannel.InApp] : channels)
-            .Select(channel => Notification.Create(userId, channel, message, organizationId, DateTimeOffset.UtcNow)));
-        await context.SaveChangesAsync();
+        await scope.ServiceProvider.GetRequiredService<INotificationPublisher>().PublishAsync(
+            [userId],
+            new NotificationMessage(
+                NotificationAudience.Tenant, title, "Content", NotificationEntityTypes.Invoice, Guid.NewGuid()),
+            channels is [] ? [NotificationChannel.InApp] : channels,
+            organizationId);
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync();
     }
 
     public static async Task<List<Notification>> ListNotificationsAsync(this WebApplicationFactory<Program> factory)
