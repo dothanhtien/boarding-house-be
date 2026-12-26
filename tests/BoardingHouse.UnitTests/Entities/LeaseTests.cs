@@ -397,6 +397,27 @@ public class LeaseTests
             [new TenantChange { TenantId = Of(lease, tenant).Id, LeftDate = Today.AddDays(1) }]));
     }
 
+    [Theory]
+    [InlineData(-3, null, true)]
+    [InlineData(-3, 0, true)]
+    [InlineData(-3, -1, false)]
+    [InlineData(0, null, false)]
+    [InlineData(null, null, false)]
+    public void GetUserIdsOfReopenedStays_ReturnsOnlyPastStaysMadeCurrentAgain(int? leftBefore, int? leftAfter, bool reopened)
+    {
+        DateOnly? FromToday(int? days) => days is { } value ? Today.AddDays(value) : null;
+        var tenant = NewTenant(joinedDate: StartDate);
+        var lease = NewLease(LeaseStatus.Active, tenant);
+        var leaseTenant = Of(lease, tenant);
+        TestEntities.Set(leaseTenant, new { LeftDate = FromToday(leftBefore) });
+
+        var userIds = lease.GetUserIdsOfReopenedStays(
+            [new TenantChange { TenantId = leaseTenant.Id, LeftDate = FromToday(leftAfter) }], Today);
+
+        Assert.Equal(reopened ? [leaseTenant.UserId] : [], userIds);
+        Assert.Empty(lease.GetUserIdsOfReopenedStays([new TenantChange { TenantId = leaseTenant.Id }], Today));
+    }
+
     [Fact]
     public void UpdateTenants_UnknownTenant_ThrowsNotFound()
     {

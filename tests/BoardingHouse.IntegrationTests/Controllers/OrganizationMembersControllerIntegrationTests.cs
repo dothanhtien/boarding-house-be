@@ -265,6 +265,27 @@ public class OrganizationMembersControllerIntegrationTests(PostgresApiFactory fa
     }
 
     [Fact]
+    public async Task UpdateMemberRole_ToOwnerWhileTheUserIsDeleted_Returns404AndKeepsTheRole()
+    {
+        var organizationId = await CreateOrganizationAsync();
+        var userId = await RegisterUserAsync("member@test.com", "0900000005");
+        await factory.AddOrganizationMemberAsync(organizationId, userId, "organization_staff");
+        var memberId = await GetMemberIdAsync(organizationId, userId);
+        var ownerRoleId = await GetRoleIdBySlugAsync("organization_admin");
+
+        var response = await factory.SendWhileUserIsDeletedAsync(userId, () => _client.PutAsJsonAsync(
+            $"/api/organizations/{organizationId}/members/{memberId}",
+            new UpdateOrganizationMemberRequest { RoleId = ownerRoleId }));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var roleId = await context.OrganizationMembers.IgnoreQueryFilters()
+            .Where(m => m.Id == memberId).Select(m => m.RoleId).SingleAsync();
+        Assert.Equal(await GetRoleIdBySlugAsync("organization_staff"), roleId);
+    }
+
+    [Fact]
     public async Task RemoveMember_SoftDeletesAndAllowsReAdding()
     {
         var organizationId = await CreateOrganizationAsync();

@@ -59,6 +59,23 @@ internal static class TestAuth
         return await client.RegisterAsync(fullName);
     }
 
+    // Sends the request while a deletion of the user holds the row lock, then lets that deletion commit
+    public static async Task<HttpResponseMessage> SendWhileUserIsDeletedAsync(
+        this WebApplicationFactory<Program> factory, Guid userId, Func<Task<HttpResponseMessage>> send)
+    {
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await using var deletion = await context.Database.BeginTransactionAsync();
+        await context.Database.ExecuteSqlAsync($"UPDATE users SET deleted_at = now() WHERE id = {userId}");
+
+        var request = send();
+        await Task.WhenAny(request, Task.Delay(TimeSpan.FromMilliseconds(500)));
+        Assert.False(request.IsCompleted, "The request did not wait for the deletion of the user");
+
+        await deletion.CommitAsync();
+        return await request;
+    }
+
     public static async Task<(HttpClient Client, Guid UserId)> RegisterAndLoginAsync(
         this WebApplicationFactory<Program> factory, string fullName)
     {

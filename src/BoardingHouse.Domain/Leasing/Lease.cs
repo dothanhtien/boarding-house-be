@@ -133,6 +133,13 @@ public class Lease : BaseEntity, IAggregateRoot
 
     public int CountTenantsIn(BillingMonth month) => Tenants.Count(t => StayOf(t).Covers(month));
 
+    public IReadOnlyList<Guid> GetUserIdsOfReopenedStays(IReadOnlyList<TenantChange> changes, DateOnly today) =>
+        _tenants
+            .Where(t => t.LeftDate < today
+                && changes.Any(c => c.TenantId == t.Id && c.LeftDate.IsSet && !(c.LeftDate.Value < today)))
+            .Select(t => t.UserId)
+            .ToList();
+
     public void Update(
         LeaseTerms terms,
         IReadOnlyList<TenantChange>? tenantChanges,

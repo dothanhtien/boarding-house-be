@@ -172,10 +172,14 @@ public class LeaseService(
                     request.DepositAmount.OrKeep(current.DepositAmount));
 
                 var tenantChanges = request.Tenants.IsSet ? request.Tenants.Value!.Select(ToTenantChange).ToList() : null;
-                var newUsers = await GetUsersAsync(
-                    tenantChanges?.Where(c => c.TenantId is null).Select(c => c.UserId!.Value).ToList() ?? [], ct);
+                var newUserIds = tenantChanges?.Where(c => c.TenantId is null).Select(c => c.UserId!.Value) ?? [];
 
-                existing.Update(terms, tenantChanges, newUsers, room, Today, currentUserAccessor.RequiredUser.Id);
+                // A tenant who moved out can be deleted (UserService.DeleteAsync): lock the user before making the stay current again,
+                // or a deletion running at the same time would leave a deleted user as a current tenant
+                var reopenedUserIds = existing.GetUserIdsOfReopenedStays(tenantChanges ?? [], Today);
+                var users = await GetUsersAsync(newUserIds.Union(reopenedUserIds).ToList(), ct);
+
+                existing.Update(terms, tenantChanges, users, room, Today, currentUserAccessor.RequiredUser.Id);
 
                 if (request.PreviousLeaseId is { IsSet: true, Value: { } previousLeaseId })
                 {
