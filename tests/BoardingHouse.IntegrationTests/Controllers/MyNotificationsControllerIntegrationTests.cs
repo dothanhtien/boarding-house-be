@@ -88,4 +88,39 @@ public class MyNotificationsControllerIntegrationTests(PostgresApiFactory factor
 
         Assert.Equal(1, await GetUnreadCountAsync());
     }
+
+    [Fact]
+    public async Task MarkRead_Twice_Returns204AndKeepsTheFirstTime()
+    {
+        await factory.PublishAsync(_userId, "Read me");
+        await factory.PublishAsync(_userId, "Not me");
+        var id = (await GetPageAsync()).Items.Single(n => n.Title == "Read me").Id;
+
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.PostAsync($"{Url}/{id}/read", null)).StatusCode);
+        var readAt = (await GetPageAsync()).Items.Single(n => n.Id == id).ReadAt;
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.PostAsync($"{Url}/{id}/read", null)).StatusCode);
+
+        var read = (await GetPageAsync()).Items.Single(n => n.Id == id);
+        Assert.True(read.IsRead);
+        Assert.NotNull(readAt);
+        Assert.Equal(readAt, read.ReadAt);
+        Assert.Equal("Not me", Assert.Single((await GetPageAsync("?unreadOnly=true")).Items).Title);
+        Assert.Equal(1, await GetUnreadCountAsync());
+    }
+
+    [Fact]
+    public async Task MarkRead_NotificationOfAnotherUserOrChannel_Returns404()
+    {
+        var (otherUserId, _) = await factory.RegisterUserAsync("Other tenant");
+        await factory.PublishAsync(otherUserId);
+        await factory.PublishAsync(_userId, channels: NotificationChannel.Email);
+
+        foreach (var notification in await factory.ListNotificationsAsync())
+        {
+            var response = await _client.PostAsync($"{Url}/{notification.Id}/read", null);
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        }
+
+        Assert.All(await factory.ListNotificationsAsync(), n => Assert.False(n.IsRead));
+    }
 }

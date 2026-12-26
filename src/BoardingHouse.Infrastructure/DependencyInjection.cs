@@ -93,6 +93,7 @@ public static class DependencyInjection
         services.AddScoped<ITaskRepository, TaskRepository>();
         services.AddScoped<IDepositReturnRepository, DepositReturnRepository>();
         services.AddScoped<IMessageDeliveryRepository, MessageDeliveryRepository>();
+        services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<IEmailVerificationTokenRepository, EmailVerificationTokenRepository>();
         services.AddScoped<IPasswordResetTokenRepository, PasswordResetTokenRepository>();
 

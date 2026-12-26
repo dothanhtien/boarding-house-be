@@ -9,4 +9,6 @@ public interface INotificationService
         NotificationListQuery query, CancellationToken cancellationToken = default);
 
     Task<UnreadNotificationCountResponse> CountMyUnreadAsync(CancellationToken cancellationToken = default);
+
+    Task MarkReadAsync(Guid id, CancellationToken cancellationToken = default);
 }

@@ -52,4 +52,19 @@ public class NotificationTests
             new NotificationMessage(NotificationAudience.Manage, "Title", EntityType: NotificationEntityTypes.Task),
             organizationId: null,
             Now));
+
+    [Fact]
+    public void MarkRead_Twice_KeepsTheFirstTime()
+    {
+        var notification = Create(NotificationChannel.InApp);
+
+        notification.MarkRead(Now.AddMinutes(1));
+        notification.MarkRead(Now.AddMinutes(2));
+
+        Assert.Equal((true, (DateTimeOffset?)Now.AddMinutes(1)), (notification.IsRead, notification.ReadAt));
+    }
+
+    [Fact]
+    public void MarkRead_Email_IsAProgrammingError() =>
+        Assert.Throws<InvalidOperationException>(() => Create().MarkRead(Now));
 }

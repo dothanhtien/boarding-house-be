@@ -54,6 +54,17 @@ public class Notification : Entity, IAggregateRoot
         };
     }
 
+    public void MarkRead(DateTimeOffset now)
+    {
+        if (Channel != NotificationChannel.InApp)
+        {
+            throw new InvalidOperationException("Only an in-app notification can be read");
+        }
+
+        IsRead = true;
+        ReadAt ??= now;
+    }
+
     private static string Truncate(string value, int maxLength) =>
         value.Length > maxLength ? value[..(maxLength - 1)] + "…" : value;
 }
