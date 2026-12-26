@@ -52,13 +52,22 @@ public class SmtpEmailSenderTests
         Assert.Equal(expected, SmtpEmailSender.ToSocketOptions(security));
 
     [Theory]
-    [InlineData("550 5.4.5 Daily user sending limit exceeded.")]
-    [InlineData("421 4.7.0 Try again later, closing connection.")]
-    public async Task SendAsync_ProviderQuotaReached_ThrowsEmailQuotaExceeded(string reply)
+    [InlineData("550 5.4.5 Daily user sending limit exceeded.", 24 * 60)]
+    [InlineData("421 4.7.0 Try again later, closing connection.", 15)]
+    public async Task SendAsync_ProviderRefusesEveryMail_TellsHowLongToWait(string reply, int minutes)
     {
-        var exception = await Record.ExceptionAsync(() => SendThroughServerAsync(reply));
+        var exception = await Assert.ThrowsAsync<EmailProviderUnavailableException>(() => SendThroughServerAsync(reply));
 
-        Assert.IsType<EmailQuotaExceededException>(exception);
+        Assert.Equal(TimeSpan.FromMinutes(minutes), exception.RetryAfter);
+    }
+
+    [Fact]
+    public async Task SendAsync_RefusedOnConnect_IsNotAFailureOfTheMail()
+    {
+        var exception = await Assert.ThrowsAsync<EmailProviderUnavailableException>(
+            () => SendThroughServerAsync("250 OK", greeting: "421 4.7.0 Try again later, closing connection."));
+
+        Assert.Equal(SmtpEmailSender.ThrottleDelay, exception.RetryAfter);
     }
 
     [Fact]
@@ -67,11 +76,11 @@ public class SmtpEmailSenderTests
             await Record.ExceptionAsync(() => SendThroughServerAsync("550 5.1.1 The email account does not exist.")));
 
     // A one-connection SMTP server that accepts everything, then answers the mail body with the given reply
-    private static async Task SendThroughServerAsync(string replyToData)
+    private static async Task SendThroughServerAsync(string replyToData, string greeting = "220 smtp.test ESMTP")
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var server = ServeAsync(listener, replyToData);
+        var server = ServeAsync(listener, greeting, replyToData);
 
         var sender = new SmtpEmailSender(
             Microsoft.Extensions.Options.Options.Create(Options),
@@ -90,14 +99,19 @@ public class SmtpEmailSenderTests
         }
     }
 
-    private static async Task ServeAsync(TcpListener listener, string replyToData)
+    private static async Task ServeAsync(TcpListener listener, string greeting, string replyToData)
     {
         using var client = await listener.AcceptTcpClientAsync();
         await using var stream = client.GetStream();
         using var reader = new StreamReader(stream);
         await using var writer = new StreamWriter(stream) { NewLine = "\r\n", AutoFlush = true };
 
-        await writer.WriteLineAsync("220 smtp.test ESMTP");
+        await writer.WriteLineAsync(greeting);
+        if (!greeting.StartsWith("220", StringComparison.Ordinal))
+        {
+            return;
+        }
+
         while (await reader.ReadLineAsync() is { } line)
         {
             if (line.StartsWith("EHLO", StringComparison.Ordinal))

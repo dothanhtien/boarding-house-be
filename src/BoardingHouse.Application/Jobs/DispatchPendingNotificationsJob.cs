@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using BoardingHouse.Application.Common.CurrentUser;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
@@ -21,9 +22,10 @@ public class DispatchPendingNotificationsJob(
     public const int MaxPerRun = 30;
 
     public const string UnreachableError = "The user was deactivated or can no longer be reached through this channel";
+    public const string NoAttemptLeftError = "Tried too many times without a recorded result";
 
-    // Gmail blocks an account over its quota for up to 24 hours
-    public static readonly TimeSpan QuotaDelay = TimeSpan.FromDays(1);
+    // Below the one-minute schedule, so that slow sends do not pile up runs
+    public TimeSpan MaxDuration { get; set; } = TimeSpan.FromSeconds(45);
 
     public async Task RunAsync(CancellationToken cancellationToken = default)
     {
@@ -37,10 +39,11 @@ public class DispatchPendingNotificationsJob(
 
     private async Task DispatchAsync(INotificationChannelSender sender, CancellationToken cancellationToken)
     {
+        var elapsed = Stopwatch.StartNew();
         var sent = 0;
         var failed = 0;
 
-        for (var i = 0; i < MaxPerRun; i++)
+        for (var i = 0; i < MaxPerRun && (i == 0 || elapsed.Elapsed < MaxDuration); i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -66,11 +69,12 @@ public class DispatchPendingNotificationsJob(
             }
 
             failed++;
-            if (result.Outcome == MessageDeliveryOutcome.QuotaExceeded)
+            if (result is { Outcome: MessageDeliveryOutcome.ProviderUnavailable, RetryAfter: { } retryAfter })
             {
                 var now = DateTimeOffset.UtcNow;
-                await notificationRepository.PostponeDueAsync(sender.Channel, now, now + QuotaDelay, CancellationToken.None);
-                logger.LogWarning("{Channel} quota reached: pending notifications wait until tomorrow", sender.Channel);
+                await notificationRepository.PostponeDueAsync(sender.Channel, now, now + retryAfter, CancellationToken.None);
+                logger.LogWarning(
+                    "{Channel} provider unavailable: due notifications wait {RetryAfter}", sender.Channel, retryAfter);
                 break;
             }
         }
@@ -100,6 +104,12 @@ public class DispatchPendingNotificationsJob(
                 if (user is not { IsActive: true } || !sender.CanReach(user))
                 {
                     notification.GiveUp(UnreachableError);
+                    return (notification, null);
+                }
+
+                if (!notification.HasAttemptsLeft)
+                {
+                    notification.GiveUp(NoAttemptLeftError);
                     return (notification, null);
                 }
 
@@ -146,8 +156,8 @@ public class DispatchPendingNotificationsJob(
                     case MessageDeliveryOutcome.Sent:
                         notification.MarkSent(now);
                         break;
-                    case MessageDeliveryOutcome.QuotaExceeded:
-                        notification.Postpone(result.Error!, now + QuotaDelay);
+                    case MessageDeliveryOutcome.ProviderUnavailable:
+                        notification.Postpone(result.Error!, now + result.RetryAfter!.Value);
                         break;
                     default:
                         notification.MarkFailed(result.Error ?? result.Outcome.ToString(), now);

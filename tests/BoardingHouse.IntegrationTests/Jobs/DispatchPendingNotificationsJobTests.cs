@@ -84,12 +84,15 @@ public class DispatchPendingNotificationsJobTests(PostgresApiFactory factory)
             (NotificationDeliveryStatus.Failed, "Connection refused"), (notification.DeliveryStatus, notification.LastError));
     }
 
-    [Fact]
-    public async Task RunAsync_QuotaReached_PostponesEveryPendingEmailWithoutCountingTheAttempt()
+    [Theory]
+    [InlineData(24 * 60)]
+    [InlineData(15)]
+    public async Task RunAsync_ProviderUnavailable_PostponesEveryDueEmailWithoutCountingTheAttempt(int minutes)
     {
+        var retryAfter = TimeSpan.FromMinutes(minutes);
         await PublishEmailAsync();
         await PublishEmailAsync();
-        factory.Email.FailWith = new EmailQuotaExceededException("5.4.5 Daily user sending limit exceeded", new IOException());
+        factory.Email.FailWith = new EmailProviderUnavailableException("Try again later", retryAfter, new IOException());
 
         await RunJobAsync();
 
@@ -97,10 +100,47 @@ public class DispatchPendingNotificationsJobTests(PostgresApiFactory factory)
         Assert.All(notifications, n =>
         {
             Assert.Equal((NotificationDeliveryStatus.Pending, 0), (n.DeliveryStatus, n.AttemptCount));
-            Assert.True(n.NextAttemptAt > DateTimeOffset.UtcNow.AddHours(23));
+            Assert.InRange(n.NextAttemptAt!.Value - DateTimeOffset.UtcNow, retryAfter - TimeSpan.FromMinutes(1), retryAfter);
         });
-        Assert.Single(notifications, n => n.LastError == "5.4.5 Daily user sending limit exceeded");
+        Assert.Single(notifications, n => n.LastError == "Try again later");
         await SingleDeliveryAsync();
+    }
+
+    [Fact]
+    public async Task RunAsync_ResultNeverRecorded_GivesUpOnceTheAttemptsAreUsed()
+    {
+        await PublishEmailAsync();
+        using (var scope = factory.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().Notifications
+                .ExecuteUpdateAsync(s => s.SetProperty(n => n.AttemptCount, Notification.MaxAttempts));
+        }
+
+        await RunJobAsync();
+
+        Assert.Empty(factory.Email.Sent);
+        var notification = await SingleEmailAsync();
+        Assert.Equal(
+            (NotificationDeliveryStatus.Failed, DispatchPendingNotificationsJob.NoAttemptLeftError),
+            (notification.DeliveryStatus, notification.LastError));
+    }
+
+    [Fact]
+    public async Task RunAsync_OutOfTime_LeavesTheRestToTheNextRun()
+    {
+        await PublishEmailAsync();
+        await PublishEmailAsync();
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var job = scope.ServiceProvider.GetRequiredService<DispatchPendingNotificationsJob>();
+            job.MaxDuration = TimeSpan.Zero;
+            await job.RunAsync();
+        }
+
+        Assert.Single(factory.Email.Sent);
+        await RunJobAsync();
+        Assert.Equal(2, factory.Email.Sent.Count);
     }
 
     [Fact]

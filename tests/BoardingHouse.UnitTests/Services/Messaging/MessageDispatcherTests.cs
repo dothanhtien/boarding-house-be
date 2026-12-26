@@ -64,14 +64,14 @@ public class MessageDispatcherTests
     }
 
     [Fact]
-    public async Task SendEmailAsync_ProviderQuotaReached_LogsTheFailureAndTellsTheCaller()
+    public async Task SendEmailAsync_ProviderUnavailable_LogsTheFailureAndTellsTheCaller()
     {
         _emailSender.Setup(s => s.SendAsync(Email, It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new EmailQuotaExceededException("5.4.5 Daily user sending limit exceeded", new IOException()));
+            .ThrowsAsync(new EmailProviderUnavailableException("4.7.0 Try again later", TimeSpan.FromMinutes(15), new IOException()));
 
         var result = await CreateDispatcher().SendEmailAsync(Email, MessageKind.EmailVerification, null);
 
-        Assert.Equal(MessageDeliveryResult.QuotaExceeded("5.4.5 Daily user sending limit exceeded"), result);
+        Assert.Equal(MessageDeliveryResult.ProviderUnavailable("4.7.0 Try again later", TimeSpan.FromMinutes(15)), result);
         _deliveries.Verify(d => d.AddAsync(
             It.Is<MessageDelivery>(m => m.Status == MessageDeliveryStatus.Failed), CancellationToken.None), Times.Once);
     }

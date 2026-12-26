@@ -84,8 +84,8 @@ public sealed class MessageDispatcher(
             logger.LogWarning(ex, "Sending {Kind} email to {Recipient} failed", kind, email.To);
             var error = string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message;
             await RecordAsync(MessageDelivery.Failed(envelope, error, attemptedAt, DateTimeOffset.UtcNow));
-            return ex is EmailQuotaExceededException
-                ? MessageDeliveryResult.QuotaExceeded(error)
+            return ex is EmailProviderUnavailableException unavailable
+                ? MessageDeliveryResult.ProviderUnavailable(error, unavailable.RetryAfter)
                 : MessageDeliveryResult.Failed(error);
         }
     }

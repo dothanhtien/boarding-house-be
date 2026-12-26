@@ -45,6 +45,14 @@ public class NotificationTests
     }
 
     [Fact]
+    public void Create_TitleCutInsideAnEmoji_DropsTheWholeEmoji()
+    {
+        var start = new string('a', Notification.TitleMaxLength - 2);
+
+        Assert.Equal(start + "…", Create(title: start + "😀 and more").Title);
+    }
+
+    [Fact]
     public void Create_EntityTypeWithoutId_IsAProgrammingError() =>
         Assert.Throws<ArgumentException>(() => Notification.Create(
             Guid.NewGuid(),

@@ -6,19 +6,20 @@ public enum MessageDeliveryOutcome
     Sent,
     Failed,
 
-    /// <summary>The provider refuses every message for now: trying the next one is pointless.</summary>
-    QuotaExceeded,
+    /// <summary>No message can go out for now, whatever it is: wait for <c>RetryAfter</c>.</summary>
+    ProviderUnavailable,
 
     /// <summary>The channel is off: nothing was sent or logged, the caller may try again later.</summary>
     Disabled
 }
 
-public sealed record MessageDeliveryResult(MessageDeliveryOutcome Outcome, string? Error = null)
+public sealed record MessageDeliveryResult(MessageDeliveryOutcome Outcome, string? Error = null, TimeSpan? RetryAfter = null)
 {
     public static readonly MessageDeliveryResult Sent = new(MessageDeliveryOutcome.Sent);
     public static readonly MessageDeliveryResult Disabled = new(MessageDeliveryOutcome.Disabled);
 
     public static MessageDeliveryResult Failed(string error) => new(MessageDeliveryOutcome.Failed, error);
 
-    public static MessageDeliveryResult QuotaExceeded(string error) => new(MessageDeliveryOutcome.QuotaExceeded, error);
+    public static MessageDeliveryResult ProviderUnavailable(string error, TimeSpan retryAfter) =>
+        new(MessageDeliveryOutcome.ProviderUnavailable, error, retryAfter);
 }

@@ -407,9 +407,11 @@ outside any transaction; a provider failure is logged, never thrown.
 
 Notifications (`notifications`: one row per user and channel) are saved with the change they tell about; the
 `dispatch-notifications` job mails the `EMAIL` ones within a minute, 30 per run. A failed mail is tried 5 times (after 1
-minute, 5 minutes, 30 minutes, 2 hours), then marked `FAILED` with `last_error`. When Gmail refuses because of its daily
-quota, every mail that is due moves to the next day and the attempt does not count. With `Email:Mode = Disabled` they stay
-`PENDING` and go out once it is turned back on. Only a verified email, or one entered by staff, gets any.
+minute, 5 minutes, 30 minutes, 2 hours), then marked `FAILED` with `last_error`. When no
+mail can go out, every mail that is due waits and the attempt does not count: until the next day for the daily quota of
+Gmail, 15 minutes when it throttles or cannot be reached. With `Email:Mode = Disabled` they stay `PENDING` and go out once
+it is turned back on. Only a verified email, or one entered by staff, gets any; with `Auth:RequireEmailVerification =
+false`, a self-registered email gets them without being verified.
 
 A user reads their in-app notifications, of every organization, through `/api/me/notifications` (`GET`, `GET
 unread-count`, `POST {id}/read`, `POST read-all`).

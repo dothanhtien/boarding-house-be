@@ -77,6 +77,8 @@ public class Notification : Entity, IAggregateRoot
         ReadAt ??= now;
     }
 
+    public bool HasAttemptsLeft => AttemptCount < MaxAttempts;
+
     public void Claim(DateTimeOffset now)
     {
         EnsurePending();
@@ -97,7 +99,7 @@ public class Notification : Entity, IAggregateRoot
     public void MarkFailed(string error, DateTimeOffset now)
     {
         EnsurePending();
-        if (AttemptCount >= MaxAttempts)
+        if (!HasAttemptsLeft)
         {
             GiveUp(error);
             return;
@@ -132,6 +134,14 @@ public class Notification : Entity, IAggregateRoot
         }
     }
 
-    private static string Truncate(string value, int maxLength) =>
-        value.Length > maxLength ? value[..(maxLength - 1)] + "…" : value;
+    private static string Truncate(string value, int maxLength)
+    {
+        if (value.Length <= maxLength)
+        {
+            return value;
+        }
+
+        var length = char.IsHighSurrogate(value[maxLength - 2]) ? maxLength - 2 : maxLength - 1;
+        return value[..length] + "…";
+    }
 }
