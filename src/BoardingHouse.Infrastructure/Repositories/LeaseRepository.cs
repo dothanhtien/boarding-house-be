@@ -122,6 +122,17 @@ public class LeaseRepository(AppDbContext context) : Repository<Lease>(context),
             t => t.Lease!.RoomId == roomId && t.Lease.Status == LeaseStatus.Active && t.LeftDate == null,
             cancellationToken);
 
+    // A soft-deleted room or organization must not hide a lease the user is still on
+    public Task<bool> ExistsOpenStayByUserIdAsync(Guid userId, DateOnly today, CancellationToken cancellationToken = default) =>
+        Context.LeaseTenants
+            .IgnoreQueryFilters()
+            .AnyAsync(t => t.UserId == userId
+                && t.DeletedAt == null
+                && t.Lease!.DeletedAt == null
+                && (t.Lease.Status == LeaseStatus.Draft || t.Lease.Status == LeaseStatus.Active)
+                && (t.LeftDate == null || t.LeftDate >= today),
+                cancellationToken);
+
     public Task<bool> ExistsOpenByRoomIdAsync(Guid roomId, CancellationToken cancellationToken = default) =>
         Context.Leases.AnyAsync(
             l => l.RoomId == roomId && (l.Status == LeaseStatus.Draft || l.Status == LeaseStatus.Active),

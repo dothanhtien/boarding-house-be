@@ -8,6 +8,8 @@ public interface IOrganizationRepository : IRepository<Organization>
 
     Task<Organization?> GetAggregateForUpdateAsync(Guid id, CancellationToken cancellationToken = default);
 
+    Task<bool> ExistsOwnedByUserAsync(Guid userId, CancellationToken cancellationToken = default);
+
     Task<List<Guid>> ListIdsAsync(CancellationToken cancellationToken = default);
 
     Task<List<Guid>> ListActiveIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default);
