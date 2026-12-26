@@ -11,6 +11,7 @@ using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
 using BoardingHouse.Application.Services.BackgroundJobs;
 using BoardingHouse.Application.Services.Email;
+using BoardingHouse.Application.Services.MeterReadings;
 using BoardingHouse.Application.Services.Security;
 using BoardingHouse.Application.Services.Storage;
 using BoardingHouse.Infrastructure.Services.PaymentGateways.MoMo;
@@ -33,6 +34,7 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public FakeMoMoApi MoMo { get; } = new();
     public FakeEmailSender Email { get; } = new();
     public FakeBackgroundJobQueue BackgroundJobs { get; } = new();
+    public FakeMeterReadingRecognizer MeterReadings { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -59,6 +61,9 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
             services.RemoveAll<IBackgroundJobQueue>();
             services.AddSingleton<IBackgroundJobQueue>(BackgroundJobs);
+
+            services.RemoveAll<IMeterReadingRecognizer>();
+            services.AddSingleton<IMeterReadingRecognizer>(MeterReadings);
 
             // Configures the named client only: AddHttpClient<IPaymentGateway, MoMoGateway> again would register a
             // second MoMo adapter
@@ -141,6 +146,7 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         MoMo.Reset();
         Email.Reset();
         BackgroundJobs.Reset();
+        MeterReadings.Reset();
 
         await _redis!.FlushAsync();
     }

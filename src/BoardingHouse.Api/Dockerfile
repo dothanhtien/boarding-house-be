@@ -12,6 +12,10 @@ COPY src/ src/
 FROM restore AS build
 RUN dotnet publish src/BoardingHouse.Api/BoardingHouse.Api.csproj -c Release -o /app/publish --no-restore
 
+# ONNX Runtime and SkiaSharp ship native libraries for every platform: over 280 MB the image never loads
+RUN find /app/publish/runtimes -mindepth 1 -maxdepth 1 \
+    ! -name linux ! -name unix ! -name linux-x64 ! -name linux-arm64 -exec rm -rf {} +
+
 FROM restore AS dev
 ENV ASPNETCORE_URLS=http://+:8080
 EXPOSE 8080

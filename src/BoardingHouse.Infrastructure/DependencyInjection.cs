@@ -14,6 +14,7 @@ using BoardingHouse.Application.Services.BackgroundJobs;
 using BoardingHouse.Application.Services.Caching;
 using BoardingHouse.Application.Services.Email;
 using BoardingHouse.Application.Services.EmailVerification;
+using BoardingHouse.Application.Services.MeterReadings;
 using BoardingHouse.Application.Services.Messaging;
 using BoardingHouse.Application.Services.PasswordReset;
 using BoardingHouse.Application.Services.PaymentGateways;
@@ -30,6 +31,7 @@ using BoardingHouse.Infrastructure.Repositories;
 using BoardingHouse.Infrastructure.Services;
 using BoardingHouse.Infrastructure.Services.Caching;
 using BoardingHouse.Infrastructure.Services.Email;
+using BoardingHouse.Infrastructure.Services.MeterReadings;
 using BoardingHouse.Infrastructure.Services.PaymentGateways.MoMo;
 using BoardingHouse.Infrastructure.Services.PaymentGateways.VnPay;
 using BoardingHouse.Infrastructure.Services.Security;
@@ -48,6 +50,7 @@ public static class DependencyInjection
             .AddRepositories()
             .AddCaching(configuration)
             .AddMediaStorage(configuration)
+            .AddMeterReadings()
             .AddPaymentGateways(configuration)
             .AddSecurity()
             .AddMessaging(configuration)
@@ -146,6 +149,13 @@ public static class DependencyInjection
             .ValidateOnStart();
 
         services.AddSingleton<IStorageProvider, CloudinaryStorageProvider>();
+
+        return services;
+    }
+
+    private static IServiceCollection AddMeterReadings(this IServiceCollection services)
+    {
+        services.AddSingleton<IMeterReadingRecognizer, OnnxMeterReadingRecognizer>();
 
         return services;
     }
