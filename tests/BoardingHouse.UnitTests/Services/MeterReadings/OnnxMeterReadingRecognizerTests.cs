@@ -39,6 +39,29 @@ public sealed class OnnxMeterReadingRecognizerTests : IDisposable
     }
 
     [Fact]
+    public async Task RecognizeAsync_ModelFailedToLoadOnce_LoadsItAgainForTheNextPhoto()
+    {
+        var modelPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.onnx");
+        using var recognizer = new OnnxMeterReadingRecognizer(modelPath);
+        var frame = new MeterFrame(0, 0, 300, 60);
+        try
+        {
+            await using var firstPhoto = File.OpenRead(CounterPath);
+            await Assert.ThrowsAnyAsync<Exception>(() => recognizer.RecognizeAsync(firstPhoto, frame));
+
+            File.Copy(OnnxMeterReadingRecognizer.DefaultModelPath, modelPath);
+            await using var secondPhoto = File.OpenRead(CounterPath);
+            var reading = await recognizer.RecognizeAsync(secondPhoto, frame);
+
+            Assert.Equal(new RecognizedMeterReading(12345, IsReliable: true), reading);
+        }
+        finally
+        {
+            File.Delete(modelPath);
+        }
+    }
+
+    [Fact]
     public async Task RecognizeAsync_BlankImage_ReturnsNull()
     {
         Assert.Null(await _recognizer.RecognizeAsync(BlankImage(300, 60), new MeterFrame(0, 0, 300, 60)));
@@ -48,6 +71,7 @@ public sealed class OnnxMeterReadingRecognizerTests : IDisposable
     [InlineData(0, 0, 400, 300)]
     [InlineData(0, 0, 1600, 100)]
     [InlineData(1600, 0, 300, 60)]
+    [InlineData(1600, 400, 300, 60)]
     [InlineData(int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue)]
     public async Task RecognizeAsync_FrameIsNotARowOfDigits_ReturnsNull(int x, int y, int width, int height)
     {

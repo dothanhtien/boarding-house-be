@@ -36,6 +36,23 @@ public class MeterReadingSuggestionTests
     }
 
     [Fact]
+    public void Of_SameWholePartAsAPreviousReadingWithDecimals_SuggestsThePreviousReading()
+    {
+        var suggestion = MeterReadingSuggestion.Of(new RecognizedMeterReading(1234, IsReliable: true), 1234.5m);
+
+        Assert.Equal(new MeterReadingSuggestion(1234.5m, MeterReadingConfidence.Low, null), suggestion);
+    }
+
+    [Fact]
+    public void Of_BelowTheWholePartOfThePreviousReading_IsLowerThanPrevious()
+    {
+        var suggestion = MeterReadingSuggestion.Of(new RecognizedMeterReading(1233, IsReliable: true), 1234.5m);
+
+        Assert.Equal(
+            new MeterReadingSuggestion(1233, MeterReadingConfidence.Low, MeterReadingSuggestionIssue.LowerThanPrevious), suggestion);
+    }
+
+    [Fact]
     public void Of_NothingRecognized_IsUnreadable()
     {
         var suggestion = MeterReadingSuggestion.Of(null, 100);

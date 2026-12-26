@@ -11,8 +11,11 @@ namespace BoardingHouse.Infrastructure.Services.MeterReadings;
 /// Runs the PP-OCRv6 small text recognizer (Apache-2.0) in process, on the digits only. There is no text detection:
 /// it picks serial numbers and lets the decimal digit in, so the client says where the counter is.
 /// </summary>
-public sealed class OnnxMeterReadingRecognizer : IMeterReadingRecognizer, IDisposable
+public sealed class OnnxMeterReadingRecognizer(string modelPath) : IMeterReadingRecognizer, IDisposable
 {
+    public static readonly string DefaultModelPath =
+        Path.Combine(AppContext.BaseDirectory, "Services", "MeterReadings", "Models", "PP-OCRv6_rec_small.onnx");
+
     // Characters of the model's dictionary; 0 is the CTC blank
     private const int BlankClass = 0;
     private const int ZeroDigitClass = 33;
@@ -42,11 +45,17 @@ public sealed class OnnxMeterReadingRecognizer : IMeterReadingRecognizer, IDispo
     private static readonly SKEncodedImageFormat[] AllowedFormats =
         [SKEncodedImageFormat.Jpeg, SKEncodedImageFormat.Png, SKEncodedImageFormat.Webp];
 
-    // Loaded by the first photo, not by every host that registers it
-    private readonly Lazy<InferenceSession> _session = new(CreateSession);
+    // Loaded by the first photo, not by every host that registers it. Not a Lazy: it would keep a failed load (such as
+    // a short lack of memory) and fail every later photo
+    private InferenceSession? _session;
+    private readonly Lock _sessionLock = new();
 
     // Keeps photos sent at the same time from taking every core and the container's memory
     private readonly SemaphoreSlim _slots = new(2, 2);
+
+    public OnnxMeterReadingRecognizer() : this(DefaultModelPath)
+    {
+    }
 
     public async Task<RecognizedMeterReading?> RecognizeAsync(
         Stream image, MeterFrame frame, CancellationToken cancellationToken = default)
@@ -77,11 +86,7 @@ public sealed class OnnxMeterReadingRecognizer : IMeterReadingRecognizer, IDispo
 
     public void Dispose()
     {
-        if (_session.IsValueCreated)
-        {
-            _session.Value.Dispose();
-        }
-
+        _session?.Dispose();
         _slots.Dispose();
     }
 
@@ -103,11 +108,18 @@ public sealed class OnnxMeterReadingRecognizer : IMeterReadingRecognizer, IDispo
             winner.Count() >= MinReliableReads && winner.Average(r => r.Score) >= MinReliableScore);
     }
 
-    private static InferenceSession CreateSession()
+    private InferenceSession GetSession()
+    {
+        lock (_sessionLock)
+        {
+            return _session ??= CreateSession(modelPath);
+        }
+    }
+
+    private static InferenceSession CreateSession(string modelPath)
     {
         using var options = new SessionOptions { IntraOpNumThreads = 1, InterOpNumThreads = 1, EnableCpuMemArena = false };
-        return new InferenceSession(
-            Path.Combine(AppContext.BaseDirectory, "Services", "MeterReadings", "Models", "PP-OCRv6_rec_small.onnx"), options);
+        return new InferenceSession(modelPath, options);
     }
 
     private static SKBitmap? DecodeFrame(Stream image, MeterFrame frame)
@@ -129,7 +141,7 @@ public sealed class OnnxMeterReadingRecognizer : IMeterReadingRecognizer, IDispo
             : (codec.Info.Width, codec.Info.Height);
         var area = SKRect.Create(frame.X, frame.Y, frame.Width, frame.Height);
         area.Intersect(new SKRect(0, 0, width, height));
-        if (area.IsEmpty || area.Width / area.Height is < MinAspectRatio or > MaxAspectRatio)
+        if (area.Width < 1 || area.Height < 1 || area.Width / area.Height is < MinAspectRatio or > MaxAspectRatio)
         {
             return null;
         }
@@ -176,7 +188,7 @@ public sealed class OnnxMeterReadingRecognizer : IMeterReadingRecognizer, IDispo
 
     private (string Digits, float Score) Read(SKBitmap bitmap, SKRect area)
     {
-        var session = _session.Value;
+        var session = GetSession();
         using var results = session.Run([NamedOnnxValue.CreateFromTensor(session.InputNames[0], ToInput(bitmap, area))]);
         var scores = results[0].AsTensor<float>();
 
