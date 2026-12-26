@@ -8,6 +8,7 @@ using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Identity;
 using BoardingHouse.Domain.Leasing;
 using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Leases;
 using BoardingHouse.Application.DTOs.TenantProfiles;
@@ -355,6 +356,37 @@ public class TenantsControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
+    public async Task GetAll_ReturnsTenantsOfOwnOrganization_AndEachOpensItsDetail()
+    {
+        var staff = await factory.CreateOrganizationMemberClientAsync(_organizationA);
+        var tenant = await CreateTenantAsync(staff, ValidCreateRequest(_organizationA));
+        var hidden = await CreateTenantAsync(_admin, ValidCreateRequest(_organizationB, phone: "0987654321"));
+        await CreateDraftLeaseAsync(_admin, await CreateRoomAsync(_organizationA, "101"), tenant.Id);
+        await CreateDraftLeaseAsync(_admin, await CreateRoomAsync(_organizationB, "101"), hidden.Id);
+
+        var response = await staff.GetAsync($"{Url}?search=101&status=upcoming");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("\"status\":\"upcoming\"", await response.Content.ReadAsStringAsync());
+        var item = Assert.Single((await ReadDataAsync<PagedResult<TenantListItemResponse>>(response)).Items);
+        Assert.Equal(tenant.Id, item.Id);
+        Assert.Equal(_organizationA, Assert.Single(item.Stays).OrganizationId);
+        Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync($"{Url}/{item.Id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task GetAll_OrganizationOutsideScope_Returns404()
+    {
+        var staff = await factory.CreateOrganizationMemberClientAsync(_organizationA);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync($"{Url}?organizationId={_organizationB}")).StatusCode);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, Url);
+        request.Headers.Add("X-Organization-Id", _organizationB.ToString());
+        Assert.Equal(HttpStatusCode.NotFound, (await staff.SendAsync(request)).StatusCode);
+    }
+
+    [Fact]
     public async Task Get_TenantOnlyRentingInAnotherOrganization_Returns404()
     {
         var tenant = await CreateTenantAsync(_admin, ValidCreateRequest(_organizationB));
@@ -473,6 +505,7 @@ public class TenantsControllerIntegrationTests(PostgresApiFactory factory)
 
         var responses = new[]
         {
+            await tenantClient.GetAsync(Url),
             await tenantClient.GetAsync($"{Url}/lookup?phone=0912345678"),
             await tenantClient.GetAsync($"{Url}/{tenant.Id}"),
             await PostTenantAsync(tenantClient, ValidCreateRequest(_organizationA, phone: "0933333333")),
