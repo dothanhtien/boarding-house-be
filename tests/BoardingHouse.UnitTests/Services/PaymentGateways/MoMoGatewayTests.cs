@@ -352,8 +352,20 @@ public class MoMoGatewayTests
         Assert.Equal((PaymentId, "4088878653", 3_000_000m, true, false, false),
             (data.PaymentId!.Value, data.GatewayTransactionId, data.Amount!.Value, data.IsSuccess, data.IsInProgress,
                 data.IsSuspicious));
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(1_764_214_500_000), data.PaidAt);
         var payload = JsonSerializer.Deserialize<Dictionary<string, string>>(data.Payload)!;
         Assert.Equal(("***", "4088878653"), (payload[MoMoSignature.SignatureField], payload["transId"]));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("9223372036854775807")]
+    public void ParseCallback_UnreadableResponseTime_HasNoPaidAt(string responseTime)
+    {
+        var fields = IpnFields();
+        fields["responseTime"] = responseTime;
+
+        Assert.Null(_gateway.ParseCallback(ReturnQuery(fields)).PaidAt);
     }
 
     [Fact]

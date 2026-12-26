@@ -58,6 +58,9 @@ public class Lease : BaseEntity, IAggregateRoot
         _ => null
     };
 
+    // Cancelled before anyone moved in: LastDayOfStay is then StartDate, a day nobody lived there
+    public bool EndedBeforeStart => ClosedOn < StartDate;
+
     public bool HasPendingTenantChanges => _pendingTenantChanges is not null;
 
     private Lease() { }
@@ -401,6 +404,21 @@ public class Lease : BaseEntity, IAggregateRoot
         if (renewedByAnotherLease)
         {
             throw DomainException.Conflict("Cannot delete a lease that is the previous lease of another lease");
+        }
+    }
+
+    // A new tenant may move in on the day the last one left; a renewal keeps the same tenant, who would pay that day twice
+    // (renewedLeaseIds: the whole chain, as the lease renewed may itself have been cancelled before its start date)
+    public void EnsureStartsAfterStaysOf(IEnumerable<Lease> closedLeases, IReadOnlyCollection<Guid> renewedLeaseIds)
+    {
+        var overlapping = closedLeases.FirstOrDefault(l => !l.EndedBeforeStart
+            && (l.LastDayOfStay > StartDate || (l.LastDayOfStay == StartDate && renewedLeaseIds.Contains(l.Id))));
+
+        if (overlapping is not null)
+        {
+            throw DomainException.Conflict(
+                $"StartDate {StartDate:yyyy-MM-dd} overlaps lease '{overlapping.LeaseCode}', " +
+                $"whose last day in the room was {overlapping.LastDayOfStay:yyyy-MM-dd}");
         }
     }
 

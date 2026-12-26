@@ -267,9 +267,16 @@ public class LeaseService(
                     throw new AppConflictException("The lease was modified concurrently, please retry");
                 }
 
-                if (existing.CanTransitionTo(LeaseStatus.Active) && await leaseRepository.ExistsActiveByRoomIdAsync(room.Id, ct))
+                if (existing.CanTransitionTo(LeaseStatus.Active))
                 {
-                    throw new AppConflictException("Room already has an active lease");
+                    if (await leaseRepository.ExistsActiveByRoomIdAsync(room.Id, ct))
+                    {
+                        throw new AppConflictException("Room already has an active lease");
+                    }
+
+                    existing.EnsureStartsAfterStaysOf(
+                        await leaseRepository.ListClosedByRoomIdSinceAsync(room.Id, existing.StartDate, ct),
+                        await leaseRepository.ListRenewalChainIdsAsync(existing.Id, ct));
                 }
 
                 var tenantUsers = await userRepository.ListByIdsAsync(existing.Tenants.Select(t => t.UserId).ToList(), ct);

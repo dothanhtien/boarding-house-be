@@ -37,9 +37,9 @@ public sealed record LateFeePolicy
         GraceDays = graceDays;
     }
 
-    public decimal FeeFor(decimal totalAmount) => Type switch
+    public decimal FeeFor(decimal amount) => Type switch
     {
-        LateFeeType.Percent => Money.Round(totalAmount * Value!.Value / 100),
+        LateFeeType.Percent => Money.Round(amount * Value!.Value / 100),
         LateFeeType.Fixed => Value!.Value,
         _ => 0
     };

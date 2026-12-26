@@ -21,6 +21,7 @@ public class InvoicePaymentHandlerTests
     public InvoicePaymentHandlerTests() =>
         _handler = new InvoicePaymentHandler(
             _invoiceRepository.Object,
+            Mock.Of<IPaymentRepository>(),
             new InvoiceLateFeeResolver(Mock.Of<IPropertyRepository>(), Mock.Of<IOrganizationSettingsRepository>()));
 
     // Rent 3,000,000, no VAT, due 2026-06-10
@@ -55,7 +56,7 @@ public class InvoicePaymentHandlerTests
         var invoice = SetupInvoice();
 
         await _handler.HandleAsync(
-            new PaymentConfirmed(Guid.NewGuid(), invoice.Id, 1_000_000, ActorId, Now), CancellationToken.None);
+            new PaymentConfirmed(Guid.NewGuid(), invoice.Id, 1_000_000, Now, ActorId, Now), CancellationToken.None);
 
         Assert.Equal(1_000_000, invoice.PaidAmount);
         Assert.Equal(InvoiceStatus.Partial, invoice.Status);
@@ -70,7 +71,7 @@ public class InvoicePaymentHandlerTests
         var invoice = SetupInvoice();
 
         var ex = await Assert.ThrowsAsync<DomainException>(() => _handler.HandleAsync(
-            new PaymentConfirmed(Guid.NewGuid(), invoice.Id, 3_000_001, ActorId, Now), CancellationToken.None));
+            new PaymentConfirmed(Guid.NewGuid(), invoice.Id, 3_000_001, Now, ActorId, Now), CancellationToken.None));
 
         Assert.Equal(DomainErrorKind.Validation, ex.Kind);
         Assert.Equal(0, invoice.PaidAmount);
@@ -80,11 +81,11 @@ public class InvoicePaymentHandlerTests
     public async Task PaymentVoided_WasConfirmed_TakesTheAmountOff()
     {
         var invoice = SetupInvoice();
-        invoice.ApplyPayment(3_000_000, DueDate, LateFeePolicy.None, ActorId, Now);
+        invoice.ApplyPayment(3_000_000, DueDate, 0, DueDate, LateFeePolicy.None, ActorId, Now);
         Assert.Equal(InvoiceStatus.Paid, invoice.Status);
 
         await _handler.HandleAsync(
-            new PaymentVoided(Guid.NewGuid(), invoice.Id, 3_000_000, WasConfirmed: true, ActorId, Now),
+            new PaymentVoided(Guid.NewGuid(), invoice.Id, 3_000_000, Now, WasConfirmed: true, ActorId, Now),
             CancellationToken.None);
 
         Assert.Equal(0, invoice.PaidAmount);
@@ -94,7 +95,7 @@ public class InvoicePaymentHandlerTests
     [Fact]
     public async Task PaymentConfirmed_WithoutInvoice_LoadsNothing()
     {
-        await _handler.HandleAsync(new PaymentConfirmed(Guid.NewGuid(), null, 1_000, null, Now), CancellationToken.None);
+        await _handler.HandleAsync(new PaymentConfirmed(Guid.NewGuid(), null, 1_000, Now, null, Now), CancellationToken.None);
 
         _invoiceRepository.VerifyNoOtherCalls();
     }
@@ -103,7 +104,7 @@ public class InvoicePaymentHandlerTests
     public async Task PaymentVoided_WhilePending_LoadsNothing()
     {
         await _handler.HandleAsync(
-            new PaymentVoided(Guid.NewGuid(), Guid.NewGuid(), 1_000, WasConfirmed: false, null, Now), CancellationToken.None);
+            new PaymentVoided(Guid.NewGuid(), Guid.NewGuid(), 1_000, Now, WasConfirmed: false, null, Now), CancellationToken.None);
 
         _invoiceRepository.VerifyNoOtherCalls();
     }
@@ -112,7 +113,7 @@ public class InvoicePaymentHandlerTests
     public async Task PaymentConfirmed_InvoiceGone_Throws()
     {
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => _handler.HandleAsync(
-            new PaymentConfirmed(Guid.NewGuid(), Guid.NewGuid(), 1_000, null, Now), CancellationToken.None));
+            new PaymentConfirmed(Guid.NewGuid(), Guid.NewGuid(), 1_000, Now, null, Now), CancellationToken.None));
 
         Assert.Contains("not found", ex.Message);
     }

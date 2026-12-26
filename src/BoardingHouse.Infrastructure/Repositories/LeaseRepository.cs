@@ -259,6 +259,9 @@ public class LeaseRepository(AppDbContext context) : Repository<Lease>(context),
                     i.LeaseId == l.Id && i.BillingMonth == month && i.Status != InvoiceStatus.Cancelled)
                 && ((l.StartDate <= lastDay
                         && (l.EndDate == null || l.EndDate >= firstDay)
+                        // Lease.EndedBeforeStart
+                        && (l.Status != LeaseStatus.Terminated
+                            || DateOnly.FromDateTime(l.TerminatedAt!.Value.UtcDateTime) >= l.StartDate)
                         && (l.Status != LeaseStatus.Terminated
                             || (l.Tenants.Any(t => t.LeftDate != null)
                                 ? l.Tenants.Any(t => t.LeftDate >= firstDay)

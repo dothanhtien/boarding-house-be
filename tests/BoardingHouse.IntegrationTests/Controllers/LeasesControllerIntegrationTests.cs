@@ -1115,6 +1115,51 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
+    public async Task Activate_StartDateInsideTheStayOfAClosedLease_Returns409UntilItIsMoved()
+    {
+        var closed = await CreateActiveLeaseAsync();
+        Assert.Equal(
+            HttpStatusCode.OK, (await TerminateAsync(closed.Id, new TerminateLeaseRequest { Reason = "Moved out" })).StatusCode);
+        var lastDay = (await GetLeaseLeftDateAsync(closed.Id))!.Value;
+        var next = await CreateActivatableLeaseAsync();
+        await PatchLeaseAsync(next.Id, new UpdateLeaseRequest { StartDate = lastDay.AddDays(-1) });
+
+        Assert.Equal(HttpStatusCode.Conflict, (await ActivateAsync(next.Id)).StatusCode);
+        Assert.Equal(RoomStatus.Available, await GetRoomStatusAsync(_roomId));
+
+        await PatchLeaseAsync(next.Id, new UpdateLeaseRequest { StartDate = lastDay });
+        Assert.Equal(HttpStatusCode.OK, (await ActivateAsync(next.Id)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Activate_RenewalAfterACancelledRenewal_CannotStartOnTheLastDayOfTheFirstLease()
+    {
+        var first = await CreateActiveLeaseAsync();
+        await TerminateAsync(first.Id, new TerminateLeaseRequest { Reason = "Renewed" });
+        var lastDay = (await GetLeaseLeftDateAsync(first.Id))!.Value;
+        var cancelled = await CreateActivatableLeaseAsync();
+        await PatchLeaseAsync(cancelled.Id, new UpdateLeaseRequest { PreviousLeaseId = first.Id, StartDate = lastDay.AddDays(2) });
+        Assert.Equal(HttpStatusCode.OK, (await ActivateAsync(cancelled.Id)).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.OK, (await TerminateAsync(cancelled.Id, new TerminateLeaseRequest { Reason = "Wrong terms" })).StatusCode);
+
+        var renewal = await CreateActivatableLeaseAsync();
+        await PatchLeaseAsync(renewal.Id, new UpdateLeaseRequest { PreviousLeaseId = cancelled.Id, StartDate = lastDay });
+        Assert.Equal(HttpStatusCode.Conflict, (await ActivateAsync(renewal.Id)).StatusCode);
+
+        await PatchLeaseAsync(renewal.Id, new UpdateLeaseRequest { StartDate = lastDay.AddDays(1) });
+        Assert.Equal(HttpStatusCode.OK, (await ActivateAsync(renewal.Id)).StatusCode);
+    }
+
+    private async Task<DateOnly?> GetLeaseLeftDateAsync(Guid leaseId)
+    {
+        DateOnly? leftDate = null;
+        await WithContextAsync(async context =>
+            leftDate = await context.LeaseTenants.Where(t => t.LeaseId == leaseId).MaxAsync(t => t.LeftDate));
+        return leftDate;
+    }
+
+    [Fact]
     public async Task Activate_AlreadyActiveLease_Returns409()
     {
         var active = await CreateActiveLeaseAsync();

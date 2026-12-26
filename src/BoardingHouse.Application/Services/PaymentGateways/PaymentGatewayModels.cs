@@ -23,7 +23,8 @@ public record GatewayCallbackData(
     bool IsSuccess,
     string Payload,
     bool IsSuspicious = false,
-    bool IsInProgress = false)
+    bool IsInProgress = false,
+    DateTimeOffset? PaidAt = null)
 {
     public bool MayHaveDebited => IsSuccess || IsSuspicious;
 }

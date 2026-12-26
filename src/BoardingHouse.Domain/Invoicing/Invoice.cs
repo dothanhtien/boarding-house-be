@@ -191,8 +191,7 @@ public class Invoice : BaseEntity, IAggregateRoot
 
         if (next == InvoiceStatus.Overdue && LateFeeAmount == 0)
         {
-            LateFeeAmount = lateFee.FeeFor(TotalAmount);
-            TotalAmount += LateFeeAmount;
+            SetLateFee(FeeOnUnpaidAmount(lateFee, PaidAmount));
         }
 
         TransitionTo(next, changedBy, now, next == InvoiceStatus.Overdue ? OverdueReason : null);
@@ -237,17 +236,44 @@ public class Invoice : BaseEntity, IAggregateRoot
         return reason is null;
     }
 
-    // A confirmed payment of this invoice: the late fee due today is added first, so it counts in the remaining amount
-    public void ApplyPayment(decimal amount, DateOnly today, LateFeePolicy lateFee, Guid? changedBy, DateTimeOffset now)
+    // A payment made after the due date owes the late fee first, so the fee counts in the remaining amount. One made on
+    // time but confirmed late does not: the fee is only owed on what was still unpaid after DueDate, whatever the order
+    // payments are confirmed in (otherPaidOnTime: the other confirmed payments made by DueDate)
+    public void ApplyPayment(
+        decimal amount,
+        DateOnly paidOn,
+        decimal otherPaidOnTime,
+        DateOnly today,
+        LateFeePolicy lateFee,
+        Guid? changedBy,
+        DateTimeOffset now)
     {
-        RefreshStatus(today, lateFee, changedBy, now);
-        EnsureCanTakePayment(amount);
+        var paidOnTime = paidOn <= DueDate;
+        if (!paidOnTime)
+        {
+            RefreshStatus(today, lateFee, changedBy, now);
+        }
 
+        EnsureCanTakePayment(amount);
         PaidAmount += amount;
+
+        // Not overdue: the fee was charged before DueDate was moved, and moving it does not waive the fee
+        if (paidOnTime && Status == InvoiceStatus.Overdue)
+        {
+            ReduceLateFee(lateFee, otherPaidOnTime + amount);
+        }
+
         RefreshStatus(today, lateFee, changedBy, now);
     }
 
-    public void ReversePayment(decimal amount, DateOnly today, LateFeePolicy lateFee, Guid? changedBy, DateTimeOffset now)
+    public void ReversePayment(
+        decimal amount,
+        DateOnly paidOn,
+        decimal otherPaidOnTime,
+        DateOnly today,
+        LateFeePolicy lateFee,
+        Guid? changedBy,
+        DateTimeOffset now)
     {
         if (PaidAmount < amount)
         {
@@ -256,6 +282,13 @@ public class Invoice : BaseEntity, IAggregateRoot
         }
 
         PaidAmount -= amount;
+
+        // Gives back what this payment took off the fee. A fee of 0 is charged by RefreshStatus
+        if (paidOn <= DueDate && today > DueDate && LateFeeAmount > 0)
+        {
+            SetLateFee(Math.Max(LateFeeAmount, FeeOnUnpaidAmount(lateFee, otherPaidOnTime)));
+        }
+
         RefreshStatus(today, lateFee, changedBy, now);
     }
 
@@ -350,6 +383,29 @@ public class Invoice : BaseEntity, IAggregateRoot
         Subtotal = totals.Subtotal;
         VatAmount = totals.VatAmount;
         TotalAmount = totals.TotalAmount;
+    }
+
+    // No fee on the deposit. Payments cover it first: the rent only starts to be paid once the deposit is settled
+    private decimal FeeOnUnpaidAmount(LateFeePolicy lateFee, decimal paidOnTime)
+    {
+        var withoutFee = TotalAmount - LateFeeAmount;
+        var deposit = _items.Where(i => i.SourceType == InvoiceItemSourceType.Deposit).Sum(i => i.Amount);
+        var unpaid = Math.Min(withoutFee - paidOnTime, withoutFee - deposit);
+
+        return unpaid < SettlementTolerance ? 0 : lateFee.FeeFor(unpaid);
+    }
+
+    // Never above the fee already charged (the policy may have changed), nor below what was already paid of it
+    private void ReduceLateFee(LateFeePolicy lateFee, decimal paidOnTime)
+    {
+        var alreadyPaid = Math.Max(0, PaidAmount - (TotalAmount - LateFeeAmount));
+        SetLateFee(Math.Max(alreadyPaid, Math.Min(LateFeeAmount, FeeOnUnpaidAmount(lateFee, paidOnTime))));
+    }
+
+    private void SetLateFee(decimal amount)
+    {
+        TotalAmount += amount - LateFeeAmount;
+        LateFeeAmount = amount;
     }
 
     private InvoiceStatus ResolveStatus(DateOnly today)

@@ -143,7 +143,7 @@ public class PaymentServiceTests
     private Task DispatchDomainEventsAsync(CancellationToken cancellationToken)
     {
         var lateFeeResolver = new InvoiceLateFeeResolver(_propertyRepository.Object, Mock.Of<IOrganizationSettingsRepository>());
-        var handler = new InvoicePaymentHandler(_invoiceRepository.Object, lateFeeResolver);
+        var handler = new InvoicePaymentHandler(_invoiceRepository.Object, _paymentRepository.Object, lateFeeResolver);
         var services = new ServiceCollection()
             .AddSingleton<IDomainEventHandler<PaymentConfirmed>>(handler)
             .AddSingleton<IDomainEventHandler<PaymentVoided>>(handler)
