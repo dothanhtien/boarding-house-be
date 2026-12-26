@@ -236,13 +236,26 @@ public class Invoice : BaseEntity, IAggregateRoot
         return reason is null;
     }
 
-    // A confirmed payment of this invoice: the late fee due today is added first, so it counts in the remaining amount
-    public void ApplyPayment(decimal amount, DateOnly today, LateFeePolicy lateFee, Guid? changedBy, DateTimeOffset now)
+    // A payment made after the due date owes the late fee first, so the fee counts in the remaining amount. One made on
+    // time but confirmed late does not: the fee is only owed on what was still unpaid
+    public void ApplyPayment(
+        decimal amount, DateOnly paidOn, DateOnly today, LateFeePolicy lateFee, Guid? changedBy, DateTimeOffset now)
     {
-        RefreshStatus(today, lateFee, changedBy, now);
-        EnsureCanTakePayment(amount);
+        var paidOnTime = paidOn <= DueDate;
+        if (!paidOnTime)
+        {
+            RefreshStatus(today, lateFee, changedBy, now);
+        }
 
+        EnsureCanTakePayment(amount);
         PaidAmount += amount;
+
+        // Not overdue: the fee was charged before DueDate was moved, and moving it does not waive the fee
+        if (paidOnTime && Status == InvoiceStatus.Overdue)
+        {
+            ReduceLateFee(lateFee);
+        }
+
         RefreshStatus(today, lateFee, changedBy, now);
     }
 
@@ -359,6 +372,13 @@ public class Invoice : BaseEntity, IAggregateRoot
         var unpaid = Math.Min(withoutFee - PaidAmount, withoutFee - deposit);
 
         return unpaid < SettlementTolerance ? 0 : lateFee.FeeFor(unpaid);
+    }
+
+    // Never above the fee already charged (the policy may have changed), nor below what was already paid of it
+    private void ReduceLateFee(LateFeePolicy lateFee)
+    {
+        var alreadyPaid = Math.Max(0, PaidAmount - (TotalAmount - LateFeeAmount));
+        SetLateFee(Math.Max(alreadyPaid, Math.Min(LateFeeAmount, FeeOnUnpaidAmount(lateFee))));
     }
 
     private void SetLateFee(decimal amount)

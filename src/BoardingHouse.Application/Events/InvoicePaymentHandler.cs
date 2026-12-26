@@ -20,6 +20,7 @@ public class InvoicePaymentHandler(
         var invoice = await LoadAsync(invoiceId, domainEvent.PaymentId, cancellationToken);
         invoice.ApplyPayment(
             domainEvent.Amount,
+            DateOnly.FromDateTime(domainEvent.PaymentDate.UtcDateTime),
             DateOnly.FromDateTime(domainEvent.ConfirmedAt.UtcDateTime),
             await lateFeeResolver.ResolveAsync(invoice, cancellationToken),
             domainEvent.ConfirmedBy,

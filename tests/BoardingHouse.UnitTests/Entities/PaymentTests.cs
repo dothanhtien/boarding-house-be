@@ -136,7 +136,7 @@ public class PaymentTests
         Assert.Equal(ActorId, payment.ConfirmedBy);
         Assert.Equal(Now, payment.ConfirmedAt);
         Assert.Equal(
-            new PaymentConfirmed(payment.Id, InvoiceId, 1_000_000, ActorId, Now),
+            new PaymentConfirmed(payment.Id, InvoiceId, 1_000_000, payment.PaymentDate, ActorId, Now),
             Assert.Single(payment.PullDomainEvents()));
     }
 
@@ -200,7 +200,7 @@ public class PaymentTests
         Assert.Null(payment.ConfirmedBy);
         Assert.Equal("14123456", payment.TransactionReference);
         Assert.Equal(
-            new PaymentConfirmed(payment.Id, InvoiceId, 1_000_000, null, Now),
+            new PaymentConfirmed(payment.Id, InvoiceId, 1_000_000, payment.PaymentDate, null, Now),
             Assert.Single(payment.PullDomainEvents()));
     }
 

@@ -6,9 +6,12 @@ using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.DTOs.Invoices;
 using BoardingHouse.Application.DTOs.Leases;
+using BoardingHouse.Application.DTOs.Organizations;
 using BoardingHouse.Application.DTOs.Payments;
+using BoardingHouse.Application.Jobs;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Invoicing;
+using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Domain.Payments;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.IntegrationTests.Fixtures;
@@ -618,6 +621,37 @@ public class PaymentsControllerIntegrationTests(PostgresApiFactory factory)
         var after = await GetInvoiceOkAsync(invoice.Id);
         Assert.Equal(0, after.PaidAmount);
         Assert.Equal(InvoiceStatus.Overdue, after.Status);
+    }
+
+    [Fact]
+    public async Task Confirm_PaidOnTheDueDateAfterTheLateFeeWasCharged_SettlesTheInvoiceWithoutTheFee()
+    {
+        var (invoice, _) = await CreateInvoiceAsync();
+        await SetLateFeeAsync(10);
+        var dueDate = Today.AddDays(-2);
+        var paidAt = new DateTimeOffset(dueDate.ToDateTime(new TimeOnly(9, 0)), TimeSpan.Zero);
+        var payment = await RecordOkAsync(invoice.Id, Cash(3_000_000) with { PaymentDate = paidAt });
+        await SetDueDateAsync(invoice.Id, dueDate);
+        using (var scope = factory.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<MarkOverdueInvoicesJob>().RunAsync();
+        }
+        Assert.Equal(300_000, (await GetInvoiceOkAsync(invoice.Id)).LateFeeAmount);
+
+        var response = await _client.PostAsync($"/api/payments/{payment.Id}/confirm", null);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var after = await GetInvoiceOkAsync(invoice.Id);
+        Assert.Equal((InvoiceStatus.Paid, 0m, 3_000_000m), (after.Status, after.LateFeeAmount, after.TotalAmount));
+    }
+
+    private async Task SetLateFeeAsync(decimal percent)
+    {
+        var response = await _client.PatchAsJsonAsync(
+            $"/api/organizations/{_organizationId}/settings",
+            new UpdateOrganizationSettingsRequest { LateFeeType = LateFeeType.Percent, LateFeeValue = percent },
+            JsonOptions);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     [Fact]

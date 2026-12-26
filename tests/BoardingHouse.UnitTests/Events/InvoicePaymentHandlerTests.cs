@@ -55,7 +55,7 @@ public class InvoicePaymentHandlerTests
         var invoice = SetupInvoice();
 
         await _handler.HandleAsync(
-            new PaymentConfirmed(Guid.NewGuid(), invoice.Id, 1_000_000, ActorId, Now), CancellationToken.None);
+            new PaymentConfirmed(Guid.NewGuid(), invoice.Id, 1_000_000, Now, ActorId, Now), CancellationToken.None);
 
         Assert.Equal(1_000_000, invoice.PaidAmount);
         Assert.Equal(InvoiceStatus.Partial, invoice.Status);
@@ -70,7 +70,7 @@ public class InvoicePaymentHandlerTests
         var invoice = SetupInvoice();
 
         var ex = await Assert.ThrowsAsync<DomainException>(() => _handler.HandleAsync(
-            new PaymentConfirmed(Guid.NewGuid(), invoice.Id, 3_000_001, ActorId, Now), CancellationToken.None));
+            new PaymentConfirmed(Guid.NewGuid(), invoice.Id, 3_000_001, Now, ActorId, Now), CancellationToken.None));
 
         Assert.Equal(DomainErrorKind.Validation, ex.Kind);
         Assert.Equal(0, invoice.PaidAmount);
@@ -80,7 +80,7 @@ public class InvoicePaymentHandlerTests
     public async Task PaymentVoided_WasConfirmed_TakesTheAmountOff()
     {
         var invoice = SetupInvoice();
-        invoice.ApplyPayment(3_000_000, DueDate, LateFeePolicy.None, ActorId, Now);
+        invoice.ApplyPayment(3_000_000, DueDate, DueDate, LateFeePolicy.None, ActorId, Now);
         Assert.Equal(InvoiceStatus.Paid, invoice.Status);
 
         await _handler.HandleAsync(
@@ -94,7 +94,7 @@ public class InvoicePaymentHandlerTests
     [Fact]
     public async Task PaymentConfirmed_WithoutInvoice_LoadsNothing()
     {
-        await _handler.HandleAsync(new PaymentConfirmed(Guid.NewGuid(), null, 1_000, null, Now), CancellationToken.None);
+        await _handler.HandleAsync(new PaymentConfirmed(Guid.NewGuid(), null, 1_000, Now, null, Now), CancellationToken.None);
 
         _invoiceRepository.VerifyNoOtherCalls();
     }
@@ -112,7 +112,7 @@ public class InvoicePaymentHandlerTests
     public async Task PaymentConfirmed_InvoiceGone_Throws()
     {
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => _handler.HandleAsync(
-            new PaymentConfirmed(Guid.NewGuid(), Guid.NewGuid(), 1_000, null, Now), CancellationToken.None));
+            new PaymentConfirmed(Guid.NewGuid(), Guid.NewGuid(), 1_000, Now, null, Now), CancellationToken.None));
 
         Assert.Contains("not found", ex.Message);
     }
