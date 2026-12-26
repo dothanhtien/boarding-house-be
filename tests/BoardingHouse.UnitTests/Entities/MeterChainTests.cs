@@ -70,6 +70,18 @@ public class MeterChainTests
     }
 
     [Fact]
+    public void Resolve_LeaseTerminatedBeforeItsStartDate_NeverPaysNorWaitsForAMoveOut()
+    {
+        var backedOut = ActiveLease(June10);
+        TestLeases.TerminateBeforeStart(backedOut, new DateOnly(2026, 6, 5));
+        var next = ActiveLease(June15);
+
+        Assert.Equal(BilledLeaseResolution.Billed(null), Periodic(Chain(Reading(June1, null), closed: [backedOut]), July1));
+        Assert.Equal(BilledLeaseResolution.Billed(null), MoveIn(Chain(Reading(June1, null), next, [backedOut]), June15));
+        Assert.Equal(BilledLeaseResolution.Billed(next.Id), Periodic(Chain(Reading(June1, null), next, [backedOut]), July1));
+    }
+
+    [Fact]
     public void Periodic_LeaseClosedOnTheDayOfItsFinalReading_IsNotBilledAgain()
     {
         var lease = TerminatedOn(June15);

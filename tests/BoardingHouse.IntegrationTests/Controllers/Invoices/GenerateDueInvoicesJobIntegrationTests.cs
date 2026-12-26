@@ -76,6 +76,20 @@ public class GenerateDueInvoicesJobIntegrationTests(PostgresApiFactory factory) 
     }
 
     [Fact]
+    public async Task GenerateDueInvoicesJob_LeaseTerminatedBeforeItsStartDate_IsNotDue()
+    {
+        await EnableAutoGenerateInvoicesAsync();
+        var startDate = Today.AddDays(10);
+        var lease = await CreateActiveLeaseAsync(depositAmount: 6_000_000, startDate: startDate, billingDay: 1);
+        await TerminateAsync(lease.Id);
+
+        await RunGenerateDueInvoicesJobAsync(startDate);
+
+        Assert.Empty(await GetInvoicesOfLeaseAsync(lease.Id));
+        Assert.Empty(await GetGenerationRunsAsync());
+    }
+
+    [Fact]
     public async Task GenerateDueInvoicesJob_BeforeTheBillingDay_CreatesNothing()
     {
         await EnableAutoGenerateInvoicesAsync();

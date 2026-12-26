@@ -103,6 +103,10 @@ internal static class TestLeases
     public static void Terminate(Lease lease, DateOnly leftDate) =>
         lease.Terminate(At(leftDate), leftDate, SentinelActors.System, leftDate, "reason");
 
+    // The tenant backed out: LeftDate can only be StartDate
+    public static void TerminateBeforeStart(Lease lease, DateOnly today) =>
+        lease.Terminate(At(today), today, SentinelActors.System, leftDate: null, "reason");
+
     public static void Expire(Lease lease)
     {
         var dayAfterEnd = lease.EndDate!.Value.AddDays(1);

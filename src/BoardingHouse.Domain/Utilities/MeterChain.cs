@@ -27,6 +27,7 @@ public sealed record MeterChain(
         // A move-in is only recorded once every closed lease is settled: one closed on its day is not asked for again
         var unsettled = ClosedLeases
             .Where(l => l.ClosedOn is { } closedOn
+                && !l.EndedBeforeStart
                 && l.StartDate <= readOn
                 && (closedOn > segmentStart
                     || (closedOn == segmentStart

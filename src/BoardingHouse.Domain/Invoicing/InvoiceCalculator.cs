@@ -52,8 +52,10 @@ public static class InvoiceCalculator
                 $"The lease ended on {lastDayOfStay:yyyy-MM-dd}; it can be invoiced up to {lastMonth.AddMonths(1)}"));
         }
 
-        // Null when the lease does not occupy the room in this month (before it starts, or the month after it ends)
-        var stay = month < startMonth || month > endMonth ? null : BillablePeriod.Of(month, lease.StartDate, lastDayOfStay);
+        // Null when the lease does not occupy the room in this month (before it starts, the month after it ends, or never)
+        var stay = month < startMonth || month > endMonth || lease.EndedBeforeStart
+            ? null
+            : BillablePeriod.Of(month, lease.StartDate, lastDayOfStay);
 
         var billableServices = input.LeaseServices.Where(s => s.IsBillable(input.Services[s.ServiceId])).ToList();
 
@@ -67,7 +69,10 @@ public static class InvoiceCalculator
                 InvoiceItemSourceType.Rent,
                 lease.Id));
 
-            if (lease.DepositAmount > 0 && lease.PreviousLeaseId is null && !input.HasDepositItem)
+            // Once the lease has ended the deposit would only be collected to be returned
+            if (lease.Status == LeaseStatus.Active
+                && lease.DepositAmount > 0
+                && lease.PreviousLeaseId is null && !input.HasDepositItem)
             {
                 lines.Add(new(
                     "Deposit", 1, lease.DepositAmount, lease.DepositAmount, InvoiceItemSourceType.Deposit, lease.Id));

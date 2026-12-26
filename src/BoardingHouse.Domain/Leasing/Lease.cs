@@ -58,6 +58,9 @@ public class Lease : BaseEntity, IAggregateRoot
         _ => null
     };
 
+    // Cancelled before anyone moved in: LastDayOfStay is then StartDate, a day nobody lived there
+    public bool EndedBeforeStart => ClosedOn < StartDate;
+
     public bool HasPendingTenantChanges => _pendingTenantChanges is not null;
 
     private Lease() { }

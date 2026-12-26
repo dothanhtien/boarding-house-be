@@ -486,6 +486,32 @@ public class InvoiceCalculatorTests
     }
 
     [Fact]
+    public void Calculate_LeaseEndedThisMonth_BillsTheRentButNotTheDeposit()
+    {
+        var lease = TestLeases.Active(June.FirstDay, depositAmount: 6_000_000, room: _room);
+        TestLeases.Terminate(lease, new DateOnly(2026, 6, 20));
+
+        var line = Assert.Single(Calculate(lease, today: new DateOnly(2026, 6, 25)).Lines);
+
+        Assert.Equal(InvoiceItemSourceType.Rent, line.SourceType);
+        Assert.Equal(2_000_000, line.Amount);
+    }
+
+    [Fact]
+    public void Calculate_LeaseTerminatedBeforeItsStartDate_HasNothingToInvoice()
+    {
+        var internet = Service("Internet", UtilityBillingMethod.Fixed, 100_000);
+        var lease = TestLeases.Active(
+            new DateOnly(2026, 6, 10), depositAmount: 6_000_000, room: _room, utilityServices: [new(internet, null, 1)]);
+        TestLeases.TerminateBeforeStart(lease, new DateOnly(2026, 6, 5));
+
+        var calculation = Calculate(lease, today: new DateOnly(2026, 6, 10));
+
+        Assert.Empty(calculation.Lines);
+        Assert.Contains(InvoiceIssueCode.NoItems, Codes(calculation.Errors));
+    }
+
+    [Fact]
     public void Calculate_MonthAfterTheLeaseEnded_DoesNotBillTheDeposit()
     {
         var lease = TestLeases.Active(
