@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Services.MeterReadings;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
@@ -15,6 +16,11 @@ public sealed class OnnxMeterReadingRecognizer(string modelPath) : IMeterReading
 {
     public static readonly string DefaultModelPath =
         Path.Combine(AppContext.BaseDirectory, "Services", "MeterReadings", "Models", "PP-OCRv6_rec_small.onnx");
+
+    // Being read or waiting. The per-user limit lets everything through while Redis is down, so the queue has its own
+    public const int MaxPendingPhotos = 20;
+
+    private static readonly TimeSpan BusyRetryAfter = TimeSpan.FromSeconds(10);
 
     // Characters of the model's dictionary; 0 is the CTC blank
     private const int BlankClass = 0;
@@ -52,6 +58,7 @@ public sealed class OnnxMeterReadingRecognizer(string modelPath) : IMeterReading
 
     // Keeps photos sent at the same time from taking every core and the container's memory
     private readonly SemaphoreSlim _slots = new(2, 2);
+    private int _pendingPhotos;
 
     public OnnxMeterReadingRecognizer() : this(DefaultModelPath)
     {
@@ -59,6 +66,24 @@ public sealed class OnnxMeterReadingRecognizer(string modelPath) : IMeterReading
 
     public async Task<RecognizedMeterReading?> RecognizeAsync(
         Stream image, MeterFrame frame, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            if (Interlocked.Increment(ref _pendingPhotos) > MaxPendingPhotos)
+            {
+                throw new AppTooManyRequestsException("Too many meter photos, please try again later", BusyRetryAfter);
+            }
+
+            return await ReadInSlotAsync(image, frame, cancellationToken);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _pendingPhotos);
+        }
+    }
+
+    private async Task<RecognizedMeterReading?> ReadInSlotAsync(
+        Stream image, MeterFrame frame, CancellationToken cancellationToken)
     {
         await _slots.WaitAsync(cancellationToken);
         try

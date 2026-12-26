@@ -1,3 +1,4 @@
+using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Services.MeterReadings;
 using BoardingHouse.Infrastructure.Services.MeterReadings;
 using SkiaSharp;
@@ -58,6 +59,44 @@ public sealed class OnnxMeterReadingRecognizerTests : IDisposable
         finally
         {
             File.Delete(modelPath);
+        }
+    }
+
+    [Fact]
+    public async Task RecognizeAsync_QueueFull_RejectsUntilAWaitingPhotoLeaves()
+    {
+        var frame = new MeterFrame(0, 0, 300, 60);
+        using var gate = new ManualResetEventSlim();
+        using var bothReading = new CountdownEvent(2);
+        using var cancellation = new CancellationTokenSource();
+        var reading = Enumerable.Range(0, 2)
+            .Select(_ => Task.Run(() => _recognizer.RecognizeAsync(new GatedStream(gate, bothReading), frame)))
+            .ToList();
+        try
+        {
+            Assert.True(bothReading.Wait(TimeSpan.FromSeconds(30)));
+            var waiting = Enumerable.Range(0, OnnxMeterReadingRecognizer.MaxPendingPhotos - 2)
+                .Select(_ => _recognizer.RecognizeAsync(BlankImage(300, 60), frame, cancellation.Token))
+                .ToList();
+
+            var exception = await Assert.ThrowsAsync<AppTooManyRequestsException>(
+                () => _recognizer.RecognizeAsync(BlankImage(300, 60), frame));
+            Assert.NotNull(exception.RetryAfter);
+
+            await cancellation.CancelAsync();
+            foreach (var photo in waiting)
+            {
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => photo);
+            }
+
+            var afterwards = _recognizer.RecognizeAsync(BlankImage(300, 60), frame);
+            gate.Set();
+            Assert.Null(await afterwards);
+        }
+        finally
+        {
+            gate.Set();
+            await Task.WhenAll(reading);
         }
     }
 
@@ -165,5 +204,22 @@ public sealed class OnnxMeterReadingRecognizerTests : IDisposable
         bitmap.Encode(image, SKEncodedImageFormat.Png, 100);
         image.Position = 0;
         return image;
+    }
+
+    // Holds a reading slot until the gate opens
+    private sealed class GatedStream(ManualResetEventSlim gate, CountdownEvent reading) : MemoryStream("not an image"u8.ToArray())
+    {
+        private int _started;
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (Interlocked.Exchange(ref _started, 1) == 0)
+            {
+                reading.Signal();
+            }
+
+            gate.Wait();
+            return base.Read(buffer, offset, count);
+        }
     }
 }

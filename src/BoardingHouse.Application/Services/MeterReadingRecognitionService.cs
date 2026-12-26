@@ -59,8 +59,8 @@ public class MeterReadingRecognitionService(
         var suggestion = MeterReadingSuggestion.Of(recognized, previousValue);
 
         logger.LogInformation(
-            "Meter photo read ({RoomId}, {ServiceId}, {SuggestedValue}, {Confidence}, {Issue})",
-            roomId, serviceId, suggestion.Value, suggestion.Confidence, suggestion.Issue);
+            "Meter photo read ({RoomId}, {ServiceId}, {Confidence}, {Issue})",
+            roomId, serviceId, suggestion.Confidence, suggestion.Issue);
 
         return new RecognizeUtilityReadingResponse
         {
