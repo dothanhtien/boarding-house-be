@@ -17,6 +17,7 @@ namespace BoardingHouse.Application.Services;
 public class OrganizationService(
     IOrganizationRepository organizationRepository,
     IPropertyRepository propertyRepository,
+    IDepositReturnRepository depositReturnRepository,
     IUserRepository userRepository,
     IRoleRepository roleRepository,
     IOrganizationQueries organizationQueries,
@@ -152,6 +153,14 @@ public class OrganizationService(
                 logger.LogWarning("Delete organization failed: it still has properties ({OrganizationId})", id);
                 throw new AppConflictException(
                     "Cannot delete an organization that still has properties — delete its properties first, or deactivate it");
+            }
+
+            // A deposit return outlives its room and property, and no member could complete it after the delete
+            if (await depositReturnRepository.ExistsPendingByOrganizationIdAsync(id, ct))
+            {
+                logger.LogWarning("Delete organization failed: it still has pending deposit returns ({OrganizationId})", id);
+                throw new AppConflictException(
+                    "Cannot delete an organization that still has pending deposit returns — complete or cancel them first");
             }
 
             var userIds = organization.Members.Select(m => m.UserId).ToList();

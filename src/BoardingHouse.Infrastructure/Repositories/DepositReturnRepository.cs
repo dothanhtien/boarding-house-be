@@ -19,6 +19,10 @@ public class DepositReturnRepository(AppDbContext context) : IDepositReturnRepos
         context.DepositReturns
             .AnyAsync(d => d.LeaseId == leaseId && d.Status != DepositReturnStatus.Cancelled, cancellationToken);
 
+    public Task<bool> ExistsPendingByOrganizationIdAsync(Guid organizationId, CancellationToken cancellationToken = default) =>
+        context.DepositReturns
+            .AnyAsync(d => d.OrganizationId == organizationId && d.Status == DepositReturnStatus.Pending, cancellationToken);
+
     // The deposit line sits on the first lease of the chain, the return on the last one: walk the renewals forward
     public async Task<bool> ExistsLiveForDepositInvoiceAsync(Guid invoiceId, CancellationToken cancellationToken = default) =>
         await context.Database

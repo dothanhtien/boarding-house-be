@@ -164,6 +164,21 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
     }
 
     [Fact]
+    public async Task DeleteOrganization_WithAPendingReturn_Returns409UntilItIsCompleted()
+    {
+        var leaseId = await CreateEndedLeaseWithPaidDepositAsync();
+        var roomId = (await ReadDataAsync<LeaseResponse>(await _client.GetAsync($"/api/leases/{leaseId}"))).RoomId;
+        var depositReturn = await CreateOkAsync(leaseId);
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.DeleteAsync($"/api/rooms/{roomId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.DeleteAsync($"/api/properties/{_propertyId}")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Conflict, (await _client.DeleteAsync($"/api/organizations/{_organizationId}")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await CompleteAsync(depositReturn.Id, CashNow())).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.DeleteAsync($"/api/organizations/{_organizationId}")).StatusCode);
+    }
+
+    [Fact]
     public async Task VoidPendingPaymentOfTheDepositInvoice_WhileTheDepositIsReturned_Voids()
     {
         var lease = await CreateActiveLeaseAsync();
