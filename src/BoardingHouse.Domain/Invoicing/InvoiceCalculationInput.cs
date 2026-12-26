@@ -29,7 +29,8 @@ public sealed record InvoiceCalculationInput
     // Every live reading of the lease's room for BillingMonth (any billed lease)
     public required IReadOnlyList<UtilityReading> MonthReadings { get; init; }
 
-    public required bool HasDepositItem { get; init; }
+    // Live deposit lines of the lease and of every lease it renews
+    public required decimal DepositBilledInChain { get; init; }
     public required bool HasInvoiceForMonth { get; init; }
 
     // Built with InvoiceLine.Custom

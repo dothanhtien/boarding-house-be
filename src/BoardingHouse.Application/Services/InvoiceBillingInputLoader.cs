@@ -24,6 +24,7 @@ public class InvoiceBillingInputLoader(
         var monthReadings = await utilityReadingRepository.ListByRoomAndMonthWithImageAsync(lease.RoomId, month, cancellationToken);
         var leaseServices = await leaseRepository.ListUtilityServicesAsync(lease.Id, cancellationToken);
         var uninvoicedReadings = await utilityReadingRepository.ListUninvoicedByBilledLeaseIdAsync(lease.Id, month, cancellationToken);
+        var chainIds = await leaseRepository.ListRenewalChainIdsAsync(lease.Id, cancellationToken);
 
         return new InvoiceCalculationInput
         {
@@ -39,7 +40,7 @@ public class InvoiceBillingInputLoader(
                 .ToDictionary(s => s.Id),
             UninvoicedReadings = uninvoicedReadings,
             MonthReadings = monthReadings.Select(r => r.Entity).ToList(),
-            HasDepositItem = await invoiceRepository.ExistsLiveDepositItemAsync(lease.Id, cancellationToken),
+            DepositBilledInChain = await invoiceRepository.SumLiveDepositItemsAsync(chainIds, cancellationToken),
             HasInvoiceForMonth = await invoiceRepository.ExistsLiveForLeaseMonthAsync(lease.Id, month, cancellationToken),
             CustomLines = customLines,
             DiscountAmount = discountAmount

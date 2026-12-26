@@ -69,7 +69,7 @@ public class InvoiceCalculatorTests
         Lease lease,
         BillingMonth? month = null,
         DateOnly? today = null,
-        bool hasDepositItem = false,
+        decimal depositBilledInChain = 0,
         bool hasInvoiceForMonth = false,
         IReadOnlyList<InvoiceLine>? customLines = null,
         decimal discount = 0,
@@ -91,7 +91,7 @@ public class InvoiceCalculatorTests
                 .ToDictionary(s => s.Id),
             UninvoicedReadings = _readings,
             MonthReadings = _monthReadings.Where(r => r.ReadingMonth == billingMonth).ToList(),
-            HasDepositItem = hasDepositItem,
+            DepositBilledInChain = depositBilledInChain,
             HasInvoiceForMonth = hasInvoiceForMonth,
             CustomLines = customLines ?? [],
             DiscountAmount = discount
@@ -465,16 +465,18 @@ public class InvoiceCalculatorTests
         var lease = TestLeases.Active(May.FirstDay, depositAmount: 3_000_000, room: _room);
 
         Assert.DoesNotContain(
-            Calculate(lease, hasDepositItem: true).Lines, l => l.SourceType == InvoiceItemSourceType.Deposit);
+            Calculate(lease, depositBilledInChain: 3_000_000).Lines, l => l.SourceType == InvoiceItemSourceType.Deposit);
     }
 
     [Fact]
-    public void Calculate_RenewalLease_DoesNotBillTheDeposit()
+    public void Calculate_RenewalLease_BillsTheDepositOnlyWhenTheChainNeverDid()
     {
         var lease = TestLeases.Active(
             May.FirstDay, depositAmount: 3_000_000, previousLeaseId: Guid.NewGuid(), room: _room);
 
-        Assert.DoesNotContain(Calculate(lease).Lines, l => l.SourceType == InvoiceItemSourceType.Deposit);
+        Assert.DoesNotContain(
+            Calculate(lease, depositBilledInChain: 2_000_000).Lines, l => l.SourceType == InvoiceItemSourceType.Deposit);
+        Assert.Equal(3_000_000, Calculate(lease).Lines.Single(l => l.SourceType == InvoiceItemSourceType.Deposit).Amount);
     }
 
     [Fact]

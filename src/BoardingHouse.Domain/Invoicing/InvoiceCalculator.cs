@@ -69,10 +69,9 @@ public static class InvoiceCalculator
                 InvoiceItemSourceType.Rent,
                 lease.Id));
 
-            // Once the lease has ended the deposit would only be collected to be returned
-            if (lease.Status == LeaseStatus.Active
-                && lease.DepositAmount > 0
-                && lease.PreviousLeaseId is null && !input.HasDepositItem)
+            // Once the lease has ended the deposit would only be collected to be returned. A renewal keeps the deposit of
+            // the lease it renews, but bills its own when that lease closed before it was ever invoiced
+            if (lease.Status == LeaseStatus.Active && lease.DepositAmount > 0 && input.DepositBilledInChain == 0)
             {
                 lines.Add(new(
                     "Deposit", 1, lease.DepositAmount, lease.DepositAmount, InvoiceItemSourceType.Deposit, lease.Id));

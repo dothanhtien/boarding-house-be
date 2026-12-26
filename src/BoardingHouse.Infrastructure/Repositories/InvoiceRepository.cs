@@ -15,10 +15,11 @@ public class InvoiceRepository(AppDbContext context) : Repository<Invoice>(conte
             i => i.LeaseId == leaseId && i.BillingMonth == billingMonth && i.Status != InvoiceStatus.Cancelled,
             cancellationToken);
 
-    public Task<bool> ExistsLiveDepositItemAsync(Guid leaseId, CancellationToken cancellationToken = default) =>
-        InvoiceItemQueries.Live(Context).AnyAsync(
-            i => i.SourceType == InvoiceItemSourceType.Deposit && i.SourceId == leaseId,
-            cancellationToken);
+    public Task<decimal> SumLiveDepositItemsAsync(
+        IReadOnlyCollection<Guid> leaseIds, CancellationToken cancellationToken = default) =>
+        InvoiceItemQueries.Live(Context)
+            .Where(i => i.SourceType == InvoiceItemSourceType.Deposit && leaseIds.Contains(i.SourceId!.Value))
+            .SumAsync(i => i.Amount, cancellationToken);
 
     // FOR SHARE: voiding a payment locks its invoice FOR UPDATE, so it waits for the deposit return to commit and then
     // sees it (PaymentService.VoidAsync), or the deposit is read after the void

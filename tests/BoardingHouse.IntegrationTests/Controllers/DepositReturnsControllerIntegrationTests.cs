@@ -9,6 +9,7 @@ using BoardingHouse.Application.DTOs.Invoices;
 using BoardingHouse.Application.DTOs.Leases;
 using BoardingHouse.Application.DTOs.Payments;
 using BoardingHouse.Domain.Common;
+using BoardingHouse.Domain.Invoicing;
 using BoardingHouse.Domain.Payments;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.IntegrationTests.Fixtures;
@@ -130,6 +131,27 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
 
         var onRenewal = await CreateOkAsync(renewal.Id);
         Assert.Equal(Deposit, onRenewal.DepositOriginal);
+    }
+
+    [Fact]
+    public async Task Create_RootClosedBeforeItsFirstInvoice_TheRenewalBillsTheDepositOnceAndReturnsIt()
+    {
+        var root = await CreateActiveLeaseAsync();
+        var rootLeftDate = PreviousMonth.AddDays(9);
+        await TerminateAsync(root.Id, rootLeftDate);
+        var rootInvoice = await CreateInvoiceAsync(root.Id, PreviousMonth);
+        Assert.DoesNotContain(rootInvoice.Items, i => i.SourceType == InvoiceItemSourceType.Deposit);
+
+        var renewal = await CreateActiveLeaseAsync(
+            roomId: root.RoomId, startDate: rootLeftDate.AddDays(1), previousLeaseId: root.Id);
+        var first = await CreateInvoiceAsync(renewal.Id, PreviousMonth);
+        var second = await CreateInvoiceAsync(renewal.Id, CurrentMonth);
+        Assert.Equal(Deposit, Assert.Single(first.Items, i => i.SourceType == InvoiceItemSourceType.Deposit).Amount);
+        Assert.DoesNotContain(second.Items, i => i.SourceType == InvoiceItemSourceType.Deposit);
+
+        await PayAsync(first);
+        await TerminateAsync(renewal.Id);
+        Assert.Equal(Deposit, (await CreateOkAsync(renewal.Id)).DepositOriginal);
     }
 
     [Fact]
