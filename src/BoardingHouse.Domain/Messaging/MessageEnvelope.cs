@@ -10,4 +10,5 @@ public sealed record MessageEnvelope(
     string? Subject,
     string Body,
     MessageBodyFormat BodyFormat,
-    string? RedirectedTo = null);
+    string? RedirectedTo = null,
+    Guid? NotificationId = null);

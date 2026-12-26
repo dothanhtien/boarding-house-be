@@ -33,7 +33,7 @@ internal static class SharedTestInfrastructure
             media_assets,
             tenant_profiles,
             tasks, task_status_histories,
-            message_deliveries
+            message_deliveries, notifications
         CASCADE
         """;
 

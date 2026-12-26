@@ -7,6 +7,7 @@ using BoardingHouse.Domain.Invoicing;
 using BoardingHouse.Domain.Leasing;
 using BoardingHouse.Domain.Media;
 using BoardingHouse.Domain.Messaging;
+using BoardingHouse.Domain.Notifications;
 using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Domain.Payments;
 using BoardingHouse.Domain.Properties;
@@ -31,6 +32,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<LeaseUtilityService> LeaseUtilityServices => Set<LeaseUtilityService>();
     public DbSet<MediaAsset> MediaAssets => Set<MediaAsset>();
     public DbSet<MessageDelivery> MessageDeliveries => Set<MessageDelivery>();
+    public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<Organization> Organizations => Set<Organization>();
     public DbSet<OrganizationMember> OrganizationMembers => Set<OrganizationMember>();
     public DbSet<OrganizationPaymentGateway> OrganizationPaymentGateways => Set<OrganizationPaymentGateway>();

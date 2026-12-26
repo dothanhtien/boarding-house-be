@@ -1342,6 +1342,10 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(40)")
                         .HasColumnName("kind");
 
+                    b.Property<Guid?>("NotificationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("notification_id");
+
                     b.Property<string>("ProviderMessageId")
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
@@ -1381,6 +1385,9 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_message_deliveries");
 
+                    b.HasIndex("NotificationId")
+                        .HasDatabaseName("ix_message_deliveries_notification_id");
+
                     b.HasIndex("UserId", "CreatedAt")
                         .HasDatabaseName("ix_message_deliveries_user_id_created_at");
 
@@ -1388,6 +1395,121 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_message_deliveries_channel_recipient_created_at");
 
                     b.ToTable("message_deliveries", (string)null);
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Notifications.Notification", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<int>("AttemptCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("attempt_count");
+
+                    b.Property<string>("Audience")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("audience");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("channel");
+
+                    b.Property<string>("Content")
+                        .HasColumnType("text")
+                        .HasColumnName("content");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("DeliveryStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("PENDING")
+                        .HasColumnName("delivery_status");
+
+                    b.Property<Guid?>("EntityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("entity_id");
+
+                    b.Property<string>("EntityType")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("entity_type");
+
+                    b.Property<bool>("IsRead")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_read");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("last_error");
+
+                    b.Property<DateTimeOffset?>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at");
+
+                    b.Property<Guid?>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<DateTimeOffset?>("ReadAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("read_at");
+
+                    b.Property<DateTimeOffset?>("SentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("title");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_notifications");
+
+                    b.HasIndex("OrganizationId")
+                        .HasDatabaseName("ix_notifications_organization_id");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_notifications_user_id_unread")
+                        .HasFilter("channel = 'IN_APP' AND NOT is_read");
+
+                    b.HasIndex("Channel", "NextAttemptAt")
+                        .HasDatabaseName("ix_notifications_channel_next_attempt_at")
+                        .HasFilter("delivery_status = 'PENDING'");
+
+                    b.HasIndex("UserId", "CreatedAt")
+                        .HasDatabaseName("ix_notifications_user_id_created_at")
+                        .HasFilter("channel = 'IN_APP'");
+
+                    b.ToTable("notifications", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_notifications_entity", "(entity_type IS NULL) = (entity_id IS NULL)");
+
+                            t.HasCheckConstraint("ck_notifications_next_attempt", "(delivery_status = 'PENDING') = (next_attempt_at IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_notifications_read", "is_read = (read_at IS NOT NULL) AND (channel = 'IN_APP' OR NOT is_read)");
+                        });
                 });
 
             modelBuilder.Entity("BoardingHouse.Domain.Organizations.Organization", b =>
@@ -3022,7 +3144,7 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("BoardingHouse.Domain.Identity.RefreshToken", b =>
                 {
                     b.HasOne("BoardingHouse.Domain.Identity.User", "User")
-                        .WithMany("RefreshTokens")
+                        .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
@@ -3034,7 +3156,7 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("BoardingHouse.Domain.Identity.RolePermission", b =>
                 {
                     b.HasOne("BoardingHouse.Domain.Identity.Permission", "Permission")
-                        .WithMany("RolePermissions")
+                        .WithMany()
                         .HasForeignKey("PermissionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
@@ -3067,7 +3189,7 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("BoardingHouse.Domain.Identity.UserRole", b =>
                 {
                     b.HasOne("BoardingHouse.Domain.Identity.Role", "Role")
-                        .WithMany("UserRoles")
+                        .WithMany()
                         .HasForeignKey("RoleId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
@@ -3268,11 +3390,33 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("BoardingHouse.Domain.Messaging.MessageDelivery", b =>
                 {
+                    b.HasOne("BoardingHouse.Domain.Notifications.Notification", null)
+                        .WithMany()
+                        .HasForeignKey("NotificationId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_message_deliveries_notifications_notification_id");
+
                     b.HasOne("BoardingHouse.Domain.Identity.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_message_deliveries_users_user_id");
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Notifications.Notification", b =>
+                {
+                    b.HasOne("BoardingHouse.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_notifications_organizations_organization_id");
+
+                    b.HasOne("BoardingHouse.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_notifications_users_user_id");
                 });
 
             modelBuilder.Entity("BoardingHouse.Domain.Organizations.OrganizationMember", b =>
@@ -3472,7 +3616,7 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("BoardingHouse.Domain.Properties.RoomAssetConditionHistory", b =>
                 {
                     b.HasOne("BoardingHouse.Domain.Properties.RoomAsset", "Asset")
-                        .WithMany()
+                        .WithMany("ConditionHistories")
                         .HasForeignKey("AssetId")
                         .OnDelete(DeleteBehavior.ClientNoAction)
                         .IsRequired()
@@ -3634,23 +3778,14 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_invoice_number_sequences_organizations_organization_id");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Identity.Permission", b =>
-                {
-                    b.Navigation("RolePermissions");
-                });
-
             modelBuilder.Entity("BoardingHouse.Domain.Identity.Role", b =>
                 {
                     b.Navigation("RolePermissions");
-
-                    b.Navigation("UserRoles");
                 });
 
             modelBuilder.Entity("BoardingHouse.Domain.Identity.User", b =>
                 {
                     b.Navigation("OrganizationMembers");
-
-                    b.Navigation("RefreshTokens");
 
                     b.Navigation("UserRoles");
                 });
@@ -3686,6 +3821,11 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.Navigation("Amenities");
 
                     b.Navigation("Media");
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Properties.RoomAsset", b =>
+                {
+                    b.Navigation("ConditionHistories");
                 });
 
             modelBuilder.Entity("BoardingHouse.Domain.Properties.RoomAssetConditionHistory", b =>

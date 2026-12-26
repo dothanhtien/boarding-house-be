@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using BoardingHouse.Domain.Identity;
 using BoardingHouse.Domain.Messaging;
+using BoardingHouse.Domain.Notifications;
 using BoardingHouse.Infrastructure.Persistence.Converters;
 
 namespace BoardingHouse.Infrastructure.Persistence.Configurations;
@@ -41,5 +42,11 @@ public class MessageDeliveryConfiguration : IEntityTypeConfiguration<MessageDeli
             .WithMany()
             .HasForeignKey(d => d.UserId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        // The log is kept forever, the notification is purged
+        builder.HasOne<Notification>()
+            .WithMany()
+            .HasForeignKey(d => d.NotificationId)
+            .OnDelete(DeleteBehavior.SetNull);
     }
 }
