@@ -109,22 +109,25 @@ public class OrganizationMemberService(
         var scope = await organizationScopeAccessor.EnsureScopeAsync(
             organizationId, PermissionResources.OrganizationMember, PermissionActions.Update, cancellationToken: cancellationToken);
 
-        var (member, role) = await unitOfWork.ExecuteInTransactionAsync(async ct =>
+        var (member, user, role) = await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
             var organization = await GetAggregateForUpdateAsync(organizationId, ct);
             var ownerRole = await GetSeededRoleAsync(RoleSlugs.OrganizationAdmin, ct);
             var role = await GetRoleAsync(request.RoleId, ct);
             EnsureAssignable(role, scope);
 
-            return (organization.ChangeMemberRole(memberId, role, ownerRole.Id), role);
+            var member = organization.ChangeMemberRole(memberId, role, ownerRole.Id);
+
+            // FOR SHARE makes UserService.DeleteAsync wait, so it cannot delete a user who is becoming an owner
+            var user = await userRepository.GetByIdForShareAsync(member.UserId, ct)
+                ?? throw new AppNotFoundException(NotFoundMessages.User(member.UserId));
+
+            return (member, user, role);
         }, cancellationToken);
 
         await organizationMembershipCache.InvalidateAsync(member.UserId, CancellationToken.None);
 
         logger.LogInformation("Organization member role updated ({OrganizationId}, {MemberId})", organizationId, memberId);
-
-        var user = await userRepository.GetByIdAsync(member.UserId, cancellationToken)
-            ?? throw new AppNotFoundException(NotFoundMessages.User(member.UserId));
 
         return member.ToResponse(user, role);
     }

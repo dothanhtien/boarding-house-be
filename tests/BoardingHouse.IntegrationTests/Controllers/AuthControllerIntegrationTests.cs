@@ -465,12 +465,13 @@ public class AuthControllerIntegrationTests(PostgresApiFactory factory)
     public async Task Me_AfterDeactivateViaApi_Returns401Immediately()
     {
         var (userId, accessToken, _) = await RegisterAndLoginAsync();
+        var (adminId, adminAccessToken, _) = await RegisterAndLoginAsync("admin@test.com", "0900000001");
 
         await _client.SendAsync(AuthorizedGet("/api/auth/me", accessToken));
 
-        await factory.GrantPlatformAdminRoleAsync(userId);
+        await factory.GrantPlatformAdminRoleAsync(adminId);
 
-        var updateResponse = await _client.SendAsync(AuthorizedPatch($"/api/users/{userId}", accessToken, new UpdateUserRequest
+        var updateResponse = await _client.SendAsync(AuthorizedPatch($"/api/users/{userId}", adminAccessToken, new UpdateUserRequest
         {
             Phone = "0900000000",
             FullName = "Test User",

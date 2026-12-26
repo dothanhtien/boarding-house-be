@@ -20,6 +20,8 @@ namespace BoardingHouse.Application.Services;
 public class UserService(
     IUserRepository userRepository,
     ITenantProfileRepository tenantProfileRepository,
+    ILeaseRepository leaseRepository,
+    IOrganizationRepository organizationRepository,
     IEmailVerificationTokenRepository emailVerificationTokenRepository,
     IRoleRepository roleRepository,
     IPermissionService permissionService,
@@ -109,6 +111,11 @@ public class UserService(
 
     public async Task<UserResponse> UpdateAsync(Guid id, UpdateUserRequest request, CancellationToken cancellationToken = default)
     {
+        if (request.IsActive is { IsSet: true, Value: false })
+        {
+            EnsureNotCaller(id, "You cannot deactivate your own account");
+        }
+
         VerificationEmail? newEmailLink;
         try
         {
@@ -270,20 +277,46 @@ public class UserService(
 
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        var user = await userRepository.GetByIdAsync(id, cancellationToken)
-            ?? throw new AppNotFoundException(NotFoundMessages.User(id));
+        EnsureNotCaller(id, "You cannot delete your own account");
 
-        userRepository.SoftDelete(user);
-
-        var tenantProfile = await tenantProfileRepository.GetByUserIdAsync(user.Id, cancellationToken);
-        if (tenantProfile is not null)
+        await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
-            tenantProfileRepository.SoftDelete(tenantProfile);
+            // FOR UPDATE waits for a lease or an organization being created with this user, which holds the row FOR SHARE
+            var user = await userRepository.GetByIdForUpdateAsync(id, ct)
+                ?? throw new AppNotFoundException(NotFoundMessages.User(id));
+
+            if (await organizationRepository.ExistsOwnedByUserAsync(id, ct))
+            {
+                logger.LogWarning("Delete user failed: user owns an organization ({UserId})", id);
+                throw new AppConflictException("Cannot delete a user who owns an organization — transfer the ownership first");
+            }
+
+            if (await leaseRepository.ExistsOpenStayByUserIdAsync(id, Today, ct))
+            {
+                logger.LogWarning("Delete user failed: user is a tenant of an open lease ({UserId})", id);
+                throw new AppConflictException(
+                    "Cannot delete a tenant of a draft or active lease — end the lease or record the move-out first");
+            }
+
+            userRepository.SoftDelete(user);
+
+            var tenantProfile = await tenantProfileRepository.GetByUserIdAsync(id, ct);
+            if (tenantProfile is not null)
+            {
+                tenantProfileRepository.SoftDelete(tenantProfile);
+            }
+        }, cancellationToken);
+
+        await userCache.InvalidateAsync(id, CancellationToken.None);
+
+        logger.LogInformation("User soft-deleted ({UserId})", id);
+    }
+
+    private void EnsureNotCaller(Guid id, string message)
+    {
+        if (currentUserAccessor.User?.Id == id)
+        {
+            throw new AppConflictException(message);
         }
-
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        await userCache.InvalidateAsync(user.Id, cancellationToken);
-
-        logger.LogInformation("User soft-deleted ({UserId})", user.Id);
     }
 }

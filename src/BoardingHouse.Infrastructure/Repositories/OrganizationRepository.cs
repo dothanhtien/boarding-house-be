@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Infrastructure.Persistence;
@@ -26,6 +27,10 @@ public class OrganizationRepository(AppDbContext context)
 
         return organization;
     }
+
+    public Task<bool> ExistsOwnedByUserAsync(Guid userId, CancellationToken cancellationToken = default) =>
+        Context.Organizations.AnyAsync(
+            o => o.Members.Any(m => m.UserId == userId && m.Role!.Slug == RoleSlugs.OrganizationAdmin), cancellationToken);
 
     public Task<List<Guid>> ListIdsAsync(CancellationToken cancellationToken = default) =>
         Context.Organizations.Select(o => o.Id).ToListAsync(cancellationToken);

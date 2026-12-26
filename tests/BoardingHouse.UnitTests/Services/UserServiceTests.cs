@@ -55,9 +55,19 @@ public class UserServiceTests
                 return result;
             });
 
+        _unitOfWork
+            .Setup(u => u.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
+            .Returns(async (Func<CancellationToken, Task> operation, CancellationToken ct) =>
+            {
+                await operation(ct);
+                await _unitOfWork.Object.SaveChangesAsync(ct);
+            });
+
         _userService = new UserService(
             _userRepository.Object,
             Mock.Of<ITenantProfileRepository>(),
+            Mock.Of<ILeaseRepository>(),
+            Mock.Of<IOrganizationRepository>(),
             _tokenRepository.Object,
             Mock.Of<IRoleRepository>(),
             _permissionService.Object,
@@ -341,7 +351,7 @@ public class UserServiceTests
     public async Task DeleteAsync_ExistingUser_SoftDeletes_SavesChanges_AndInvalidatesCache()
     {
         var user = NewUser();
-        _userRepository.Setup(r => r.GetByIdAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(user);
+        _userRepository.Setup(r => r.GetByIdForUpdateAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(user);
 
         await _userService.DeleteAsync(user.Id);
 

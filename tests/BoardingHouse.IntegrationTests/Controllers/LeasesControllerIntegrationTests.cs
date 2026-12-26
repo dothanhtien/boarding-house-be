@@ -1327,6 +1327,26 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
+    public async Task Update_ReopensAStayWhileTheUserIsDeleted_Returns404AndKeepsTheMoveOut()
+    {
+        var active = await CreateActiveLeaseAsync(tenantCount: 2);
+        var roommate = active.Tenants.Single(t => !t.IsRepresentative);
+        var leftDate = Today.AddDays(-1);
+        await WithContextAsync(context => context.LeaseTenants.Where(t => t.Id == roommate.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.JoinedDate, leftDate).SetProperty(t => t.LeftDate, leftDate)));
+
+        var response = await factory.SendWhileUserIsDeletedAsync(roommate.UserId, () => PatchLeaseAsync(active.Id, new UpdateLeaseRequest
+        {
+            Tenants = new List<UpdateLeaseTenantRequest> { new UpdateLeaseTenantRequest { Id = roommate.Id, LeftDate = null } }
+        }));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        await WithContextAsync(async context => Assert.Equal(
+            leftDate,
+            await context.LeaseTenants.IgnoreQueryFilters().Where(t => t.Id == roommate.Id).Select(t => t.LeftDate).SingleAsync()));
+    }
+
+    [Fact]
     public async Task Update_ActiveLeaseTenantMovesOut_Returns200()
     {
         var active = await CreateActiveLeaseAsync(tenantCount: 2);
