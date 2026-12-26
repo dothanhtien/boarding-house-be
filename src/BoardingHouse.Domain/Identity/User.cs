@@ -86,7 +86,7 @@ public class User : BaseEntity, IAggregateRoot
     {
         if (IsActive && !isActive)
         {
-            // Without this, the sessions of before the deactivation would work again after a reactivation
+            // Without this, the refresh tokens of before the deactivation would work again after a reactivation
             Raise(new UserDeactivated(Id, now));
         }
 

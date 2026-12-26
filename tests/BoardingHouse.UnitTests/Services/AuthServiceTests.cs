@@ -302,6 +302,20 @@ public class AuthServiceTests
                 user.Id, request with { CurrentPassword = "wrong-password" }, "127.0.0.1", null))).Message);
     }
 
+    [Fact]
+    public async Task ChangePasswordAsync_UserDeactivatedAfterTheJwtCheck_ThrowsAppUnauthorizedException_AndIssuesNoToken()
+    {
+        var passwordHash = Hasher.Hash("password1");
+        var user = TestEntities.New<User>(new { Email = "user@test.com", PasswordHash = passwordHash, FullName = "Test User", IsActive = false, CreatedBy = SentinelActors.System });
+        _users[user.Id] = user;
+        var request = new ChangePasswordRequest { CurrentPassword = "password1", NewPassword = "password2", NewPasswordConfirmation = "password2" };
+
+        await Assert.ThrowsAsync<AppUnauthorizedException>(() => _authService.ChangePasswordAsync(user.Id, request, "127.0.0.1", null));
+
+        Assert.Equal(passwordHash, user.PasswordHash);
+        _refreshTokenRepository.Verify(r => r.AddAsync(It.IsAny<RefreshToken>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, true)]

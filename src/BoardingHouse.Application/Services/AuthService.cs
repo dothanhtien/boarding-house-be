@@ -308,8 +308,14 @@ public class AuthService(
         {
             tokens = await unitOfWork.ExecuteInTransactionAsync<AuthTokens?>(async ct =>
             {
-                var user = await userRepository.GetByIdForUpdateAsync(userId, ct)
-                    ?? throw new AppUnauthorizedException("Current user is not set on an authenticated request");
+                var user = await userRepository.GetByIdForUpdateAsync(userId, ct);
+
+                // Checked again under the lock: a deactivation committed since the JWT check has already revoked every
+                // token, so a token issued now would outlive it
+                if (user is not { IsActive: true })
+                {
+                    throw new AppUnauthorizedException("Current user is not set on an authenticated request");
+                }
 
                 if (!passwordHasher.Verify(request.CurrentPassword, user.PasswordHash))
                 {
