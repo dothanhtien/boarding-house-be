@@ -1505,6 +1505,17 @@ public class InvoiceTests
     }
 
     [Fact]
+    public void Send_FullyDiscountedInvoice_ThrowsConflict()
+    {
+        var invoice = TestEntities.Set(Create(), new { TotalAmount = 0m });
+
+        var ex = Assert.Throws<DomainException>(() => invoice.Send([Guid.NewGuid()], BothChannels, ActorId, Now));
+
+        Assert.Equal((DomainErrorKind.Conflict, Invoice.NothingToSendMessage), (ex.Kind, ex.Message));
+        Assert.False(invoice.IsAwaitingSend);
+    }
+
+    [Fact]
     public void Send_WithoutRecipient_ThrowsConflictAndStaysUnsent()
     {
         var invoice = Create();

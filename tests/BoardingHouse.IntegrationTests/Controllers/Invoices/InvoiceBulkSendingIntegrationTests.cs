@@ -28,6 +28,16 @@ public class InvoiceBulkSendingIntegrationTests(PostgresApiFactory factory) : In
         return await CreateOkAsync(Request((await CreateActiveLeaseAsync(roomId: roomId)).Id));
     }
 
+    private async Task DeleteRoomOfLeaseAsync(Guid leaseId)
+    {
+        using var scope = Factory.Services.CreateScope();
+        var roomId = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Leases
+            .Where(l => l.Id == leaseId)
+            .Select(l => l.RoomId)
+            .SingleAsync();
+        (await Client.DeleteAsync($"/api/rooms/{roomId}")).EnsureSuccessStatusCode();
+    }
+
     [Fact]
     public async Task SendForProperty_SendsWhatWaits_AndSkipsWhatNobodyCanReceive()
     {
@@ -62,6 +72,16 @@ public class InvoiceBulkSendingIntegrationTests(PostgresApiFactory factory) : In
         var reminders = await scope.ServiceProvider.GetRequiredService<AppDbContext>().InvoiceReminders.AsNoTracking().ToListAsync();
         Assert.Equal(6, reminders.Count);
         Assert.Equal(6, reminders.DistinctBy(r => (r.InvoiceId, r.Channel)).Count());
+    }
+
+    [Fact]
+    public async Task SendForProperty_RoomDeletedSince_StillSendsItsInvoice()
+    {
+        var invoice = await CreateInvoiceInNewRoomAsync("201");
+        await TerminateAsync(invoice.LeaseId);
+        await DeleteRoomOfLeaseAsync(invoice.LeaseId);
+
+        Assert.Equal(new SendInvoicesResponse(SentCount: 1, SkippedCount: 0, FailedCount: 0), await SendAllOkAsync());
     }
 
     [Fact]

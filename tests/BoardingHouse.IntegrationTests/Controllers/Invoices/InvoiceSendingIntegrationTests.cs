@@ -218,6 +218,12 @@ public class InvoiceSendingIntegrationTests(PostgresApiFactory factory) : Invoic
         }
 
         await SendOkAsync((await CreateEditableInvoiceAsync()).Id);
+        var freeRoomId = await Client.CreateRoomAsync(PropertyId, "301");
+        await CreateOkAsync(Request((await CreateActiveLeaseAsync(roomId: freeRoomId)).Id) with
+        {
+            DiscountAmount = 3_000_000,
+            DiscountReason = "First month free"
+        });
 
         var page = await ReadDataAsync<PagedResult<InvoiceResponse>>(
             await Client.GetAsync($"/api/invoices?organizationId={OrganizationId}&awaitingSend=true"));

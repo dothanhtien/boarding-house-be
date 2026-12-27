@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using BoardingHouse.Application.DTOs.Invoices;
 using BoardingHouse.Application.DTOs.Payments;
@@ -9,6 +10,7 @@ using BoardingHouse.Domain.Invoicing;
 using BoardingHouse.Domain.Notifications;
 using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Domain.Payments;
+using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.IntegrationTests.Fixtures;
 using static BoardingHouse.IntegrationTests.Fixtures.TestJson;
 
@@ -38,6 +40,14 @@ public class InvoiceNotificationIntegrationTests(PostgresApiFactory factory) : I
             },
             JsonOptions);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+    }
+
+    private async Task SetRepresentativeAsync(Guid userId, bool isRepresentative)
+    {
+        using var scope = Factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        (await context.LeaseTenants.SingleAsync(t => t.UserId == userId)).SetRepresentative(isRepresentative);
+        await context.SaveChangesAsync();
     }
 
     [Fact]
@@ -104,6 +114,20 @@ public class InvoiceNotificationIntegrationTests(PostgresApiFactory factory) : I
         await PayAsync(invoice.Id, 1_000_000, await GetRepresentativeIdAsync(invoice.LeaseId));
 
         Assert.Single(await Factory.ListNotificationsAsync());
+    }
+
+    [Fact]
+    public async Task PaymentConfirmed_RepresentativeWhoCannotOpenTheInvoice_IsNotNotified()
+    {
+        var invoice = await CreateInvoiceDueAsync(Today.AddDays(30));
+        var payerId = await GetRepresentativeIdAsync(invoice.LeaseId);
+        var newcomerId = await AddTenantAsync(invoice.LeaseId, "Newcomer", joinedDate: CurrentMonth.AddMonths(1));
+        await SetRepresentativeAsync(payerId, false);
+        await SetRepresentativeAsync(newcomerId, true);
+
+        await PayAsync(invoice.Id, 1_000_000, payerId);
+
+        Assert.Equal(payerId, Assert.Single(await Factory.ListNotificationsAsync()).UserId);
     }
 
     [Fact]

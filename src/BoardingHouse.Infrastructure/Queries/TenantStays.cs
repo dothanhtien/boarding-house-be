@@ -14,6 +14,7 @@ internal static class TenantStays
         public Guid UserId { get; init; }
         public Guid LeaseId { get; init; }
         public LeaseStatus LeaseStatus { get; init; }
+        public bool IsRepresentative { get; init; }
         public DateOnly From { get; init; }
         public DateOnly? To { get; init; }
 
@@ -31,6 +32,7 @@ internal static class TenantStays
                 UserId = t.UserId,
                 LeaseId = t.LeaseId,
                 LeaseStatus = t.Lease!.Status,
+                IsRepresentative = t.IsRepresentative,
                 From = t.JoinedDate ?? t.Lease.StartDate,
                 To = t.LeftDate,
                 BilledTo = (t.Lease.Status == LeaseStatus.Expired || t.Lease.Status == LeaseStatus.Terminated)

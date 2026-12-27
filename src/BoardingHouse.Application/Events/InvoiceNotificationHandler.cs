@@ -48,12 +48,8 @@ public class InvoiceNotificationHandler(
     public async Task HandleAsync(InvoicePaymentApplied domainEvent, CancellationToken cancellationToken)
     {
         var invoice = await LoadAsync(domainEvent.InvoiceId, cancellationToken);
-        var userIds = await recipientQueries.ListRepresentativeIdsAsync(invoice.LeaseId, cancellationToken);
-        if (domainEvent.PayerUserId is { } payerId)
-        {
-            userIds = userIds.Append(payerId).Distinct().ToList();
-        }
-
+        var userIds = await recipientQueries.ListPaymentRecipientIdsAsync(
+            invoice.Id, domainEvent.PayerUserId, cancellationToken);
         var room = await recipientQueries.GetRoomOfLeaseAsync(invoice.LeaseId, cancellationToken);
 
         await notificationPublisher.PublishAsync(

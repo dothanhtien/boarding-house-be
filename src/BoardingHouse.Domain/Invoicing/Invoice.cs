@@ -19,7 +19,7 @@ public class Invoice : BaseEntity, IAggregateRoot
     public const string CancelledMessage = "A cancelled invoice cannot take payments";
     public const string AlreadyPaidMessage = "The invoice is already paid";
     public const string NothingLeftToPayMessage = "The invoice has nothing left to pay";
-    public const string NothingToSendMessage = "A paid or cancelled invoice cannot be sent";
+    public const string NothingToSendMessage = "The invoice is cancelled or has nothing left to pay";
     public const string NoRecipientMessage = "No tenant of the invoice can receive it";
     public const decimal SettlementTolerance = 1m;
 
@@ -61,7 +61,10 @@ public class Invoice : BaseEntity, IAggregateRoot
     // InvoiceFilters.AwaitingSend is its SQL counterpart: change them together
     public bool IsAwaitingSend => SentAt is null && IsPayable;
 
-    private bool IsPayable => Status is InvoiceStatus.Pending or InvoiceStatus.Partial or InvoiceStatus.Overdue;
+    // A fully discounted invoice starts as Pending
+    private bool IsPayable =>
+        Status is InvoiceStatus.Pending or InvoiceStatus.Partial or InvoiceStatus.Overdue
+        && RemainingAmount >= SettlementTolerance;
 
     public InvoiceDetails Details => new(DiscountAmount, DiscountReason, Notes, DueDate);
 

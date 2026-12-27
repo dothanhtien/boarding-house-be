@@ -100,7 +100,7 @@ public class InvoiceGenerator(
 
             if (autoSend)
             {
-                await TrySendAsync(created.InvoiceId, createdBy, cancellationToken);
+                await TrySendAsync(created.InvoiceId, createdBy);
             }
         }
 
@@ -168,7 +168,7 @@ public class InvoiceGenerator(
     }
 
     // After the commit: failing to send must not undo the invoice
-    private async Task TrySendAsync(Guid invoiceId, Guid? createdBy, CancellationToken cancellationToken)
+    private async Task TrySendAsync(Guid invoiceId, Guid? createdBy)
     {
         // Forget the tracked copy: it would hide a send made meanwhile
         unitOfWork.DiscardChanges();
@@ -179,11 +179,12 @@ public class InvoiceGenerator(
                 invoiceId,
                 (invoice, _) => Task.FromResult(invoice.IsAwaitingSend),
                 createdBy ?? SentinelActors.System,
-                cancellationToken);
+                // Not the request's token: the invoice exists, so the caller must be able to finish
+                CancellationToken.None);
 
             logger.LogInformation("Invoice auto-send ({InvoiceId}): {Sent}", invoiceId, sent);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
             unitOfWork.DiscardChanges();
             logger.LogError(ex, "Invoice auto-send failed ({InvoiceId})", invoiceId);

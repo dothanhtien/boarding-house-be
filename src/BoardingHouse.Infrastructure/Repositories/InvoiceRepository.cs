@@ -100,7 +100,11 @@ public class InvoiceRepository(AppDbContext context) : Repository<Invoice>(conte
     public Task<List<Guid>> ListIdsAwaitingSendAsync(
         Guid propertyId, BillingMonth billingMonth, CancellationToken cancellationToken = default) =>
         Context.Invoices
-            .Where(i => i.Lease!.Room!.PropertyId == propertyId && i.BillingMonth == billingMonth)
+            // A deleted room does not cancel its invoices
+            .IgnoreQueryFilters()
+            .Where(i => i.DeletedAt == null
+                && i.Lease!.Room!.PropertyId == propertyId
+                && i.BillingMonth == billingMonth)
             .Where(InvoiceFilters.AwaitingSend)
             .OrderBy(i => i.InvoiceNumber)
             .ThenBy(i => i.Id)

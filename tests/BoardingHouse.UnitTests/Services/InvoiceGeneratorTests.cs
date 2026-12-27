@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using BoardingHouse.Application.Common;
+using BoardingHouse.Application.DTOs.Invoices;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Queries;
@@ -353,6 +354,29 @@ public class InvoiceGeneratorTests
 
         Assert.IsType<InvoiceGenerationResult.Created>(result);
         Assert.Null(Assert.Single(_addedInvoices).SentAt);
+    }
+
+    [Fact]
+    public async Task GenerateAsync_RequestAbortedDuringTheAutoSend_StillSendsAndReturnsTheInvoice()
+    {
+        var lease = SetupLease();
+        EnableAutoSend(lease);
+        using var request = new CancellationTokenSource();
+        _recipientQueries
+            .Setup(q => q.ListInvoiceRecipientsAsync(It.IsAny<Guid>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
+            .Returns((Guid _, DateOnly _, CancellationToken ct) =>
+            {
+                request.Cancel();
+                ct.ThrowIfCancellationRequested();
+                return Task.FromResult<List<InvoiceRecipientResponse>>(
+                    [new() { UserId = Guid.NewGuid(), FullName = "Tenant", CanReceiveEmail = false }]);
+            });
+
+        var result = await _generator.GenerateAsync(
+            InvoiceDraft.Monthly(lease.Id, June, Today), createdBy: null, request.Token);
+
+        Assert.IsType<InvoiceGenerationResult.Created>(result);
+        Assert.NotNull(Assert.Single(_addedInvoices).SentAt);
     }
 
     [Fact]

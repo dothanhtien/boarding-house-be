@@ -39,15 +39,16 @@ public class NotificationRecipientQueries(AppDbContext context) : INotificationR
             .ToList();
     }
 
-    public Task<List<Guid>> ListRepresentativeIdsAsync(Guid leaseId, CancellationToken cancellationToken = default) =>
-        context.LeaseTenants
-            .IgnoreQueryFilters()
-            .Where(t => t.LeaseId == leaseId
-                && t.DeletedAt == null
-                && t.IsRepresentative
-                && t.User!.DeletedAt == null
-                && t.User.IsActive)
-            .Select(t => t.UserId)
+    public Task<List<Guid>> ListPaymentRecipientIdsAsync(
+        Guid invoiceId, Guid? payerUserId, CancellationToken cancellationToken = default) =>
+        TenantStays.StaysThatSeeInvoice(context, invoiceId)
+            .Where(s => s.IsRepresentative || s.UserId == payerUserId)
+            .Join(
+                context.Users.Where(u => u.DeletedAt == null && u.IsActive),
+                stay => stay.UserId,
+                user => user.Id,
+                (_, user) => user.Id)
+            .Distinct()
             .ToListAsync(cancellationToken);
 
     // A deleted room or property still names the lease it was rented under
