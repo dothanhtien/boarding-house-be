@@ -21,6 +21,7 @@ namespace BoardingHouse.IntegrationTests.Fixtures;
 
 public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
+    public const string PortalBaseUrl = "https://app.test";
     public const string PasswordResetLinkUrl = "https://app.test/reset-password";
 
     // Building a host runs Program.Main, which swaps the static Serilog logger;
@@ -45,6 +46,7 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Email:Smtp:Host", "smtp.test");
         builder.UseSetting("EmailVerification:LinkUrl", "https://app.test/verify-email");
         builder.UseSetting("PasswordReset:LinkUrl", PasswordResetLinkUrl);
+        builder.UseSetting("App:PortalBaseUrl", PortalBaseUrl);
         // Most tests register and log in at once; EmailVerificationApiFactory turns it on
         builder.UseSetting("Auth:RequireEmailVerification", "false");
 
