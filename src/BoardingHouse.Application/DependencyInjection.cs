@@ -90,6 +90,7 @@ public static class DependencyInjection
         services.AddScoped<ReleaseUnverifiedAccountsJob>();
         services.AddScoped<DispatchPendingNotificationsJob>();
         services.AddScoped<PurgeOldNotificationsJob>();
+        services.AddScoped<RemindUpcomingInvoicesJob>();
 
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
 

@@ -111,6 +111,35 @@ public class InvoiceRepository(AppDbContext context) : Repository<Invoice>(conte
             .Select(i => i.Id)
             .ToListAsync(cancellationToken);
 
+    public Task<List<Guid>> ListIdsToRemindAsync(DateOnly today, CancellationToken cancellationToken = default) =>
+        ToRemind(today)
+            .OrderBy(i => i.DueDate)
+            .ThenBy(i => i.Id)
+            .Select(i => i.Id)
+            .ToListAsync(cancellationToken);
+
+    public Task<bool> IsToRemindAsync(Guid id, DateOnly today, CancellationToken cancellationToken = default) =>
+        ToRemind(today).AnyAsync(i => i.Id == id, cancellationToken);
+
+    private IQueryable<Invoice> ToRemind(DateOnly today) =>
+        Context.Invoices
+            .Where(i => i.SentAt != null
+                && (i.Status == InvoiceStatus.Pending || i.Status == InvoiceStatus.Partial)
+                && i.DueDate >= today
+                && i.Organization!.IsActive)
+            .Join(
+                Context.OrganizationSettings.Where(s => s.InvoiceReminderDaysBefore != null),
+                invoice => invoice.OrganizationId,
+                settings => settings.OrganizationId,
+                (invoice, settings) => new
+                {
+                    Invoice = invoice,
+                    WindowStart = invoice.DueDate.AddDays(-settings.InvoiceReminderDaysBefore!.Value)
+                })
+            .Where(x => x.WindowStart <= today
+                && !x.Invoice.Reminders.Any(r => DateOnly.FromDateTime(r.CreatedAt.UtcDateTime) >= x.WindowStart))
+            .Select(x => x.Invoice);
+
     public async Task<int> NextNumberAsync(
         Guid organizationId, BillingMonth billingMonth, CancellationToken cancellationToken = default)
     {
