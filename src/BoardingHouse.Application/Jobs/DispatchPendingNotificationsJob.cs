@@ -13,6 +13,7 @@ namespace BoardingHouse.Application.Jobs;
 public class DispatchPendingNotificationsJob(
     IEnumerable<INotificationChannelSender> senders,
     INotificationRepository notificationRepository,
+    IMessageDeliveryRepository messageDeliveryRepository,
     IUserRepository userRepository,
     IUnitOfWork unitOfWork,
     ICurrentUserAccessor currentUserAccessor,
@@ -55,12 +56,20 @@ public class DispatchPendingNotificationsJob(
 
             if (recipient is null)
             {
-                failed++;
+                if (notification.DeliveryStatus == NotificationDeliveryStatus.Delivered)
+                {
+                    sent++;
+                }
+                else
+                {
+                    failed++;
+                }
+
                 continue;
             }
 
             var result = await SendAsync(sender, notification, recipient, cancellationToken);
-            await TryRecordAsync(notification.Id, result);
+            await TryRecordAsync(notification, result);
 
             if (result.Outcome == MessageDeliveryOutcome.Sent)
             {
@@ -98,6 +107,13 @@ public class DispatchPendingNotificationsJob(
                 if (notification is null)
                 {
                     return (null, null);
+                }
+
+                if (notification.AttemptCount > 0
+                    && await messageDeliveryRepository.GetSentAtAsync(notification.Id, ct) is { } sentAt)
+                {
+                    notification.MarkSent(sentAt);
+                    return (notification, null);
                 }
 
                 var user = await userRepository.GetByIdAsync(notification.UserId, ct);
@@ -138,14 +154,20 @@ public class DispatchPendingNotificationsJob(
     }
 
     // Not cancellable: the mail has left, losing its result would send it twice
-    private async Task TryRecordAsync(Guid notificationId, MessageDeliveryResult result)
+    private async Task TryRecordAsync(Notification claimed, MessageDeliveryResult result)
     {
         try
         {
             await unitOfWork.ExecuteInTransactionAsync(async ct =>
             {
-                var notification = await notificationRepository.GetForUpdateAsync(notificationId, ct);
+                var notification = await notificationRepository.GetForUpdateAsync(claimed.Id, ct);
                 if (notification is not { DeliveryStatus: NotificationDeliveryStatus.Pending })
+                {
+                    return;
+                }
+
+                // The claim expired and another run took over: only that the mail left still matters
+                if (notification.NextAttemptAt != claimed.NextAttemptAt && result.Outcome != MessageDeliveryOutcome.Sent)
                 {
                     return;
                 }
@@ -167,7 +189,7 @@ public class DispatchPendingNotificationsJob(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Recording the result of notification {NotificationId} failed ({Outcome})", notificationId, result.Outcome);
+            logger.LogError(ex, "Recording the result of notification {NotificationId} failed ({Outcome})", claimed.Id, result.Outcome);
         }
         finally
         {

@@ -178,6 +178,53 @@ public class DispatchPendingNotificationsJobTests(PostgresApiFactory factory)
     }
 
     [Fact]
+    public async Task RunAsync_ClaimTakenOverDuringTheSend_IgnoresTheLateFailure()
+    {
+        await PublishEmailAsync();
+        factory.Email.DuringSend = TakeOverLastAttemptAsync;
+        factory.Email.FailWith = new InvalidOperationException("Connection reset");
+
+        await RunJobAsync();
+
+        var notification = await SingleEmailAsync();
+        Assert.Equal(
+            (NotificationDeliveryStatus.Pending, Notification.MaxAttempts, (string?)null),
+            (notification.DeliveryStatus, notification.AttemptCount, notification.LastError));
+    }
+
+    [Fact]
+    public async Task RunAsync_ClaimTakenOverDuringTheSend_StillRecordsThatTheMailLeft()
+    {
+        await PublishEmailAsync();
+        factory.Email.DuringSend = TakeOverLastAttemptAsync;
+
+        await RunJobAsync();
+
+        Assert.Equal(NotificationDeliveryStatus.Delivered, (await SingleEmailAsync()).DeliveryStatus);
+    }
+
+    [Fact]
+    public async Task RunAsync_SentButNeverSettled_IsDeliveredWithoutSendingAgain()
+    {
+        await PublishEmailAsync();
+        await RunJobAsync();
+        using (var scope = factory.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().Notifications.ExecuteUpdateAsync(s => s
+                .SetProperty(n => n.DeliveryStatus, NotificationDeliveryStatus.Pending)
+                .SetProperty(n => n.SentAt, (DateTimeOffset?)null)
+                .SetProperty(n => n.NextAttemptAt, DateTimeOffset.UtcNow.AddSeconds(-1)));
+        }
+
+        await RunJobAsync();
+
+        Assert.Single(factory.Email.Sent);
+        var notification = await SingleEmailAsync();
+        Assert.Equal(NotificationDeliveryStatus.Delivered, notification.DeliveryStatus);
+        Assert.Equal((await SingleDeliveryAsync()).AttemptedAt, notification.SentAt);
+    }
+
+    [Fact]
     public async Task RunAsync_UserDeactivatedSincePublishing_GivesUpWithoutSending()
     {
         var userId = await PublishEmailAsync();
@@ -235,6 +282,14 @@ public class DispatchPendingNotificationsJobTests(PostgresApiFactory factory)
     {
         using var scope = (host ?? factory).Services.CreateScope();
         await scope.ServiceProvider.GetRequiredService<DispatchPendingNotificationsJob>().RunAsync();
+    }
+
+    private async Task TakeOverLastAttemptAsync()
+    {
+        using var scope = factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<AppDbContext>().Notifications.ExecuteUpdateAsync(s => s
+            .SetProperty(n => n.AttemptCount, Notification.MaxAttempts)
+            .SetProperty(n => n.NextAttemptAt, DateTimeOffset.UtcNow.AddMinutes(20)));
     }
 
     private async Task MakeDueAsync()

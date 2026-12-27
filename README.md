@@ -531,7 +531,11 @@ tests pass, `.github/workflows/ci.yml` builds the image, pushes it to `ghcr.io/d
 run the tests. The one-off `migrate` service runs `--migrate --seed-rbac` before `api` starts, and `api` only starts
 if it succeeds. Variables: see `.env.dev.example`; real values live in Coolify.
 
-- Roll back: set `API_IMAGE_TAG` to an older commit SHA in Coolify and redeploy.
+- Roll back: set `API_IMAGE_TAG` to an older commit SHA in Coolify and redeploy. Hangfire keeps the recurring jobs the
+  older image does not know and logs a `JobLoadException` each time one is due (the other jobs still run): delete them
+  on `/hangfire` (*Recurring Jobs*, needs `BACKGROUND_JOBS_DASHBOARD_ENABLED=true`); a newer image registers them again
+  when it starts. Before notifications, these are `dispatch-notifications` and `purge-notifications`; `PENDING` emails
+  wait for the newer image.
 - Health: `GET /health` (anonymous, liveness only, not logged unless it fails).
 - Behind Traefik, the client IP comes from `X-Forwarded-For`, trusted only from `ForwardedHeaders:KnownNetworks`
   (CIDR list; empty = loopback only).

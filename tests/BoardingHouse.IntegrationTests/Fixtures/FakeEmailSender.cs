@@ -12,20 +12,29 @@ public class FakeEmailSender : IEmailSender
     /// <summary>Set to make every send throw it, as an SMTP server refusing the mail would.</summary>
     public Exception? FailWith { get; set; }
 
-    public Task<string?> SendAsync(OutgoingEmail email, CancellationToken cancellationToken = default)
+    /// <summary>Runs while a mail is on its way out, before it succeeds or fails.</summary>
+    public Func<Task>? DuringSend { get; set; }
+
+    public async Task<string?> SendAsync(OutgoingEmail email, CancellationToken cancellationToken = default)
     {
+        if (DuringSend is not null)
+        {
+            await DuringSend();
+        }
+
         if (FailWith is not null)
         {
             throw FailWith;
         }
 
         _sent.Enqueue(email);
-        return Task.FromResult<string?>($"{Guid.NewGuid():N}@fake.test");
+        return $"{Guid.NewGuid():N}@fake.test";
     }
 
     public void Reset()
     {
         _sent.Clear();
         FailWith = null;
+        DuringSend = null;
     }
 }
