@@ -429,7 +429,7 @@ one, or one read in another tab). The message, `NotificationsChanged`, has no co
 `/api/me/notifications` again.
 
 - WebSockets only: connect with `skipNegotiation: true` and the WebSockets transport. The browser sends the
-  `accessToken` cookie; only the `Cors:AllowedOrigins` origins may connect.
+  `accessToken` cookie; only the `Cors:AllowedOrigins` origins may connect (none when the list is empty).
 - The connection closes when the access token expires (15 minutes): refresh the token, connect again, then read the
   notifications again, because signals sent in between are lost.
 - Signals go out after the commit and are never retried, so a client also polls, only less often.

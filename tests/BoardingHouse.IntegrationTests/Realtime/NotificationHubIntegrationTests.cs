@@ -3,15 +3,22 @@ using System.Net;
 using System.Net.WebSockets;
 using System.Security.Claims;
 using System.Text;
+using BoardingHouse.Api.Extensions;
 using BoardingHouse.Api.Realtime;
 using BoardingHouse.Application.DTOs.Notifications;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Services.Notifications;
 using BoardingHouse.Domain.Notifications;
 using BoardingHouse.IntegrationTests.Fixtures;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using WebSocketOptions = Microsoft.AspNetCore.Builder.WebSocketOptions;
 
 namespace BoardingHouse.IntegrationTests.Realtime;
 
@@ -76,8 +83,27 @@ public class NotificationHubIntegrationTests(PostgresApiFactory factory)
     [InlineData("https://evil.example.com", HttpStatusCode.Forbidden)]
     public async Task Connect_IsLimitedToTheFrontendOrigins(string origin, HttpStatusCode expected)
     {
-        var (_, userId) = await factory.RegisterAndLoginAsync("Tenant");
         await using var kestrel = await factory.StartOnKestrelAsync();
+
+        Assert.Equal(expected, await ConnectFromOriginAsync(kestrel, origin));
+    }
+
+    [Fact]
+    public async Task Connect_WithNoConfiguredOrigin_IsRefusedFromAnyOrigin()
+    {
+        await using var kestrel = await factory.StartOnKestrelAsync(builder => builder.ConfigureTestServices(services =>
+        {
+            // A later configuration source cannot empty a list, so the registration runs again without one
+            services.RemoveAll<IConfigureOptions<WebSocketOptions>>();
+            services.AddRealtime(new ConfigurationBuilder().Build());
+        }));
+
+        Assert.Equal(HttpStatusCode.Forbidden, await ConnectFromOriginAsync(kestrel, "https://allowed.example.com"));
+    }
+
+    private async Task<HttpStatusCode> ConnectFromOriginAsync(WebApplicationFactory<Program> kestrel, string origin)
+    {
+        var (_, userId) = await factory.RegisterAndLoginAsync("Tenant");
         using var socket = new ClientWebSocket();
         socket.Options.CollectHttpResponseDetails = true;
         socket.Options.SetRequestHeader("Origin", origin);
@@ -88,11 +114,11 @@ public class NotificationHubIntegrationTests(PostgresApiFactory factory)
         {
             await socket.ConnectAsync(url, CancellationToken.None);
         }
-        catch (WebSocketException) when (expected != HttpStatusCode.SwitchingProtocols)
+        catch (WebSocketException) when (socket.HttpStatusCode != 0)
         {
         }
 
-        Assert.Equal(expected, socket.HttpStatusCode);
+        return socket.HttpStatusCode;
     }
 
     [Fact]

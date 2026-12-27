@@ -11,6 +11,9 @@ public static class RealtimeExtensions
     // Clients only send the handshake and pings
     private const long MaxReceiveMessageBytes = 1024;
 
+    // A reserved name no site can have
+    private const string UnreachableOrigin = "https://no-origin-configured.invalid";
+
     public static IServiceCollection AddRealtime(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddSignalR(options => options.MaximumReceiveMessageSize = MaxReceiveMessageBytes);
@@ -23,6 +26,12 @@ public static class RealtimeExtensions
             foreach (var origin in configuration.GetFrontendOrigins())
             {
                 options.AllowedOrigins.Add(origin);
+            }
+
+            // An empty list would allow every origin, unlike CORS
+            if (options.AllowedOrigins.Count == 0)
+            {
+                options.AllowedOrigins.Add(UnreachableOrigin);
             }
         });
 
