@@ -9,17 +9,23 @@ public class TaskNotice : Entity, IAggregateRoot
 
     public Guid TaskId { get; private set; }
     public TaskNoticeKind Kind { get; private set; }
+    public DateOnly DueDate { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
 
     private TaskNotice() { }
 
-    public static TaskNotice Record(Guid taskId, TaskNoticeKind kind, DateTimeOffset now) =>
-        new() { TaskId = taskId, Kind = kind, CreatedAt = now };
+    public static TaskNotice Record(Guid taskId, TaskNoticeKind kind, DateOnly dueDate, DateTimeOffset now) =>
+        new() { TaskId = taskId, Kind = kind, DueDate = dueDate, CreatedAt = now };
 
-    public static TaskNoticeKind? KindFor(DateOnly dueDate, DateOnly today) => (today.DayNumber - dueDate.DayNumber) switch
+    public static TaskNoticeKind? KindFor(DateOnly dueDate, DateOnly? snoozedUntil, DateOnly today)
     {
-        0 => TaskNoticeKind.DueToday,
-        > 0 and <= OverdueWindowDays => TaskNoticeKind.Overdue,
-        _ => null
-    };
+        if (dueDate >= today)
+        {
+            return dueDate == today ? TaskNoticeKind.DueToday : null;
+        }
+
+        // A snooze may end long after the due date
+        var overdueSince = snoozedUntil > dueDate ? snoozedUntil.Value : dueDate;
+        return overdueSince >= today.AddDays(-OverdueWindowDays) ? TaskNoticeKind.Overdue : null;
+    }
 }

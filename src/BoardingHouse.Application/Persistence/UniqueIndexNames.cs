@@ -24,7 +24,7 @@ public static class UniqueIndexNames
     public const string PasswordResetTokenUserId = "ix_password_reset_tokens_user_id";
     public const string PaymentTransactionGatewayGatewayTransactionId = "ix_payment_transactions_gateway_gateway_transaction_id";
     public const string RoomPropertyIdRoomNumber = "ix_rooms_property_id_room_number";
-    public const string TaskNoticeTaskIdKind = "ix_task_notices_task_id_kind";
+    public const string TaskNoticeTaskIdKindDueDate = "ix_task_notices_task_id_kind_due_date";
     public const string TaskOrganizationIdSourceKey = "ix_tasks_organization_id_source_key";
     public const string TenantProfileIdentityNumber = "ix_tenant_profiles_identity_number";
     public const string TenantProfileUserId = "ix_tenant_profiles_user_id";

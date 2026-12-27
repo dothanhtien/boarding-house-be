@@ -124,6 +124,7 @@ public class TaskService(
                     request.Priority.OrKeep(task.Priority) ?? task.Priority,
                     assigneeId,
                     request.SnoozedUntil.OrKeep(task.SnoozedUntil)),
+                currentUserAccessor.RequiredUser.Id,
                 Today);
         }, cancellationToken);
 

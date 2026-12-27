@@ -320,7 +320,7 @@ public class TenantQueriesIntegrationTests(PostgresContainerFixture fixture)
     private User AddUser(string fullName) => Add(TestEntities.New<User>(new
     {
         FullName = fullName,
-        Email = $"{Guid.NewGuid():N}@example.org",
+        Email = $"user-{_entities.Count}@example.org",
         PasswordHash = "hash",
         IsActive = true,
         CreatedBy = SentinelActors.System

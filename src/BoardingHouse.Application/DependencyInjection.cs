@@ -13,6 +13,7 @@ using BoardingHouse.Domain.Identity;
 using BoardingHouse.Domain.Invoicing;
 using BoardingHouse.Domain.Leasing;
 using BoardingHouse.Domain.Payments;
+using BoardingHouse.Domain.Tasks;
 
 namespace BoardingHouse.Application;
 
@@ -66,6 +67,7 @@ public static class DependencyInjection
         services.AddScoped<IDomainEventHandler<InvoiceSent>, InvoiceNotificationHandler>();
         services.AddScoped<IDomainEventHandler<InvoiceBecameOverdue>, InvoiceNotificationHandler>();
         services.AddScoped<IDomainEventHandler<InvoicePaymentApplied>, InvoiceNotificationHandler>();
+        services.AddScoped<IDomainEventHandler<TaskAssigned>, TaskNotificationHandler>();
 
         services.AddScoped<IVietQrService, VietQrService>();
         services.AddScoped<ITenantPortalService, TenantPortalService>();
@@ -90,6 +92,9 @@ public static class DependencyInjection
         services.AddScoped<ReleaseUnverifiedAccountsJob>();
         services.AddScoped<DispatchPendingNotificationsJob>();
         services.AddScoped<PurgeOldNotificationsJob>();
+        services.AddScoped<RemindUpcomingInvoicesJob>();
+        services.AddScoped<NotifyExpiringLeasesJob>();
+        services.AddScoped<NotifyDueTasksJob>();
 
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
 

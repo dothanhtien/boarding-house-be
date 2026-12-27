@@ -28,6 +28,11 @@ public interface IInvoiceRepository : IRepository<Invoice>
     Task<List<Guid>> ListIdsAwaitingSendAsync(
         Guid propertyId, BillingMonth billingMonth, CancellationToken cancellationToken = default);
 
+    // One reminder per invoice: skips those already sent since their reminder window opened
+    Task<List<Guid>> ListIdsToRemindAsync(DateOnly today, CancellationToken cancellationToken = default);
+
+    Task<bool> IsToRemindAsync(Guid id, DateOnly today, CancellationToken cancellationToken = default);
+
     Task<int> NextNumberAsync(Guid organizationId, BillingMonth billingMonth, CancellationToken cancellationToken = default);
 
     Task<string?> FindLiveInvoiceNumberBySourceAsync(
