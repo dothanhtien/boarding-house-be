@@ -7,8 +7,12 @@ public class OrganizationSettings : IAggregateRoot
 {
     public const int BankBinLength = 6;
     public const string VndCurrency = "VND";
+    public const int MinReminderDaysBefore = 1;
+    public const int MaxReminderDaysBefore = 15;
     public const string BankAccountNotConfiguredMessage = "Bank account is not configured";
     public const string VietQrCurrencyMessage = "VietQR only supports VND";
+    public static readonly string ReminderDaysBeforeMessage =
+        $"InvoiceReminderDaysBefore must be between {MinReminderDaysBefore} and {MaxReminderDaysBefore}";
 
     public Guid OrganizationId { get; private set; }
     public Organization? Organization { get; private set; }
@@ -28,6 +32,10 @@ public class OrganizationSettings : IAggregateRoot
     public string Currency { get; private set; } = VndCurrency;
 
     public bool AutoGenerateInvoices { get; private set; }
+    public bool AutoSendInvoices { get; private set; }
+
+    // Null = no reminder
+    public int? InvoiceReminderDaysBefore { get; private set; }
 
     public string? BankAccountNumber { get; private set; }
     public string? BankName { get; private set; }
@@ -38,7 +46,9 @@ public class OrganizationSettings : IAggregateRoot
     public Guid? UpdatedBy { get; private set; }
 
     public OrganizationSettingsDetails Details =>
-        new(DefaultBillingDay, LateFee, VatRate, BankAccountNumber, BankName, BankAccountName, AutoGenerateInvoices, BankBin);
+        new(
+            DefaultBillingDay, LateFee, VatRate, BankAccountNumber, BankName, BankAccountName, AutoGenerateInvoices, BankBin,
+            AutoSendInvoices, InvoiceReminderDaysBefore);
 
     private OrganizationSettings() { }
 
@@ -51,6 +61,11 @@ public class OrganizationSettings : IAggregateRoot
         if (details.VatRate is < 0 or > 100)
         {
             throw new DomainException("VatRate must be between 0 and 100");
+        }
+
+        if (details.InvoiceReminderDaysBefore is < MinReminderDaysBefore or > MaxReminderDaysBefore)
+        {
+            throw new DomainException(ReminderDaysBeforeMessage, field: nameof(InvoiceReminderDaysBefore));
         }
 
         if (details.BankBin is not null)
@@ -74,6 +89,8 @@ public class OrganizationSettings : IAggregateRoot
         BankAccountName = details.BankAccountName;
         BankBin = details.BankBin;
         AutoGenerateInvoices = details.AutoGenerateInvoices;
+        AutoSendInvoices = details.AutoSendInvoices;
+        InvoiceReminderDaysBefore = details.InvoiceReminderDaysBefore;
         UpdatedAt = now;
         UpdatedBy = updatedBy;
     }

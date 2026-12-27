@@ -8,6 +8,7 @@ using Serilog;
 using Serilog.AspNetCore;
 using Serilog.Core;
 using Serilog.Events;
+using Serilog.Extensions.Hosting;
 using BoardingHouse.Application.Common.CurrentOrganization;
 using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.IntegrationTests.Fixtures;
@@ -43,10 +44,12 @@ public class RequestLoggingTests(PostgresApiFactory factory) : IClassFixture<Pos
     private async Task<(HttpResponseMessage Response, LogEvent Log)> LoginAsync(Action<IServiceCollection>? configure = null)
     {
         var sink = new CollectingSink();
+        var logger = new LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
         await using var host = await factory.WithWebHostBuilderAsync(builder => builder.ConfigureTestServices(services =>
         {
-            services.Configure<RequestLoggingOptions>(options =>
-                options.Logger = new LoggerConfiguration().WriteTo.Sink(sink).CreateLogger());
+            services.Configure<RequestLoggingOptions>(options => options.Logger = logger);
+            // The default uses the static logger, which other tests' hosts close when they stop
+            services.AddSingleton(new DiagnosticContext(logger));
             configure?.Invoke(services);
         }));
 

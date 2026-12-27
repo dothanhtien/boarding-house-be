@@ -168,7 +168,7 @@ public class Payment : AuditableEntity, IAggregateRoot
             TransactionReference = transactionReference.Trim();
         }
 
-        Raise(new PaymentConfirmed(Id, InvoiceId, Amount, PaymentDate, confirmedBy, now));
+        Raise(new PaymentConfirmed(Id, InvoiceId, Amount, PaymentDate, confirmedBy, now, PayerUserId));
     }
 
     private void Void(string reason, Guid? voidedBy, DateTimeOffset now)

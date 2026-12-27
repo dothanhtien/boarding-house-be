@@ -88,6 +88,11 @@ public class InvoiceQueries(AppDbContext context) : IInvoiceQueries
             invoices = invoices.Where(i => i.Status == query.Status);
         }
 
+        if (query.AwaitingSend)
+        {
+            invoices = invoices.Where(InvoiceFilters.AwaitingSend);
+        }
+
         if (query.BillingMonth is { } firstDay)
         {
             var month = BillingMonth.FromFirstDay(firstDay);
@@ -152,6 +157,21 @@ public class InvoiceQueries(AppDbContext context) : IInvoiceQueries
                 Reason = h.Reason,
                 ChangedBy = h.ChangedBy,
                 ChangedAt = h.ChangedAt
+            })
+            .ToListAsync(cancellationToken);
+
+    public Task<List<InvoiceReminderResponse>> ListRemindersAsync(
+        Guid invoiceId, CancellationToken cancellationToken = default) =>
+        context.InvoiceReminders
+            .Where(r => r.InvoiceId == invoiceId)
+            .OrderByDescending(r => r.CreatedAt)
+            .ThenBy(r => r.Id)
+            .Select(r => new InvoiceReminderResponse
+            {
+                Id = r.Id,
+                Channel = r.Channel,
+                CreatedAt = r.CreatedAt,
+                CreatedBy = r.CreatedBy == SentinelActors.System ? null : r.CreatedBy
             })
             .ToListAsync(cancellationToken);
 

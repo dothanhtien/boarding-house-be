@@ -849,6 +849,40 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("BoardingHouse.Domain.Invoicing.InvoiceReminder", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("channel");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid>("InvoiceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invoice_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_invoice_reminders");
+
+                    b.HasIndex("InvoiceId", "CreatedAt")
+                        .HasDatabaseName("ix_invoice_reminders_invoice_id_created_at");
+
+                    b.ToTable("invoice_reminders", (string)null);
+                });
+
             modelBuilder.Entity("BoardingHouse.Domain.Invoicing.InvoiceStatusHistory", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1020,6 +1054,39 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_leases_previous_lease", "previous_lease_id IS NULL OR previous_lease_id <> id");
                         });
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Leasing.LeaseExpiryNotice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("DaysBefore")
+                        .HasColumnType("integer")
+                        .HasColumnName("days_before");
+
+                    b.Property<DateOnly>("EndDate")
+                        .HasColumnType("date")
+                        .HasColumnName("end_date");
+
+                    b.Property<Guid>("LeaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lease_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_lease_expiry_notices");
+
+                    b.HasIndex("LeaseId", "EndDate", "DaysBefore")
+                        .IsUnique()
+                        .HasDatabaseName("ix_lease_expiry_notices_lease_id_end_date_days_before");
+
+                    b.ToTable("lease_expiry_notices", (string)null);
                 });
 
             modelBuilder.Entity("BoardingHouse.Domain.Leasing.LeaseStatusHistory", b =>
@@ -1671,6 +1738,12 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         .HasDefaultValue(false)
                         .HasColumnName("auto_generate_invoices");
 
+                    b.Property<bool>("AutoSendInvoices")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("auto_send_invoices");
+
                     b.Property<string>("BankAccountName")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
@@ -1702,6 +1775,10 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.Property<int?>("DefaultBillingDay")
                         .HasColumnType("integer")
                         .HasColumnName("default_billing_day");
+
+                    b.Property<int?>("InvoiceReminderDaysBefore")
+                        .HasColumnType("integer")
+                        .HasColumnName("invoice_reminder_days_before");
 
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -1736,6 +1813,8 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_organization_settings_bank_bin_account", "bank_bin IS NULL OR bank_account_number IS NOT NULL");
 
                             t.HasCheckConstraint("ck_organization_settings_default_billing_day", "default_billing_day IS NULL OR (default_billing_day BETWEEN 1 AND 28)");
+
+                            t.HasCheckConstraint("ck_organization_settings_invoice_reminder_days_before", "invoice_reminder_days_before IS NULL OR (invoice_reminder_days_before BETWEEN 1 AND 15)");
 
                             t.HasCheckConstraint("ck_organization_settings_late_fee_pair", "(late_fee_type IS NULL) = (late_fee_value IS NULL)");
                         });
@@ -2847,6 +2926,37 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("BoardingHouse.Domain.Tasks.TaskNotice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid>("TaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("task_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_task_notices");
+
+                    b.HasIndex("TaskId", "Kind")
+                        .IsUnique()
+                        .HasDatabaseName("ix_task_notices_task_id_kind");
+
+                    b.ToTable("task_notices", (string)null);
+                });
+
             modelBuilder.Entity("BoardingHouse.Domain.Tasks.TaskStatusHistory", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3262,6 +3372,18 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.Navigation("Invoice");
                 });
 
+            modelBuilder.Entity("BoardingHouse.Domain.Invoicing.InvoiceReminder", b =>
+                {
+                    b.HasOne("BoardingHouse.Domain.Invoicing.Invoice", "Invoice")
+                        .WithMany("Reminders")
+                        .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_invoice_reminders_invoices_invoice_id");
+
+                    b.Navigation("Invoice");
+                });
+
             modelBuilder.Entity("BoardingHouse.Domain.Invoicing.InvoiceStatusHistory", b =>
                 {
                     b.HasOne("BoardingHouse.Domain.Identity.User", null)
@@ -3307,6 +3429,16 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.Navigation("PreviousLease");
 
                     b.Navigation("Room");
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Leasing.LeaseExpiryNotice", b =>
+                {
+                    b.HasOne("BoardingHouse.Domain.Leasing.Lease", null)
+                        .WithMany()
+                        .HasForeignKey("LeaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_lease_expiry_notices_leases_lease_id");
                 });
 
             modelBuilder.Entity("BoardingHouse.Domain.Leasing.LeaseStatusHistory", b =>
@@ -3709,6 +3841,16 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.Navigation("Room");
                 });
 
+            modelBuilder.Entity("BoardingHouse.Domain.Tasks.TaskNotice", b =>
+                {
+                    b.HasOne("BoardingHouse.Domain.Tasks.TaskItem", null)
+                        .WithMany()
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_task_notices_tasks_task_id");
+                });
+
             modelBuilder.Entity("BoardingHouse.Domain.Tasks.TaskStatusHistory", b =>
                 {
                     b.HasOne("BoardingHouse.Domain.Identity.User", null)
@@ -3793,6 +3935,8 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("BoardingHouse.Domain.Invoicing.Invoice", b =>
                 {
                     b.Navigation("Items");
+
+                    b.Navigation("Reminders");
 
                     b.Navigation("StatusHistories");
                 });

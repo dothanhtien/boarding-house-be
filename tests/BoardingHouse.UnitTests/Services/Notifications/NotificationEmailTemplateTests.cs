@@ -15,7 +15,7 @@ public class NotificationEmailTemplateTests
     [Fact]
     public void Build_EncodesWhatPeopleTypedAndKeepsLineBreaks()
     {
-        var email = NotificationEmailTemplate.Build("tenant@example.com", Create("Room <A>", "Line 1\n<b>Line 2</b>"));
+        var email = NotificationEmailTemplate.Build("tenant@example.com", Create("Room <A>", "Line 1\n<b>Line 2</b>"), link: null);
 
         Assert.Equal(("tenant@example.com", "Room <A>"), (email.To, email.Subject));
         Assert.Contains("Room &lt;A&gt;</h2>", email.HtmlBody);
@@ -23,6 +23,17 @@ public class NotificationEmailTemplateTests
     }
 
     [Fact]
-    public void Build_TitleOnly_HasNoEmptyParagraph() =>
-        Assert.DoesNotContain("<p></p>", NotificationEmailTemplate.Build("tenant@example.com", Create("Title", null)).HtmlBody);
+    public void Build_TitleOnly_HasNeitherEmptyParagraphNorButton()
+    {
+        var body = NotificationEmailTemplate.Build("tenant@example.com", Create("Title", null), link: null).HtmlBody;
+
+        Assert.DoesNotContain("<p></p>", body);
+        Assert.DoesNotContain("<a ", body);
+    }
+
+    [Fact]
+    public void Build_WithALink_HasAButton() =>
+        Assert.Contains(
+            "href=\"https://app.test/leases/1\"",
+            NotificationEmailTemplate.Build("tenant@example.com", Create("Title", null), "https://app.test/leases/1").HtmlBody);
 }

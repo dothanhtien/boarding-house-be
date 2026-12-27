@@ -13,6 +13,8 @@ public interface IInvoiceQueries
 
     Task<InvoiceDetailResponse?> GetAsync(Guid id, CancellationToken cancellationToken = default);
 
+    Task<List<InvoiceReminderResponse>> ListRemindersAsync(Guid invoiceId, CancellationToken cancellationToken = default);
+
     Task<List<InvoiceStatusHistoryResponse>> ListStatusHistoriesAsync(
         Guid invoiceId, CancellationToken cancellationToken = default);
 

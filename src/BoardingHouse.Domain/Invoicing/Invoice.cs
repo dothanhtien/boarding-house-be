@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Notifications;
 using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Domain.Payments;
 
@@ -18,6 +19,8 @@ public class Invoice : BaseEntity, IAggregateRoot
     public const string CancelledMessage = "A cancelled invoice cannot take payments";
     public const string AlreadyPaidMessage = "The invoice is already paid";
     public const string NothingLeftToPayMessage = "The invoice has nothing left to pay";
+    public const string NothingToSendMessage = "The invoice is cancelled or has nothing left to pay";
+    public const string NoRecipientMessage = "No tenant of the invoice can receive it";
     public const decimal SettlementTolerance = 1m;
 
     public Guid OrganizationId { get; private set; }
@@ -45,13 +48,23 @@ public class Invoice : BaseEntity, IAggregateRoot
 
     private readonly List<InvoiceItem> _items = [];
     private readonly List<InvoiceStatusHistory> _statusHistories = [];
+    private readonly List<InvoiceReminder> _reminders = [];
 
     public IReadOnlyCollection<InvoiceItem> Items => _items;
     public IReadOnlyCollection<InvoiceStatusHistory> StatusHistories => _statusHistories;
+    public IReadOnlyCollection<InvoiceReminder> Reminders => _reminders;
 
     public decimal RemainingAmount => TotalAmount - PaidAmount;
 
     public bool IsEditable => PaidAmount == 0 && Status is InvoiceStatus.Pending or InvoiceStatus.Overdue;
+
+    // InvoiceFilters.AwaitingSend is its SQL counterpart: change them together
+    public bool IsAwaitingSend => SentAt is null && IsPayable;
+
+    // A fully discounted invoice starts as Pending
+    private bool IsPayable =>
+        Status is InvoiceStatus.Pending or InvoiceStatus.Partial or InvoiceStatus.Overdue
+        && RemainingAmount >= SettlementTolerance;
 
     public InvoiceDetails Details => new(DiscountAmount, DiscountReason, Notes, DueDate);
 
@@ -195,6 +208,11 @@ public class Invoice : BaseEntity, IAggregateRoot
         }
 
         TransitionTo(next, changedBy, now, next == InvoiceStatus.Overdue ? OverdueReason : null);
+        if (next == InvoiceStatus.Overdue)
+        {
+            Raise(new InvoiceBecameOverdue(Id));
+        }
+
         return true;
     }
 
@@ -223,6 +241,28 @@ public class Invoice : BaseEntity, IAggregateRoot
         TransitionTo(InvoiceStatus.Cancelled, changedBy, now, reason.Trim());
     }
 
+    public void Send(
+        IReadOnlyCollection<Guid> recipientIds,
+        IReadOnlyCollection<NotificationChannel> channels,
+        Guid sentBy,
+        DateTimeOffset now)
+    {
+        if (!IsPayable)
+        {
+            throw DomainException.Conflict(NothingToSendMessage);
+        }
+
+        if (recipientIds.Count == 0)
+        {
+            throw DomainException.Conflict(NoRecipientMessage);
+        }
+
+        var isFirstTime = SentAt is null;
+        SentAt ??= now;
+        _reminders.AddRange(channels.Select(channel => new InvoiceReminder(Id, channel, sentBy, now)));
+        Raise(new InvoiceSent(Id, recipientIds, channels, isFirstTime, now));
+    }
+
     public Payment RecordPayment(PaymentDetails details, Guid recordedBy, DateTimeOffset now)
     {
         EnsureCanTakePayment(details.Amount);
@@ -246,7 +286,8 @@ public class Invoice : BaseEntity, IAggregateRoot
         DateOnly today,
         LateFeePolicy lateFee,
         Guid? changedBy,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        Guid? payerUserId = null)
     {
         var paidOnTime = paidOn <= DueDate;
         if (!paidOnTime)
@@ -264,6 +305,7 @@ public class Invoice : BaseEntity, IAggregateRoot
         }
 
         RefreshStatus(today, lateFee, changedBy, now);
+        Raise(new InvoicePaymentApplied(Id, amount, payerUserId));
     }
 
     public void ReversePayment(

@@ -78,7 +78,7 @@ public class LateFeePolicyTests
         settings.Update(
             new OrganizationSettingsDetails(
                 10, new LateFeePolicy(LateFeeType.Fixed, 20_000, 2), VatRate: 8, "123", "VCB", "A", AutoGenerateInvoices: true,
-                BankBin: null),
+                BankBin: null, AutoSendInvoices: false, InvoiceReminderDaysBefore: null),
             actor,
             now);
 
@@ -94,7 +94,8 @@ public class LateFeePolicyTests
 
         Assert.Throws<DomainException>(() => settings.Update(
             new OrganizationSettingsDetails(
-                null, LateFeePolicy.None, VatRate: 101, null, null, null, AutoGenerateInvoices: false, BankBin: null),
+                null, LateFeePolicy.None, VatRate: 101, null, null, null, AutoGenerateInvoices: false, BankBin: null,
+                AutoSendInvoices: false, InvoiceReminderDaysBefore: null),
             Guid.NewGuid(), DateTimeOffset.UtcNow));
     }
 

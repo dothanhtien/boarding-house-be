@@ -1,8 +1,10 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using BoardingHouse.Application.Common;
+using BoardingHouse.Application.DTOs.Invoices;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
+using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services;
 using BoardingHouse.Domain.Common;
@@ -25,6 +27,8 @@ public class InvoiceGeneratorTests
     private readonly Mock<IInvoiceRepository> _invoiceRepository = new();
     private readonly Mock<IInvoiceGenerationRunRepository> _runRepository = new();
     private readonly Mock<IUtilityReadingRepository> _utilityReadingRepository = new();
+    private readonly Mock<IOrganizationSettingsRepository> _settingsRepository = new();
+    private readonly Mock<INotificationRecipientQueries> _recipientQueries = new();
     private readonly Mock<IUnitOfWork> _unitOfWork = new();
     private readonly List<Invoice> _addedInvoices = [];
     private readonly List<InvoiceGenerationRun> _addedRuns = [];
@@ -36,6 +40,13 @@ public class InvoiceGeneratorTests
             .Setup(u => u.ExecuteInTransactionAsync(
                 It.IsAny<Func<CancellationToken, Task<InvoiceGenerationResult>>>(), It.IsAny<CancellationToken>()))
             .Returns((Func<CancellationToken, Task<InvoiceGenerationResult>> operation, CancellationToken ct) => operation(ct));
+        _unitOfWork
+            .Setup(u => u.ExecuteInTransactionAsync(
+                It.IsAny<Func<CancellationToken, Task<bool>>>(), It.IsAny<CancellationToken>()))
+            .Returns((Func<CancellationToken, Task<bool>> operation, CancellationToken ct) => operation(ct));
+        _invoiceRepository
+            .Setup(r => r.GetAggregateForUpdateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid id, CancellationToken _) => _addedInvoices.SingleOrDefault(i => i.Id == id));
         _invoiceRepository
             .Setup(r => r.AddAsync(It.IsAny<Invoice>(), It.IsAny<CancellationToken>()))
             .Callback((Invoice invoice, CancellationToken _) => _addedInvoices.Add(invoice))
@@ -61,7 +72,7 @@ public class InvoiceGeneratorTests
 
         var billingInputLoader = new InvoiceBillingInputLoader(
             _leaseRepository.Object,
-            Mock.Of<IOrganizationSettingsRepository>(),
+            _settingsRepository.Object,
             _utilityReadingRepository.Object,
             _invoiceRepository.Object);
 
@@ -70,7 +81,9 @@ public class InvoiceGeneratorTests
             _roomRepository.Object,
             _invoiceRepository.Object,
             _runRepository.Object,
+            _settingsRepository.Object,
             billingInputLoader,
+            new InvoiceSender(_invoiceRepository.Object, _recipientQueries.Object, _unitOfWork.Object),
             _unitOfWork.Object,
             NullLogger<InvoiceGenerator>.Instance);
     }
@@ -320,5 +333,60 @@ public class InvoiceGeneratorTests
 
         Assert.Empty(_addedRuns);
         _unitOfWork.Verify(u => u.DiscardChanges(), Times.Once);
+    }
+
+    private void EnableAutoSend(Lease lease) =>
+        _settingsRepository
+            .Setup(r => r.GetByOrganizationIdAsync(lease.OrganizationId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(TestEntities.Set(
+                OrganizationSettings.DefaultsFor(lease.OrganizationId), new { AutoSendInvoices = true }));
+
+    [Fact]
+    public async Task GenerateAsync_AutoSendFails_KeepsTheInvoice()
+    {
+        var lease = SetupLease();
+        EnableAutoSend(lease);
+        _recipientQueries
+            .Setup(q => q.ListInvoiceRecipientsAsync(It.IsAny<Guid>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Database gone"));
+
+        var result = await _generator.GenerateAsync(InvoiceDraft.Monthly(lease.Id, June, Today), createdBy: null);
+
+        Assert.IsType<InvoiceGenerationResult.Created>(result);
+        Assert.Null(Assert.Single(_addedInvoices).SentAt);
+    }
+
+    [Fact]
+    public async Task GenerateAsync_RequestAbortedDuringTheAutoSend_StillSendsAndReturnsTheInvoice()
+    {
+        var lease = SetupLease();
+        EnableAutoSend(lease);
+        using var request = new CancellationTokenSource();
+        _recipientQueries
+            .Setup(q => q.ListInvoiceRecipientsAsync(It.IsAny<Guid>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
+            .Returns((Guid _, DateOnly _, CancellationToken ct) =>
+            {
+                request.Cancel();
+                ct.ThrowIfCancellationRequested();
+                return Task.FromResult<List<InvoiceRecipientResponse>>(
+                    [new() { UserId = Guid.NewGuid(), FullName = "Tenant", CanReceiveEmail = false }]);
+            });
+
+        var result = await _generator.GenerateAsync(
+            InvoiceDraft.Monthly(lease.Id, June, Today), createdBy: null, request.Token);
+
+        Assert.IsType<InvoiceGenerationResult.Created>(result);
+        Assert.NotNull(Assert.Single(_addedInvoices).SentAt);
+    }
+
+    [Fact]
+    public async Task GenerateAsync_AutoSendOff_DoesNotLookForRecipients()
+    {
+        var lease = SetupLease();
+
+        await _generator.GenerateAsync(InvoiceDraft.Monthly(lease.Id, June, Today), createdBy: null);
+
+        Assert.Single(_addedInvoices);
+        _recipientQueries.VerifyNoOtherCalls();
     }
 }

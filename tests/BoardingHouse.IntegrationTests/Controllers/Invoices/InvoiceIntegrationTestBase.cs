@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using BoardingHouse.Api.Common;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Domain.Common;
+using BoardingHouse.Domain.Leasing;
 using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Domain.Utilities;
 using BoardingHouse.Domain.Invoicing;
@@ -105,6 +106,48 @@ public abstract class InvoiceIntegrationTestBase(PostgresApiFactory factory)
         }, JsonOptions);
         Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
         return (await createResponse.Content.ReadFromJsonAsync<ApiResponse<LeaseResponse>>(JsonOptions))!.Data!;
+    }
+
+    protected async Task<Guid> GetRepresentativeIdAsync(Guid leaseId)
+    {
+        using var scope = Factory.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<AppDbContext>().LeaseTenants
+            .Where(t => t.LeaseId == leaseId && t.IsRepresentative)
+            .Select(t => t.UserId)
+            .SingleAsync();
+    }
+
+    protected async Task<Guid> AddTenantAsync(
+        Guid leaseId, string fullName, DateOnly? joinedDate = null, DateOnly? leftDate = null)
+    {
+        var (userId, _) = await Factory.RegisterUserAsync(fullName);
+        using var scope = Factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var tenant = new LeaseTenant(leaseId, userId, isRepresentative: false, joinedDate, ActorId);
+        tenant.SetLeftDate(leftDate);
+        context.LeaseTenants.Add(tenant);
+        await context.SaveChangesAsync();
+        return userId;
+    }
+
+    protected async Task<HttpClient> LoginAsUserAsync(Guid userId)
+    {
+        using var scope = Factory.Services.CreateScope();
+        var email = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users
+            .Where(u => u.Id == userId)
+            .Select(u => u.Email!)
+            .SingleAsync();
+        var client = Factory.CreateClient();
+        await client.LoginAsync(email);
+        return client;
+    }
+
+    protected async Task UpdateUserAsync(Guid userId, object values)
+    {
+        using var scope = Factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        TestEntities.Set(await context.Users.SingleAsync(u => u.Id == userId), values);
+        await context.SaveChangesAsync();
     }
 
     protected async Task TerminateAsync(Guid leaseId)

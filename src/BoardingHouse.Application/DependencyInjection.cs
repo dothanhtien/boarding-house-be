@@ -10,6 +10,7 @@ using BoardingHouse.Application.Services.Notifications;
 using BoardingHouse.Application.Services.Storage;
 using BoardingHouse.Application.Services.Tasks;
 using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Invoicing;
 using BoardingHouse.Domain.Leasing;
 using BoardingHouse.Domain.Payments;
 
@@ -52,6 +53,8 @@ public static class DependencyInjection
         services.AddScoped<InvoiceLateFeeResolver>();
         services.AddScoped<IInvoiceGenerator, InvoiceGenerator>();
         services.AddScoped<IInvoiceGenerationService, InvoiceGenerationService>();
+        services.AddScoped<InvoiceSender>();
+        services.AddScoped<IInvoiceSendingService, InvoiceSendingService>();
 
         services.AddScoped<IDomainEventDispatcher, DomainEventDispatcher>();
         services.AddScoped<IDomainEventHandler<PaymentConfirmed>, InvoicePaymentHandler>();
@@ -60,6 +63,9 @@ public static class DependencyInjection
         services.AddScoped<IDomainEventHandler<LeaseEnded>, RoomOccupancyHandler>();
         services.AddScoped<IDomainEventHandler<PasswordChanged>, SessionRevocationHandler>();
         services.AddScoped<IDomainEventHandler<UserDeactivated>, SessionRevocationHandler>();
+        services.AddScoped<IDomainEventHandler<InvoiceSent>, InvoiceNotificationHandler>();
+        services.AddScoped<IDomainEventHandler<InvoiceBecameOverdue>, InvoiceNotificationHandler>();
+        services.AddScoped<IDomainEventHandler<InvoicePaymentApplied>, InvoiceNotificationHandler>();
 
         services.AddScoped<IVietQrService, VietQrService>();
         services.AddScoped<ITenantPortalService, TenantPortalService>();
