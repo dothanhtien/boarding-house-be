@@ -7,10 +7,10 @@ public class VietnameseFormatTests
 {
     public static TheoryData<decimal, string> Amounts => new()
     {
-        { 0m, "0 ₫" },
-        { 500m, "500 ₫" },
-        { 1_234_000.00m, "1.234.000 ₫" },
-        { 1_234_000.50m, "1.234.000,5 ₫" }
+        { 0m, "0 VND" },
+        { 500m, "500 VND" },
+        { 1_234_000.00m, "1.234.000 VND" },
+        { 1_234_000.50m, "1.234.000,5 VND" }
     };
 
     [Theory]

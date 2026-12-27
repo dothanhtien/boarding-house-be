@@ -12,7 +12,7 @@ public static class VietnameseFormat
         NumberDecimalSeparator = ","
     };
 
-    public static string Money(decimal amount) => $"{amount.ToString("#,0.##", Numbers)} ₫";
+    public static string Money(decimal amount) => $"{amount.ToString("#,0.##", Numbers)} VND";
 
     public static string Date(DateOnly date) => date.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
 

@@ -122,7 +122,7 @@ public class InvoiceSendingIntegrationTests(PostgresApiFactory factory) : Invoic
             (n.UserId, n.OrganizationId, n.Audience, n.EntityType, n.EntityId)));
         Assert.StartsWith("Invoice for", notifications[0].Title);
         Assert.StartsWith("Payment reminder: invoice for", notifications[^1].Title);
-        Assert.Contains("3.000.000 ₫", notifications[0].Content);
+        Assert.Contains("3.000.000 VND", notifications[0].Content);
     }
 
     [Fact]

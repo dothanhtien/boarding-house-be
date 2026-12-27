@@ -101,8 +101,8 @@ public class InvoiceNotificationIntegrationTests(PostgresApiFactory factory) : I
         Assert.All(notifications, n =>
         {
             Assert.Equal(NotificationChannel.InApp, n.Channel);
-            Assert.Equal("Payment of 1.000.000 ₫ received", n.Title);
-            Assert.EndsWith(": 2.000.000 ₫ left to pay.", n.Content);
+            Assert.Equal("Payment of 1.000.000 VND received", n.Title);
+            Assert.EndsWith(": 2.000.000 VND left to pay.", n.Content);
         });
     }
 

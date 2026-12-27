@@ -28,7 +28,7 @@ public class InvoiceMessagesTests
         var message = InvoiceMessages.Sent(invoice, Room, isFirstTime: true);
 
         Assert.Equal("Invoice for 12/2026, room 101", message.Title);
-        Assert.Equal("Invoice INV-202612-0001 (Hoa Mai House): 1.234.000 ₫ to pay by 05/01/2027.", message.Content);
+        Assert.Equal("Invoice INV-202612-0001 (Hoa Mai House): 1.234.000 VND to pay by 05/01/2027.", message.Content);
         Assert.Equal(
             (NotificationAudience.Tenant, NotificationEntityTypes.Invoice, (Guid?)invoice.Id),
             (message.Audience, message.EntityType, message.EntityId));
@@ -40,14 +40,14 @@ public class InvoiceMessagesTests
         var message = InvoiceMessages.Sent(NewInvoice(paidAmount: 234_000), Room, isFirstTime: false);
 
         Assert.Equal("Payment reminder: invoice for 12/2026, room 101", message.Title);
-        Assert.Contains("1.000.000 ₫ to pay by", message.Content);
+        Assert.Contains("1.000.000 VND to pay by", message.Content);
     }
 
     [Theory]
-    [InlineData(0, "Invoice INV-202612-0001 (Hoa Mai House) was due on 05/01/2027: 1.234.000 ₫ left to pay.")]
+    [InlineData(0, "Invoice INV-202612-0001 (Hoa Mai House) was due on 05/01/2027: 1.234.000 VND left to pay.")]
     [InlineData(
         50_000,
-        "Invoice INV-202612-0001 (Hoa Mai House) was due on 05/01/2027: 1.234.000 ₫ left to pay (including a late fee of 50.000 ₫).")]
+        "Invoice INV-202612-0001 (Hoa Mai House) was due on 05/01/2027: 1.234.000 VND left to pay (including a late fee of 50.000 VND).")]
     public void Overdue_MentionsTheLateFeeWhenThereIsOne(int lateFee, string expected)
     {
         var message = InvoiceMessages.Overdue(TestEntities.Set(NewInvoice(), new { LateFeeAmount = (decimal)lateFee }), Room);
@@ -61,8 +61,8 @@ public class InvoiceMessagesTests
     {
         var message = InvoiceMessages.PaymentReceived(NewInvoice(paidAmount: 1_000_000), Room, 1_000_000);
 
-        Assert.Equal("Payment of 1.000.000 ₫ received", message.Title);
-        Assert.Equal("Invoice INV-202612-0001 for 12/2026, room 101: 234.000 ₫ left to pay.", message.Content);
+        Assert.Equal("Payment of 1.000.000 VND received", message.Title);
+        Assert.Equal("Invoice INV-202612-0001 for 12/2026, room 101: 234.000 VND left to pay.", message.Content);
     }
 
     [Fact]
