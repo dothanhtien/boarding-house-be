@@ -1,0 +1,8 @@
+using BoardingHouse.Application.DTOs.Invoices;
+
+namespace BoardingHouse.Application.Services;
+
+public interface IInvoiceSendingService
+{
+    Task<List<InvoiceRecipientResponse>> GetRecipientsAsync(Guid invoiceId, CancellationToken cancellationToken = default);
+}

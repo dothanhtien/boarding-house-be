@@ -52,6 +52,7 @@ public static class DependencyInjection
         services.AddScoped<InvoiceLateFeeResolver>();
         services.AddScoped<IInvoiceGenerator, InvoiceGenerator>();
         services.AddScoped<IInvoiceGenerationService, InvoiceGenerationService>();
+        services.AddScoped<IInvoiceSendingService, InvoiceSendingService>();
 
         services.AddScoped<IDomainEventDispatcher, DomainEventDispatcher>();
         services.AddScoped<IDomainEventHandler<PaymentConfirmed>, InvoicePaymentHandler>();
