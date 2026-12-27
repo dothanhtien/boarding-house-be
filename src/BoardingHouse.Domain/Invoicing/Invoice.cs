@@ -205,6 +205,11 @@ public class Invoice : BaseEntity, IAggregateRoot
         }
 
         TransitionTo(next, changedBy, now, next == InvoiceStatus.Overdue ? OverdueReason : null);
+        if (next == InvoiceStatus.Overdue)
+        {
+            Raise(new InvoiceBecameOverdue(Id));
+        }
+
         return true;
     }
 
@@ -278,7 +283,8 @@ public class Invoice : BaseEntity, IAggregateRoot
         DateOnly today,
         LateFeePolicy lateFee,
         Guid? changedBy,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        Guid? payerUserId = null)
     {
         var paidOnTime = paidOn <= DueDate;
         if (!paidOnTime)
@@ -296,6 +302,7 @@ public class Invoice : BaseEntity, IAggregateRoot
         }
 
         RefreshStatus(today, lateFee, changedBy, now);
+        Raise(new InvoicePaymentApplied(Id, amount, payerUserId));
     }
 
     public void ReversePayment(

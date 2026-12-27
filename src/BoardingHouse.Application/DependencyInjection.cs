@@ -64,6 +64,8 @@ public static class DependencyInjection
         services.AddScoped<IDomainEventHandler<PasswordChanged>, SessionRevocationHandler>();
         services.AddScoped<IDomainEventHandler<UserDeactivated>, SessionRevocationHandler>();
         services.AddScoped<IDomainEventHandler<InvoiceSent>, InvoiceNotificationHandler>();
+        services.AddScoped<IDomainEventHandler<InvoiceBecameOverdue>, InvoiceNotificationHandler>();
+        services.AddScoped<IDomainEventHandler<InvoicePaymentApplied>, InvoiceNotificationHandler>();
 
         services.AddScoped<IVietQrService, VietQrService>();
         services.AddScoped<ITenantPortalService, TenantPortalService>();

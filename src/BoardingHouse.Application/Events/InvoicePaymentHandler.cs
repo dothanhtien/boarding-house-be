@@ -26,7 +26,8 @@ public class InvoicePaymentHandler(
             DateOnly.FromDateTime(domainEvent.ConfirmedAt.UtcDateTime),
             await lateFeeResolver.ResolveAsync(invoice, cancellationToken),
             domainEvent.ConfirmedBy,
-            domainEvent.ConfirmedAt);
+            domainEvent.ConfirmedAt,
+            domainEvent.PayerUserId);
     }
 
     public async Task HandleAsync(PaymentVoided domainEvent, CancellationToken cancellationToken)

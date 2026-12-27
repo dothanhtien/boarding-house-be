@@ -8,7 +8,8 @@ public sealed record PaymentConfirmed(
     decimal Amount,
     DateTimeOffset PaymentDate,
     Guid? ConfirmedBy,
-    DateTimeOffset ConfirmedAt) : IDomainEvent;
+    DateTimeOffset ConfirmedAt,
+    Guid? PayerUserId = null) : IDomainEvent;
 
 public sealed record PaymentVoided(
     Guid PaymentId,

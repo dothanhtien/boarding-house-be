@@ -11,5 +11,7 @@ public interface INotificationRecipientQueries
     Task<List<InvoiceRecipientResponse>> ListInvoiceRecipientsAsync(
         Guid invoiceId, DateOnly today, CancellationToken cancellationToken = default);
 
+    Task<List<Guid>> ListRepresentativeIdsAsync(Guid leaseId, CancellationToken cancellationToken = default);
+
     Task<NotificationRoom> GetRoomOfLeaseAsync(Guid leaseId, CancellationToken cancellationToken = default);
 }

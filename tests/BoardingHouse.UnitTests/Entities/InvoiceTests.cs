@@ -1515,4 +1515,28 @@ public class InvoiceTests
         Assert.True(invoice.IsAwaitingSend);
         Assert.Empty(invoice.Reminders);
     }
+
+    [Fact]
+    public void RefreshStatus_RaisesTheOverdueEventOnlyWhenItBecomesOverdue()
+    {
+        var invoice = Create();
+
+        invoice.RefreshStatus(InvoiceDueDate, LateFeePolicy.None, changedBy: null, Later);
+        Assert.Empty(invoice.PullDomainEvents());
+
+        invoice.RefreshStatus(InvoiceDueDate.AddDays(1), LateFeePolicy.None, changedBy: null, Later);
+        invoice.RefreshStatus(InvoiceDueDate.AddDays(2), LateFeePolicy.None, changedBy: null, Later);
+        Assert.Equal(new InvoiceBecameOverdue(invoice.Id), Assert.Single(invoice.PullDomainEvents()));
+    }
+
+    [Fact]
+    public void ApplyPayment_RaisesItsEventWithThePayer()
+    {
+        var invoice = Create();
+        var payerId = Guid.NewGuid();
+
+        invoice.ApplyPayment(1_000_000, InvoiceDueDate, 0, InvoiceDueDate, LateFeePolicy.None, ActorId, Later, payerId);
+
+        Assert.Equal(new InvoicePaymentApplied(invoice.Id, 1_000_000, payerId), Assert.Single(invoice.PullDomainEvents()));
+    }
 }

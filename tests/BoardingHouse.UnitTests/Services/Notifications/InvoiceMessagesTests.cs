@@ -42,4 +42,36 @@ public class InvoiceMessagesTests
         Assert.Equal("Payment reminder: invoice for 12/2026, room 101", message.Title);
         Assert.Contains("1.000.000 ₫ to pay by", message.Content);
     }
+
+    [Theory]
+    [InlineData(0, "Invoice INV-202612-0001 (Hoa Mai House) was due on 05/01/2027: 1.234.000 ₫ left to pay.")]
+    [InlineData(
+        50_000,
+        "Invoice INV-202612-0001 (Hoa Mai House) was due on 05/01/2027: 1.234.000 ₫ left to pay (including a late fee of 50.000 ₫).")]
+    public void Overdue_MentionsTheLateFeeWhenThereIsOne(int lateFee, string expected)
+    {
+        var message = InvoiceMessages.Overdue(TestEntities.Set(NewInvoice(), new { LateFeeAmount = (decimal)lateFee }), Room);
+
+        Assert.Equal("Overdue invoice for 12/2026, room 101", message.Title);
+        Assert.Equal(expected, message.Content);
+    }
+
+    [Fact]
+    public void PaymentReceived_SaysWhatIsLeft()
+    {
+        var message = InvoiceMessages.PaymentReceived(NewInvoice(paidAmount: 1_000_000), Room, 1_000_000);
+
+        Assert.Equal("Payment of 1.000.000 ₫ received", message.Title);
+        Assert.Equal("Invoice INV-202612-0001 for 12/2026, room 101: 234.000 ₫ left to pay.", message.Content);
+    }
+
+    [Fact]
+    public void PaymentReceived_InFull()
+    {
+        var invoice = TestEntities.Set(NewInvoice(paidAmount: 1_234_000), new { Status = InvoiceStatus.Paid });
+
+        Assert.Equal(
+            "Invoice INV-202612-0001 for 12/2026, room 101: fully paid.",
+            InvoiceMessages.PaymentReceived(invoice, Room, 1_234_000).Content);
+    }
 }
