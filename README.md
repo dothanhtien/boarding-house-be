@@ -413,8 +413,22 @@ Gmail, 15 minutes when it throttles or cannot be reached. With `Email:Mode = Dis
 it is turned back on. Only a verified email, or one entered by staff, gets any; with `Auth:RequireEmailVerification =
 false`, a self-registered email gets them without being verified.
 
+Invoices and leases get a "View details" button that opens the frontend:
+
+| Setting | Env var | Default | Notes |
+| --- | --- | --- | --- |
+| `App:PortalBaseUrl` | `APP_PORTAL_BASE_URL` | `http://localhost:3000` in `Development` | Root of the frontend: absolute `https` URL (`http` only on localhost). Required unless `Email:Mode = Disabled`. |
+
 A user reads their in-app notifications, of every organization, through `/api/me/notifications` (`GET`, `GET
 unread-count`, `POST {id}/read`, `POST read-all`).
+
+### Sending invoices
+
+An invoice is sent by hand (`POST /api/invoices/{id}/send`), for a property and month at once (`POST
+/api/properties/{propertyId}/invoices/send`, only those never sent), or when it is created if the organization turned on
+`autoSendInvoices`. It goes to the tenants who can open it in the portal and still live there, else to the last ones who
+left (`GET /api/invoices/{id}/recipients`); when nobody can receive it, it stays unsent (`409` by hand). `sentAt` is the
+first send; every send is in `GET /api/invoices/{id}/reminders`.
 
 ## Email verification
 
