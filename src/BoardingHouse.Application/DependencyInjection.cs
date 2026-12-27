@@ -91,6 +91,7 @@ public static class DependencyInjection
         services.AddScoped<DispatchPendingNotificationsJob>();
         services.AddScoped<PurgeOldNotificationsJob>();
         services.AddScoped<RemindUpcomingInvoicesJob>();
+        services.AddScoped<NotifyExpiringLeasesJob>();
 
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
 

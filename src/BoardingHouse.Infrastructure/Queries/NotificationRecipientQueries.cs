@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using BoardingHouse.Application.Common;
 using BoardingHouse.Application.DTOs.Invoices;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Infrastructure.Persistence;
@@ -49,6 +50,26 @@ public class NotificationRecipientQueries(AppDbContext context) : INotificationR
                 user => user.Id,
                 (_, user) => user.Id)
             .Distinct()
+            .ToListAsync(cancellationToken);
+
+    public Task<List<Guid>> ListRepresentativeIdsAsync(Guid leaseId, CancellationToken cancellationToken = default) =>
+        context.LeaseTenants
+            .IgnoreQueryFilters()
+            .Where(t => t.LeaseId == leaseId
+                && t.DeletedAt == null
+                && t.IsRepresentative
+                && t.User!.DeletedAt == null
+                && t.User.IsActive)
+            .Select(t => t.UserId)
+            .ToListAsync(cancellationToken);
+
+    public Task<List<Guid>> ListOrganizationAdminIdsAsync(Guid organizationId, CancellationToken cancellationToken = default) =>
+        context.OrganizationMembers
+            .Where(m => m.OrganizationId == organizationId
+                && m.Role!.Slug == RoleSlugs.OrganizationAdmin
+                && m.Role.IsActive
+                && m.User!.IsActive)
+            .Select(m => m.UserId)
             .ToListAsync(cancellationToken);
 
     // A deleted room or property still names the lease it was rented under
