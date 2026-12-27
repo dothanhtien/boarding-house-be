@@ -25,8 +25,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<InvoiceGenerationRun> InvoiceGenerationRuns => Set<InvoiceGenerationRun>();
     public DbSet<InvoiceItem> InvoiceItems => Set<InvoiceItem>();
     public DbSet<InvoiceNumberSequence> InvoiceNumberSequences => Set<InvoiceNumberSequence>();
+    public DbSet<InvoiceReminder> InvoiceReminders => Set<InvoiceReminder>();
     public DbSet<InvoiceStatusHistory> InvoiceStatusHistories => Set<InvoiceStatusHistory>();
     public DbSet<Lease> Leases => Set<Lease>();
+    public DbSet<LeaseExpiryNotice> LeaseExpiryNotices => Set<LeaseExpiryNotice>();
     public DbSet<LeaseStatusHistory> LeaseStatusHistories => Set<LeaseStatusHistory>();
     public DbSet<LeaseTenant> LeaseTenants => Set<LeaseTenant>();
     public DbSet<LeaseUtilityService> LeaseUtilityServices => Set<LeaseUtilityService>();
@@ -54,6 +56,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<RoomAssetConditionHistoryMedia> RoomAssetConditionHistoryMedia => Set<RoomAssetConditionHistoryMedia>();
     public DbSet<RoomMedia> RoomMedia => Set<RoomMedia>();
     public DbSet<TaskItem> Tasks => Set<TaskItem>();
+    public DbSet<TaskNotice> TaskNotices => Set<TaskNotice>();
     public DbSet<TaskStatusHistory> TaskStatusHistories => Set<TaskStatusHistory>();
     public DbSet<TenantProfile> TenantProfiles => Set<TenantProfile>();
     public DbSet<User> Users => Set<User>();

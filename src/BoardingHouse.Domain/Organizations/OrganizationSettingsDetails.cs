@@ -8,4 +8,6 @@ public sealed record OrganizationSettingsDetails(
     string? BankName,
     string? BankAccountName,
     bool AutoGenerateInvoices,
-    string? BankBin);
+    string? BankBin,
+    bool AutoSendInvoices,
+    int? InvoiceReminderDaysBefore);

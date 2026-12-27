@@ -45,9 +45,11 @@ public class Invoice : BaseEntity, IAggregateRoot
 
     private readonly List<InvoiceItem> _items = [];
     private readonly List<InvoiceStatusHistory> _statusHistories = [];
+    private readonly List<InvoiceReminder> _reminders = [];
 
     public IReadOnlyCollection<InvoiceItem> Items => _items;
     public IReadOnlyCollection<InvoiceStatusHistory> StatusHistories => _statusHistories;
+    public IReadOnlyCollection<InvoiceReminder> Reminders => _reminders;
 
     public decimal RemainingAmount => TotalAmount - PaidAmount;
 
