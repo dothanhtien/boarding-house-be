@@ -38,6 +38,16 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                 name: "ix_task_notices_task_id_kind_due_date",
                 table: "task_notices");
 
+            // The old index allows one notice per task and kind: keep the one of the latest due date
+            migrationBuilder.Sql(
+                """
+                DELETE FROM task_notices older
+                USING task_notices newer
+                WHERE older.task_id = newer.task_id
+                  AND older.kind = newer.kind
+                  AND older.due_date < newer.due_date;
+                """);
+
             migrationBuilder.DropColumn(
                 name: "due_date",
                 table: "task_notices");
