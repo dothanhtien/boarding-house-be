@@ -13,10 +13,15 @@ public sealed class MessageDispatcher(
     IOptions<EmailOptions> emailOptions,
     ILogger<MessageDispatcher> logger) : IMessageDispatcher
 {
+    public const string LogFailedError = "The simulated mail could not be logged";
     public const string CancelledError = "Cancelled before the provider confirmed the mail: delivery unknown";
 
     public async Task<MessageDeliveryResult> SendEmailAsync(
-        OutgoingEmail email, MessageKind kind, Guid? userId, CancellationToken cancellationToken = default)
+        OutgoingEmail email,
+        MessageKind kind,
+        Guid? userId,
+        Guid? notificationId = null,
+        CancellationToken cancellationToken = default)
     {
         // A rolled-back transaction would erase the log of a mail that did leave
         if (unitOfWork.HasActiveTransaction)
@@ -45,14 +50,15 @@ public sealed class MessageDispatcher(
             options.From,
             email.Subject,
             email.HtmlBody,
-            MessageBodyFormat.Html);
+            MessageBodyFormat.Html,
+            NotificationId: notificationId);
 
         if (options.Mode == EmailMode.DryRun)
         {
             logger.LogInformation("Email simulated ({Kind}) to {Recipient}: {Subject}", kind, email.To, email.Subject);
             return await RecordAsync(MessageDelivery.Simulated(envelope, attemptedAt, DateTimeOffset.UtcNow))
                 ? MessageDeliveryResult.Sent
-                : MessageDeliveryResult.Failed;
+                : MessageDeliveryResult.Failed(LogFailedError);
         }
 
         if (options.IsRedirecting)
@@ -78,7 +84,9 @@ public sealed class MessageDispatcher(
             logger.LogWarning(ex, "Sending {Kind} email to {Recipient} failed", kind, email.To);
             var error = string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message;
             await RecordAsync(MessageDelivery.Failed(envelope, error, attemptedAt, DateTimeOffset.UtcNow));
-            return MessageDeliveryResult.Failed;
+            return ex is EmailProviderUnavailableException unavailable
+                ? MessageDeliveryResult.ProviderUnavailable(error, unavailable.RetryAfter)
+                : MessageDeliveryResult.Failed(error);
         }
     }
 

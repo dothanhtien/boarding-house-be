@@ -83,7 +83,7 @@ public class EmailVerificationService(
     {
         var link = EmailLinkLayout.BuildLink(options.Value.LinkUrl, email.Token);
         var result = await messageDispatcher.SendEmailAsync(
-            EmailVerificationTemplates.Build(email, link), email.Kind, email.UserId, cancellationToken);
+            EmailVerificationTemplates.Build(email, link), email.Kind, email.UserId, cancellationToken: cancellationToken);
 
         if (result != MessageDeliveryResult.Sent)
         {

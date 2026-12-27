@@ -18,6 +18,8 @@ public class User : BaseEntity, IAggregateRoot
 
     public bool IsAwaitingEmailVerification => EmailVerificationRequired && EmailVerifiedAt is null;
 
+    public bool CanReceiveEmail => Email is not null && !IsAwaitingEmailVerification;
+
     public IReadOnlyCollection<UserRole> UserRoles { get; private set; } = new List<UserRole>();
     public IReadOnlyCollection<OrganizationMember> OrganizationMembers { get; private set; } = new List<OrganizationMember>();
 

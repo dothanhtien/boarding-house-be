@@ -15,6 +15,10 @@ public sealed class SmtpEmailSender(IOptions<EmailOptions> emailOptions, IOption
     public const string OriginalRecipientHeader = "X-Original-To";
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
+    // Gmail blocks an account over its daily limit for up to 24 hours
+    public static readonly TimeSpan DailyLimitDelay = TimeSpan.FromDays(1);
+    public static readonly TimeSpan ThrottleDelay = TimeSpan.FromMinutes(15);
+
     public async Task<string?> SendAsync(OutgoingEmail email, CancellationToken cancellationToken = default)
     {
         var message = BuildMessage(email, emailOptions.Value);
@@ -22,13 +26,32 @@ public sealed class SmtpEmailSender(IOptions<EmailOptions> emailOptions, IOption
 
         // One connection per mail: a few mails an hour do not justify pooling a connection Gmail drops when idle
         using var client = new SmtpClient { Timeout = (int)Timeout.TotalMilliseconds };
-        await client.ConnectAsync(smtp.Host, smtp.Port, ToSocketOptions(smtp.Security), cancellationToken);
-        if (smtp.Username is { Length: > 0 } username)
+        try
         {
-            await client.AuthenticateAsync(username, smtp.Password ?? "", cancellationToken);
+            await client.ConnectAsync(smtp.Host, smtp.Port, ToSocketOptions(smtp.Security), cancellationToken);
+            if (smtp.Username is { Length: > 0 } username)
+            {
+                await client.AuthenticateAsync(username, smtp.Password ?? "", cancellationToken);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The mail was not offered yet: the failure says nothing about it
+            throw new EmailProviderUnavailableException(ex.Message, IsDailyLimit(ex) ? DailyLimitDelay : ThrottleDelay, ex);
         }
 
-        await client.SendAsync(new SendRequest(message), cancellationToken);
+        try
+        {
+            await client.SendAsync(new SendRequest(message), cancellationToken);
+        }
+        catch (SmtpCommandException ex) when (IsDailyLimit(ex))
+        {
+            throw new EmailProviderUnavailableException(ex.Message, DailyLimitDelay, ex);
+        }
+        catch (SmtpCommandException ex) when (IsThrottled(ex))
+        {
+            throw new EmailProviderUnavailableException(ex.Message, ThrottleDelay, ex);
+        }
 
         try
         {
@@ -41,6 +64,12 @@ public sealed class SmtpEmailSender(IOptions<EmailOptions> emailOptions, IOption
 
         return message.MessageId;
     }
+
+    // Gmail: "550 5.4.5 Daily user sending limit exceeded"
+    private static bool IsDailyLimit(Exception exception) => exception.Message.Contains("5.4.5", StringComparison.Ordinal);
+
+    // Gmail: "421 4.7.0 Try again later"
+    private static bool IsThrottled(SmtpCommandException exception) => (int)exception.StatusCode == 421;
 
     public static MimeMessage BuildMessage(OutgoingEmail email, EmailOptions options)
     {

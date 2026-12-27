@@ -49,10 +49,7 @@ try
 
     app.UseForwardedHeaders();
 
-    app.UseExceptionHandler();
-
     app.UseMiddleware<CorrelationIdMiddleware>();
-    app.UseMiddleware<CurrentOrganizationMiddleware>();
 
     app.UseSerilogRequestLogging(options =>
     {
@@ -65,6 +62,10 @@ try
             diagnosticContext.Set("CorrelationId", httpContext.Items["CorrelationId"]);
         };
     });
+
+    app.UseExceptionHandler();
+
+    app.UseMiddleware<CurrentOrganizationMiddleware>();
 
     if (app.Environment.IsDevelopment())
     {

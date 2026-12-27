@@ -93,6 +93,7 @@ public static class DependencyInjection
         services.AddScoped<ITaskRepository, TaskRepository>();
         services.AddScoped<IDepositReturnRepository, DepositReturnRepository>();
         services.AddScoped<IMessageDeliveryRepository, MessageDeliveryRepository>();
+        services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<IEmailVerificationTokenRepository, EmailVerificationTokenRepository>();
         services.AddScoped<IPasswordResetTokenRepository, PasswordResetTokenRepository>();
 
@@ -110,6 +111,7 @@ public static class DependencyInjection
         services.AddScoped<IRoleQueries, RoleQueries>();
         services.AddScoped<ITaskQueries, TaskQueries>();
         services.AddScoped<IDepositReturnQueries, DepositReturnQueries>();
+        services.AddScoped<INotificationQueries, NotificationQueries>();
 
         services.AddScoped<ITaskProvider, MissingUtilityReadingTaskProvider>();
         services.AddScoped<ITaskProvider, OverdueInvoiceTaskProvider>();

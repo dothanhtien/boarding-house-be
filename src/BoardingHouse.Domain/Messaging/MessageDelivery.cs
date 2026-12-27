@@ -11,6 +11,7 @@ public class MessageDelivery : Entity, IAggregateRoot
     public const int ErrorMaxLength = 1000;
 
     public Guid? UserId { get; private set; }
+    public Guid? NotificationId { get; private set; }
     public MessageChannel Channel { get; private set; }
     public MessageKind Kind { get; private set; }
     public string Recipient { get; private set; } = null!;
@@ -61,6 +62,7 @@ public class MessageDelivery : Entity, IAggregateRoot
         return new MessageDelivery
         {
             UserId = envelope.UserId,
+            NotificationId = envelope.NotificationId,
             Channel = envelope.Channel,
             Kind = envelope.Kind,
             Recipient = Truncate(envelope.Recipient, RecipientMaxLength)!,

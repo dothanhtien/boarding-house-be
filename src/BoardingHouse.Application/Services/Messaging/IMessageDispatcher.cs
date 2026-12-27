@@ -3,13 +3,14 @@ using BoardingHouse.Domain.Messaging;
 
 namespace BoardingHouse.Application.Services.Messaging;
 
-/// <summary>
-/// The only way to send a message: applies the channel's mode and redirect, then logs the attempt in
-/// <c>message_deliveries</c>. Call it after the business commit, outside any transaction; it never throws for a
-/// provider failure.
-/// </summary>
+// Call it after the business commit, outside any transaction.
+// A provider failure is returned, never thrown: check the result
 public interface IMessageDispatcher
 {
     Task<MessageDeliveryResult> SendEmailAsync(
-        OutgoingEmail email, MessageKind kind, Guid? userId, CancellationToken cancellationToken = default);
+        OutgoingEmail email,
+        MessageKind kind,
+        Guid? userId,
+        Guid? notificationId = null,
+        CancellationToken cancellationToken = default);
 }

@@ -52,7 +52,7 @@ public class MessageDispatcherTests(PostgresApiFactory factory) : IClassFixture<
 
         var result = await SendAsync(factory, Email);
 
-        Assert.Equal(MessageDeliveryResult.Failed, result);
+        Assert.Equal(MessageDeliveryResult.Failed("5.7.8 Username and Password not accepted"), result);
         var delivery = Assert.Single(await ListDeliveriesAsync(factory));
         Assert.Equal(MessageDeliveryStatus.Failed, delivery.Status);
         Assert.Equal("5.7.8 Username and Password not accepted", delivery.Error);
