@@ -1,6 +1,7 @@
 using System.Net;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.DTOs.Invoices;
 using BoardingHouse.Application.Jobs;
 using BoardingHouse.Application.Services;
@@ -199,5 +200,28 @@ public class InvoiceSendingIntegrationTests(PostgresApiFactory factory) : Invoic
         var (otherClient, _) = await Factory.CreateOtherOrganizationMemberClientAsync();
 
         Assert.Equal(HttpStatusCode.NotFound, (await otherClient.GetAsync($"/api/invoices/{invoice.Id}/reminders")).StatusCode);
+    }
+
+    [Fact]
+    public async Task List_AwaitingSend_ReturnsTheUnsentInvoicesWithSomethingToPay()
+    {
+        var waiting = new List<Guid>();
+        foreach (var status in Enum.GetValues<InvoiceStatus>())
+        {
+            var roomId = await Client.CreateRoomAsync(PropertyId, $"2{(int)status}");
+            var invoice = await CreateOkAsync(Request((await CreateActiveLeaseAsync(roomId: roomId)).Id));
+            await SetInvoiceStateAsync(invoice.Id, status);
+            if (status is not (InvoiceStatus.Paid or InvoiceStatus.Cancelled))
+            {
+                waiting.Add(invoice.Id);
+            }
+        }
+
+        await SendOkAsync((await CreateEditableInvoiceAsync()).Id);
+
+        var page = await ReadDataAsync<PagedResult<InvoiceResponse>>(
+            await Client.GetAsync($"/api/invoices?organizationId={OrganizationId}&awaitingSend=true"));
+
+        Assert.Equal(waiting.Order(), page.Items.Select(i => i.Id).Order());
     }
 }

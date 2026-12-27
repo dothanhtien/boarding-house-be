@@ -88,6 +88,11 @@ public class InvoiceQueries(AppDbContext context) : IInvoiceQueries
             invoices = invoices.Where(i => i.Status == query.Status);
         }
 
+        if (query.AwaitingSend)
+        {
+            invoices = invoices.Where(InvoiceFilters.AwaitingSend);
+        }
+
         if (query.BillingMonth is { } firstDay)
         {
             var month = BillingMonth.FromFirstDay(firstDay);
