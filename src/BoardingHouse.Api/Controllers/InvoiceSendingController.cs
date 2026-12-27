@@ -20,4 +20,12 @@ public class InvoiceSendingController(IInvoiceSendingService invoiceSendingServi
         var recipients = await invoiceSendingService.GetRecipientsAsync(id, cancellationToken);
         return Ok(new ApiResponse<List<InvoiceRecipientResponse>> { Data = recipients });
     }
+
+    [HttpPost("api/invoices/{id:guid}/send")]
+    [RequireOrganizationScopedPermission(PermissionResources.Invoice, PermissionActions.Update)]
+    public async Task<ActionResult<ApiResponse<InvoiceDetailResponse>>> Send(Guid id, CancellationToken cancellationToken)
+    {
+        var invoice = await invoiceSendingService.SendAsync(id, cancellationToken);
+        return Ok(new ApiResponse<InvoiceDetailResponse> { Data = invoice });
+    }
 }

@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Notifications;
 using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Domain.Payments;
 
@@ -18,6 +19,8 @@ public class Invoice : BaseEntity, IAggregateRoot
     public const string CancelledMessage = "A cancelled invoice cannot take payments";
     public const string AlreadyPaidMessage = "The invoice is already paid";
     public const string NothingLeftToPayMessage = "The invoice has nothing left to pay";
+    public const string NothingToSendMessage = "A paid or cancelled invoice cannot be sent";
+    public const string NoRecipientMessage = "No tenant of the invoice can receive it";
     public const decimal SettlementTolerance = 1m;
 
     public Guid OrganizationId { get; private set; }
@@ -54,6 +57,11 @@ public class Invoice : BaseEntity, IAggregateRoot
     public decimal RemainingAmount => TotalAmount - PaidAmount;
 
     public bool IsEditable => PaidAmount == 0 && Status is InvoiceStatus.Pending or InvoiceStatus.Overdue;
+
+    // InvoiceFilters.AwaitingSend is its SQL counterpart: change them together
+    public bool IsAwaitingSend => SentAt is null && IsPayable;
+
+    private bool IsPayable => Status is InvoiceStatus.Pending or InvoiceStatus.Partial or InvoiceStatus.Overdue;
 
     public InvoiceDetails Details => new(DiscountAmount, DiscountReason, Notes, DueDate);
 
@@ -223,6 +231,28 @@ public class Invoice : BaseEntity, IAggregateRoot
         }
 
         TransitionTo(InvoiceStatus.Cancelled, changedBy, now, reason.Trim());
+    }
+
+    public void Send(
+        IReadOnlyCollection<Guid> recipientIds,
+        IReadOnlyCollection<NotificationChannel> channels,
+        Guid sentBy,
+        DateTimeOffset now)
+    {
+        if (!IsPayable)
+        {
+            throw DomainException.Conflict(NothingToSendMessage);
+        }
+
+        if (recipientIds.Count == 0)
+        {
+            throw DomainException.Conflict(NoRecipientMessage);
+        }
+
+        var isFirstTime = SentAt is null;
+        SentAt ??= now;
+        _reminders.AddRange(channels.Select(channel => new InvoiceReminder(Id, channel, sentBy, now)));
+        Raise(new InvoiceSent(Id, recipientIds, channels, isFirstTime, now));
     }
 
     public Payment RecordPayment(PaymentDetails details, Guid recordedBy, DateTimeOffset now)

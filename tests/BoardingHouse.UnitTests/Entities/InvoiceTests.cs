@@ -1,4 +1,5 @@
 using BoardingHouse.Domain.Common;
+using BoardingHouse.Domain.Notifications;
 using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Domain.Payments;
 using BoardingHouse.Domain.Invoicing;
@@ -1469,5 +1470,49 @@ public class InvoiceTests
 
         Assert.Equal(DomainErrorKind.Conflict, ex.Kind);
         Assert.Equal(Invoice.NothingLeftToPayMessage, ex.Message);
+    }
+
+    private static readonly NotificationChannel[] BothChannels = [NotificationChannel.InApp, NotificationChannel.Email];
+
+    [Fact]
+    public void Send_KeepsEverySendAndTheFirstDate()
+    {
+        var invoice = Create();
+        Guid[] recipients = [Guid.NewGuid()];
+        Assert.True(invoice.IsAwaitingSend);
+
+        invoice.Send(recipients, BothChannels, ActorId, Now);
+        invoice.Send(recipients, [NotificationChannel.InApp], ActorId, Now.AddDays(1));
+
+        Assert.Equal((Now, false), (invoice.SentAt, invoice.IsAwaitingSend));
+        Assert.Equal(
+            [(NotificationChannel.InApp, Now), (NotificationChannel.Email, Now), (NotificationChannel.InApp, Now.AddDays(1))],
+            invoice.Reminders.Select(r => (r.Channel, r.CreatedAt)));
+        Assert.Equal([true, false], invoice.PullDomainEvents().OfType<InvoiceSent>().Select(e => e.IsFirstTime));
+    }
+
+    [Theory]
+    [InlineData(InvoiceStatus.Paid)]
+    [InlineData(InvoiceStatus.Cancelled)]
+    public void Send_NothingLeftToPay_ThrowsConflict(InvoiceStatus status)
+    {
+        var invoice = TestEntities.Set(Create(), new { Status = status });
+
+        var ex = Assert.Throws<DomainException>(() => invoice.Send([Guid.NewGuid()], BothChannels, ActorId, Now));
+
+        Assert.Equal((DomainErrorKind.Conflict, Invoice.NothingToSendMessage), (ex.Kind, ex.Message));
+        Assert.False(invoice.IsAwaitingSend);
+    }
+
+    [Fact]
+    public void Send_WithoutRecipient_ThrowsConflictAndStaysUnsent()
+    {
+        var invoice = Create();
+
+        var ex = Assert.Throws<DomainException>(() => invoice.Send([], BothChannels, ActorId, Now));
+
+        Assert.Equal((DomainErrorKind.Conflict, Invoice.NoRecipientMessage), (ex.Kind, ex.Message));
+        Assert.True(invoice.IsAwaitingSend);
+        Assert.Empty(invoice.Reminders);
     }
 }

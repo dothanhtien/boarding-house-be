@@ -38,4 +38,12 @@ public class NotificationRecipientQueries(AppDbContext context) : INotificationR
             })
             .ToList();
     }
+
+    // A deleted room or property still names the lease it was rented under
+    public Task<NotificationRoom> GetRoomOfLeaseAsync(Guid leaseId, CancellationToken cancellationToken = default) =>
+        context.Leases
+            .IgnoreQueryFilters()
+            .Where(l => l.Id == leaseId)
+            .Select(l => new NotificationRoom(l.Room!.RoomNumber, l.Room.Property!.Name))
+            .SingleAsync(cancellationToken);
 }
