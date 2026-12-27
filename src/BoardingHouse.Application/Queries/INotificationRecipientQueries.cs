@@ -20,4 +20,6 @@ public interface INotificationRecipientQueries
     Task<List<Guid>> ListOrganizationAdminIdsAsync(Guid organizationId, CancellationToken cancellationToken = default);
 
     Task<NotificationRoom> GetRoomOfLeaseAsync(Guid leaseId, CancellationToken cancellationToken = default);
+
+    Task<NotificationRoom> GetRoomAsync(Guid roomId, CancellationToken cancellationToken = default);
 }

@@ -97,6 +97,7 @@ public class TaskItem : BaseEntity, IAggregateRoot
         task.SetTitle(title);
         task.SetDescription(description);
         task._statusHistories.Add(new TaskStatusHistory(task.Id, null, TaskItemStatus.Open, null, createdBy, now));
+        task.RaiseIfAssigned(previousAssigneeId: null, createdBy);
         return task;
     }
 
@@ -132,7 +133,7 @@ public class TaskItem : BaseEntity, IAggregateRoot
         Apply(details);
     }
 
-    public void Update(TaskEdit edit, DateOnly today)
+    public void Update(TaskEdit edit, Guid editedBy, DateOnly today)
     {
         EnsureOpen();
 
@@ -151,8 +152,10 @@ public class TaskItem : BaseEntity, IAggregateRoot
         SetDescription(edit.Description);
         DueDate = edit.DueDate;
         Priority = edit.Priority;
+        var previousAssigneeId = AssigneeId;
         AssigneeId = edit.AssigneeId;
         SnoozedUntil = edit.SnoozedUntil;
+        RaiseIfAssigned(previousAssigneeId, editedBy);
     }
 
     public void Start(Guid changedBy, DateTimeOffset now)
@@ -202,6 +205,14 @@ public class TaskItem : BaseEntity, IAggregateRoot
 
         EnsureOpen();
         ChangeStatus(TaskItemStatus.Resolved, null, null, now);
+    }
+
+    private void RaiseIfAssigned(Guid? previousAssigneeId, Guid assignedBy)
+    {
+        if (AssigneeId is { } assigneeId && assigneeId != previousAssigneeId && assigneeId != assignedBy)
+        {
+            Raise(new TaskAssigned(this, assigneeId));
+        }
     }
 
     private void Apply(TaskSystemDetails details)

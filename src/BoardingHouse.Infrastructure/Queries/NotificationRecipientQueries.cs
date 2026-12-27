@@ -79,4 +79,11 @@ public class NotificationRecipientQueries(AppDbContext context) : INotificationR
             .Where(l => l.Id == leaseId)
             .Select(l => new NotificationRoom(l.Room!.RoomNumber, l.Room.Property!.Name))
             .SingleAsync(cancellationToken);
+
+    public Task<NotificationRoom> GetRoomAsync(Guid roomId, CancellationToken cancellationToken = default) =>
+        context.Rooms
+            .IgnoreQueryFilters()
+            .Where(r => r.Id == roomId)
+            .Select(r => new NotificationRoom(r.RoomNumber, r.Property!.Name))
+            .SingleAsync(cancellationToken);
 }

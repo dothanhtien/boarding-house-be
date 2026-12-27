@@ -80,7 +80,7 @@ public class TaskItemTests
     {
         var task = SystemTask();
         var assigneeId = Guid.NewGuid();
-        task.Update(EditOf(task) with { Priority = TaskPriority.Low, AssigneeId = assigneeId }, Today);
+        task.Update(EditOf(task) with { Priority = TaskPriority.Low, AssigneeId = assigneeId }, UserId, Today);
 
         task.Refresh(Details("Record the readings again", new DateOnly(2026, 12, 6)));
 
@@ -93,7 +93,7 @@ public class TaskItemTests
     {
         var task = SystemTask();
 
-        var ex = Assert.Throws<DomainException>(() => task.Update(EditOf(task) with { Title = "Something else" }, Today));
+        var ex = Assert.Throws<DomainException>(() => task.Update(EditOf(task) with { Title = "Something else" }, UserId, Today));
 
         Assert.Equal(TaskItem.SystemFieldsMessage, ex.Message);
     }
@@ -103,7 +103,7 @@ public class TaskItemTests
     {
         var task = Manual();
 
-        var ex = Assert.Throws<DomainException>(() => task.Update(EditOf(task) with { SnoozedUntil = Today }, Today));
+        var ex = Assert.Throws<DomainException>(() => task.Update(EditOf(task) with { SnoozedUntil = Today }, UserId, Today));
 
         Assert.Equal(TaskItem.SnoozeInPastMessage, ex.Message);
     }
@@ -112,9 +112,9 @@ public class TaskItemTests
     public void Update_KeepsAPastSnooze_WhenOtherFieldsChange()
     {
         var task = Manual();
-        task.Update(EditOf(task) with { SnoozedUntil = Today.AddDays(1) }, Today);
+        task.Update(EditOf(task) with { SnoozedUntil = Today.AddDays(1) }, UserId, Today);
 
-        task.Update(EditOf(task) with { Priority = TaskPriority.Urgent }, Today.AddDays(5));
+        task.Update(EditOf(task) with { Priority = TaskPriority.Urgent }, UserId, Today.AddDays(5));
 
         Assert.Equal(TaskPriority.Urgent, task.Priority);
     }
@@ -134,7 +134,7 @@ public class TaskItemTests
     public void Start_ClearsTheSnooze()
     {
         var task = Manual();
-        task.Update(EditOf(task) with { SnoozedUntil = Today.AddDays(7) }, Today);
+        task.Update(EditOf(task) with { SnoozedUntil = Today.AddDays(7) }, UserId, Today);
 
         task.Start(UserId, Now);
 
@@ -147,7 +147,7 @@ public class TaskItemTests
         var task = Manual();
 
         var ex = Assert.Throws<DomainException>(() =>
-            task.Update(EditOf(task) with { Title = new string('a', TaskItem.TitleMaxLength + 1) }, Today));
+            task.Update(EditOf(task) with { Title = new string('a', TaskItem.TitleMaxLength + 1) }, UserId, Today));
 
         Assert.Equal(TaskItem.TitleTooLongMessage, ex.Message);
     }
@@ -158,7 +158,7 @@ public class TaskItemTests
         var task = Manual();
 
         var description = Assert.Throws<DomainException>(() =>
-            task.Update(EditOf(task) with { Description = new string('a', TaskItem.DescriptionMaxLength + 1) }, Today));
+            task.Update(EditOf(task) with { Description = new string('a', TaskItem.DescriptionMaxLength + 1) }, UserId, Today));
         var reason = Assert.Throws<DomainException>(() =>
             task.Cancel(new string('a', TaskItem.CancelReasonMaxLength + 1), UserId, Now));
 
@@ -185,7 +185,7 @@ public class TaskItemTests
     public void Complete_Manual_ClosesWithActor()
     {
         var task = Manual();
-        task.Update(EditOf(task) with { SnoozedUntil = Today.AddDays(2) }, Today);
+        task.Update(EditOf(task) with { SnoozedUntil = Today.AddDays(2) }, UserId, Today);
 
         task.Complete(UserId, Now);
 
@@ -221,7 +221,7 @@ public class TaskItemTests
         task.Cancel("Not needed", UserId, Now);
 
         Assert.Equal(TaskItemStatus.Cancelled, task.Status);
-        Assert.Equal(DomainErrorKind.Conflict, Assert.Throws<DomainException>(() => task.Update(EditOf(task), Today)).Kind);
+        Assert.Equal(DomainErrorKind.Conflict, Assert.Throws<DomainException>(() => task.Update(EditOf(task), UserId, Today)).Kind);
         Assert.Equal(DomainErrorKind.Conflict, Assert.Throws<DomainException>(() => task.Complete(UserId, Now)).Kind);
     }
 
@@ -242,5 +242,40 @@ public class TaskItemTests
     public void Resolve_Manual_IsAProgrammingError()
     {
         Assert.Throws<InvalidOperationException>(() => Manual().Resolve(Now));
+    }
+
+    [Fact]
+    public void CreateManual_AssignedToSomebodyElse_RaisesTaskAssigned()
+    {
+        var assigneeId = Guid.NewGuid();
+
+        var task = TaskItem.CreateManual(
+            OrganizationId, null, null, "Fix the door", null, TaskPriority.Normal, null, assigneeId, UserId, Now);
+
+        Assert.Equal(new TaskAssigned(task, assigneeId), Assert.Single(task.PullDomainEvents()));
+    }
+
+    [Fact]
+    public void CreateManual_ForOneself_RaisesNothing()
+    {
+        var task = TaskItem.CreateManual(
+            OrganizationId, null, null, "Fix the door", null, TaskPriority.Normal, null, UserId, UserId, Now);
+
+        Assert.Empty(task.PullDomainEvents());
+    }
+
+    [Fact]
+    public void Update_RaisesTaskAssignedOnlyWhenTheAssigneeChanges()
+    {
+        var task = SystemTask();
+        var assigneeId = Guid.NewGuid();
+
+        task.Update(EditOf(task) with { AssigneeId = assigneeId }, UserId, Today);
+        Assert.Equal(new TaskAssigned(task, assigneeId), Assert.Single(task.PullDomainEvents()));
+
+        task.Update(EditOf(task) with { Priority = TaskPriority.Low }, UserId, Today);
+        task.Update(EditOf(task) with { AssigneeId = null }, UserId, Today);
+        task.Update(EditOf(task) with { AssigneeId = UserId }, UserId, Today);
+        Assert.Empty(task.PullDomainEvents());
     }
 }
