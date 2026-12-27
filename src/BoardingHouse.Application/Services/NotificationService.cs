@@ -6,6 +6,7 @@ using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
+using BoardingHouse.Application.Services.Notifications;
 
 namespace BoardingHouse.Application.Services;
 
@@ -13,6 +14,7 @@ public class NotificationService(
     INotificationQueries notificationQueries,
     INotificationRepository notificationRepository,
     IUnitOfWork unitOfWork,
+    INotificationSignal notificationSignal,
     ICurrentUserAccessor currentUserAccessor) : INotificationService
 {
     private Guid CurrentUserId => currentUserAccessor.RequiredUser.Id;
@@ -31,8 +33,19 @@ public class NotificationService(
                 ?? throw new AppNotFoundException(NotFoundMessages.Notification(id));
 
             notification.MarkRead(DateTimeOffset.UtcNow);
+            SignalAfterCommit();
         }, cancellationToken);
 
     public Task MarkAllReadAsync(CancellationToken cancellationToken = default) =>
-        notificationRepository.MarkAllReadAsync(CurrentUserId, DateTimeOffset.UtcNow, cancellationToken);
+        unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            await notificationRepository.MarkAllReadAsync(CurrentUserId, DateTimeOffset.UtcNow, ct);
+            SignalAfterCommit();
+        }, cancellationToken);
+
+    private void SignalAfterCommit()
+    {
+        var userId = CurrentUserId;
+        unitOfWork.AfterCommit(() => notificationSignal.NotificationsChangedAsync([userId]));
+    }
 }

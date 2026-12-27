@@ -422,6 +422,20 @@ Invoices and leases get a "View details" button that opens the frontend:
 A user reads their in-app notifications, of every organization, through `/api/me/notifications` (`GET`, `GET
 unread-count`, `POST {id}/read`, `POST read-all`).
 
+### Realtime signal
+
+`/hubs/notifications` is a SignalR hub that tells a signed-in user's open tabs that their notifications changed (a new
+one, or one read in another tab). The message, `NotificationsChanged`, has no content: the client reads
+`/api/me/notifications` again.
+
+- WebSockets only: connect with `skipNegotiation: true` and the WebSockets transport. The browser sends the
+  `accessToken` cookie; only the `Cors:AllowedOrigins` origins may connect.
+- The connection closes when the access token expires (15 minutes): refresh the token, connect again, then read the
+  notifications again, because signals sent in between are lost.
+- Signals go out after the commit and are never retried, so a client also polls, only less often.
+- It works for one API instance. A second one needs `Microsoft.AspNetCore.SignalR.StackExchangeRedis`, or a signal only
+  reaches the tabs connected to the instance that sent it.
+
 ### Sending invoices
 
 An invoice is sent by hand (`POST /api/invoices/{id}/send`), for a property and month at once (`POST

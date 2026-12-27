@@ -1,4 +1,5 @@
 using BoardingHouse.Api.Realtime;
+using BoardingHouse.Application.Services.Notifications;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR;
 using WebSocketOptions = Microsoft.AspNetCore.Builder.WebSocketOptions;
@@ -14,6 +15,7 @@ public static class RealtimeExtensions
     {
         services.AddSignalR(options => options.MaximumReceiveMessageSize = MaxReceiveMessageBytes);
         services.AddSingleton<IUserIdProvider, SubjectUserIdProvider>();
+        services.AddSingleton<INotificationSignal, SignalRNotificationSignal>();
 
         // CORS does not cover WebSockets: without this, another site could open one with the user's cookie
         services.Configure<WebSocketOptions>(options =>

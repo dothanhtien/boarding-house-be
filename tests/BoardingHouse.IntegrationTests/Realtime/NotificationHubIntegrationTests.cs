@@ -4,6 +4,10 @@ using System.Net.WebSockets;
 using System.Security.Claims;
 using System.Text;
 using BoardingHouse.Api.Realtime;
+using BoardingHouse.Application.DTOs.Notifications;
+using BoardingHouse.Application.Persistence;
+using BoardingHouse.Application.Services.Notifications;
+using BoardingHouse.Domain.Notifications;
 using BoardingHouse.IntegrationTests.Fixtures;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
@@ -30,6 +34,10 @@ public class NotificationHubIntegrationTests(PostgresApiFactory factory)
             expires: DateTime.UtcNow.Add(lifetime),
             signingCredentials: new SigningCredentials(
                 new SymmetricSecurityKey(Encoding.UTF8.GetBytes(TestJwtOptions.Secret)), SecurityAlgorithms.HmacSha256)));
+
+    private static async Task<int> GetUnreadCountAsync(HttpClient client) =>
+        (await TestJson.ReadDataAsync<UnreadNotificationCountResponse>(
+            await client.GetAsync("/api/me/notifications/unread-count"))).Count;
 
     [Fact]
     public async Task Connect_WithoutAToken_IsRefused()
@@ -85,5 +93,62 @@ public class NotificationHubIntegrationTests(PostgresApiFactory factory)
         }
 
         Assert.Equal(expected, socket.HttpStatusCode);
+    }
+
+    [Fact]
+    public async Task Publish_SignalsEveryTabOfTheUserOnceTheNotificationIsReadable()
+    {
+        var (client, userId) = await factory.RegisterAndLoginAsync("Tenant");
+        var token = CreateToken(userId, TimeSpan.FromMinutes(5));
+        await using var tab = await TestHubConnection.OpenAsync(factory, token);
+        await using var otherTab = await TestHubConnection.OpenAsync(factory, token);
+
+        await factory.PublishAsync(userId);
+
+        await tab.WaitForSignalAsync();
+        await otherTab.WaitForSignalAsync();
+        Assert.Equal(1, await GetUnreadCountAsync(client));
+    }
+
+    [Fact]
+    public async Task Publish_RolledBack_SendsNoSignal()
+    {
+        var (_, userId) = await factory.RegisterAndLoginAsync("Tenant");
+        await using var tab = await TestHubConnection.OpenAsync(factory, CreateToken(userId, TimeSpan.FromMinutes(5)));
+
+        using var scope = factory.Services.CreateScope();
+        var publisher = scope.ServiceProvider.GetRequiredService<INotificationPublisher>();
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            await publisher.PublishAsync(
+                [userId],
+                new NotificationMessage(NotificationAudience.Tenant, "Title", null, null, null),
+                [NotificationChannel.InApp],
+                organizationId: null,
+                ct);
+            await unitOfWork.SaveChangesAsync(ct);
+            throw new InvalidOperationException("boom");
+        }));
+
+        Assert.True(await tab.StaysSilentAsync());
+    }
+
+    [Fact]
+    public async Task MarkRead_SignalsTheOtherTabs()
+    {
+        var (client, userId) = await factory.RegisterAndLoginAsync("Tenant");
+        await factory.PublishAsync(userId, "First");
+        await factory.PublishAsync(userId, "Second");
+        var id = (await factory.ListNotificationsAsync())[0].Id;
+        await using var tab = await TestHubConnection.OpenAsync(factory, CreateToken(userId, TimeSpan.FromMinutes(5)));
+
+        (await client.PostAsync($"/api/me/notifications/{id}/read", null)).EnsureSuccessStatusCode();
+        await tab.WaitForSignalAsync();
+        Assert.Equal(1, await GetUnreadCountAsync(client));
+
+        (await client.PostAsync("/api/me/notifications/read-all", null)).EnsureSuccessStatusCode();
+        await tab.WaitForSignalAsync();
+        Assert.Equal(0, await GetUnreadCountAsync(client));
     }
 }
