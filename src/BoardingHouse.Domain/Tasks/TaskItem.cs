@@ -61,6 +61,8 @@ public class TaskItem : BaseEntity, IAggregateRoot
     // Append-only: never loaded, EF inserts what the task adds
     public IReadOnlyCollection<TaskStatusHistory> StatusHistories => _statusHistories;
 
+    public bool IsSnoozed(DateOnly today) => SnoozedUntil > today;
+
     public bool IsOpen => Status is TaskItemStatus.Open or TaskItemStatus.InProgress;
 
     private TaskItem() { }

@@ -16,6 +16,7 @@ public class RecurringJobRegistry(IRecurringJobManager recurringJobManager) : IH
     public const string PurgeNotifications = "purge-notifications";
     public const string RemindUpcomingInvoices = "remind-upcoming-invoices";
     public const string NotifyExpiringLeases = "notify-expiring-leases";
+    public const string NotifyDueTasks = "notify-due-tasks";
 
     private static readonly RecurringJobOptions UtcOptions = new() { TimeZone = TimeZoneInfo.Utc };
 
@@ -80,6 +81,12 @@ public class RecurringJobRegistry(IRecurringJobManager recurringJobManager) : IH
             NotifyExpiringLeases,
             job => job.RunAsync(CancellationToken.None),
             "50 0 * * *",
+            UtcOptions);
+
+        recurringJobManager.AddOrUpdate<NotifyDueTasksJob>(
+            NotifyDueTasks,
+            job => job.RunAsync(CancellationToken.None),
+            "55 0 * * *",
             UtcOptions);
 
         return Task.CompletedTask;

@@ -29,6 +29,7 @@ public class RecurringJobRegistryTests
     [InlineData(RecurringJobRegistry.PurgeNotifications, typeof(PurgeOldNotificationsJob), "30 18 * * *")]
     [InlineData(RecurringJobRegistry.RemindUpcomingInvoices, typeof(RemindUpcomingInvoicesJob), "45 0 * * *")]
     [InlineData(RecurringJobRegistry.NotifyExpiringLeases, typeof(NotifyExpiringLeasesJob), "50 0 * * *")]
+    [InlineData(RecurringJobRegistry.NotifyDueTasks, typeof(NotifyDueTasksJob), "55 0 * * *")]
     public async Task StartAsync_RegistersTheJobInUtc(string id, Type jobType, string cron)
     {
         await new RecurringJobRegistry(_recurringJobManager.Object).StartAsync(CancellationToken.None);
@@ -56,7 +57,8 @@ public class RecurringJobRegistryTests
                 RecurringJobRegistry.DispatchNotifications,
                 RecurringJobRegistry.PurgeNotifications,
                 RecurringJobRegistry.RemindUpcomingInvoices,
-                RecurringJobRegistry.NotifyExpiringLeases
+                RecurringJobRegistry.NotifyExpiringLeases,
+                RecurringJobRegistry.NotifyDueTasks
             ],
             _registered.Select(r => r.Id));
     }
@@ -67,6 +69,18 @@ public class RecurringJobRegistryTests
         await new RecurringJobRegistry(_recurringJobManager.Object).StartAsync(CancellationToken.None);
 
         var registration = Assert.Single(_registered, r => r.Id == RecurringJobRegistry.GenerateDueInvoices);
+        Assert.Equal([typeof(CancellationToken)], registration.Job.Method.GetParameters().Select(p => p.ParameterType));
+    }
+
+    [Theory]
+    [InlineData(RecurringJobRegistry.RemindUpcomingInvoices)]
+    [InlineData(RecurringJobRegistry.NotifyExpiringLeases)]
+    [InlineData(RecurringJobRegistry.NotifyDueTasks)]
+    public async Task StartAsync_ReminderJobsCallTheOverloadWithoutDate(string id)
+    {
+        await new RecurringJobRegistry(_recurringJobManager.Object).StartAsync(CancellationToken.None);
+
+        var registration = Assert.Single(_registered, r => r.Id == id);
         Assert.Equal([typeof(CancellationToken)], registration.Job.Method.GetParameters().Select(p => p.ParameterType));
     }
 

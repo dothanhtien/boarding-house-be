@@ -43,4 +43,10 @@ public class TaskMessagesTests
         Assert.Equal("Task assigned to you: Buy light bulbs", message.Title);
         Assert.Null(message.Content);
     }
+
+    [Theory]
+    [InlineData(TaskNoticeKind.DueToday, "Task due today: Collect overdue invoice INV-1")]
+    [InlineData(TaskNoticeKind.Overdue, "Overdue task: Collect overdue invoice INV-1")]
+    public void Due_SaysWhetherItIsLate(TaskNoticeKind kind, string expected) =>
+        Assert.Equal(expected, TaskMessages.Due(SystemTask(), kind, Room).Title);
 }

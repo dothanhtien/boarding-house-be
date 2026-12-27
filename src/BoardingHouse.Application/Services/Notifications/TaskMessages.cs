@@ -10,6 +10,9 @@ public static class TaskMessages
     public static NotificationMessage Assigned(TaskItem task, NotificationRoom? room) =>
         Build("Task assigned to you", task, room);
 
+    public static NotificationMessage Due(TaskItem task, TaskNoticeKind kind, NotificationRoom? room) =>
+        Build(kind == TaskNoticeKind.DueToday ? "Task due today" : "Overdue task", task, room);
+
     private static NotificationMessage Build(string prefix, TaskItem task, NotificationRoom? room)
     {
         string?[] details =
