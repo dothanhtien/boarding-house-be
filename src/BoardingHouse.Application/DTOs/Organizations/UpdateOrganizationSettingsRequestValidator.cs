@@ -1,4 +1,5 @@
 using FluentValidation;
+using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Domain.VietQr;
 
 namespace BoardingHouse.Application.DTOs.Organizations;
@@ -40,6 +41,12 @@ public class UpdateOrganizationSettingsRequestValidator : AbstractValidator<Upda
             .InclusiveBetween(0, 100).WithMessage("Vat rate must be between 0 and 100")
             .When(x => x.VatRate is { IsSet: true, Value: not null })
             .OverridePropertyName("VatRate");
+
+        RuleFor(x => x.InvoiceReminderDaysBefore.Value)
+            .InclusiveBetween(OrganizationSettings.MinReminderDaysBefore, OrganizationSettings.MaxReminderDaysBefore)
+            .WithMessage(OrganizationSettings.ReminderDaysBeforeMessage)
+            .When(x => x.InvoiceReminderDaysBefore is { IsSet: true, Value: not null })
+            .OverridePropertyName("InvoiceReminderDaysBefore");
 
         RuleFor(x => x.BankAccountNumber.Value)
             .MaximumLength(50).WithMessage("Bank account number exceeds 50 characters")

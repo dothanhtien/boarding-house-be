@@ -41,6 +41,8 @@ public static class OrganizationResponseMappings
         BankAccountName = settings.BankAccountName,
         BankBin = settings.BankBin,
         AutoGenerateInvoices = settings.AutoGenerateInvoices,
+        AutoSendInvoices = settings.AutoSendInvoices,
+        InvoiceReminderDaysBefore = settings.InvoiceReminderDaysBefore,
         UpdatedAt = settings.UpdatedAt
     };
 }

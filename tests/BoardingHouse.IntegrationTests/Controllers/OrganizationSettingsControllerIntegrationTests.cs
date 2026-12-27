@@ -342,6 +342,21 @@ public class OrganizationSettingsControllerIntegrationTests(PostgresApiFactory f
         Assert.False(await ReadAutoGenerateInvoicesColumnAsync(organizationId));
     }
 
+    [Fact]
+    public async Task UpdateSettings_SendingSettings_AreSavedKeptAndCleared()
+    {
+        var organizationId = await CreateOrganizationAsync();
+
+        await PatchSettingsAsync(organizationId, new UpdateOrganizationSettingsRequest { AutoSendInvoices = true, InvoiceReminderDaysBefore = 3 });
+        await PatchSettingsAsync(organizationId, new UpdateOrganizationSettingsRequest { VatRate = 8 });
+        var saved = await GetSettingsAsync(organizationId);
+        Assert.Equal((true, 3), (saved.AutoSendInvoices, saved.InvoiceReminderDaysBefore));
+
+        var cleared = await PatchSettingsAsync(
+            organizationId, new UpdateOrganizationSettingsRequest { InvoiceReminderDaysBefore = (int?)null });
+        Assert.Equal((true, null), (cleared.AutoSendInvoices, cleared.InvoiceReminderDaysBefore));
+    }
+
     // A rejected PATCH must not flip the flag even when it is sent alongside the invalid field
     [Fact]
     public async Task UpdateSettings_AutoGenerateInvoicesWithAnInvalidField_Returns400AndKeepsItOff()

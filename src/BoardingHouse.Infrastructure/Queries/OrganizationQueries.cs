@@ -107,6 +107,8 @@ public class OrganizationQueries(AppDbContext context) : IOrganizationQueries
                 BankAccountName = s.BankAccountName,
                 BankBin = s.BankBin,
                 AutoGenerateInvoices = s.AutoGenerateInvoices,
+                AutoSendInvoices = s.AutoSendInvoices,
+                InvoiceReminderDaysBefore = s.InvoiceReminderDaysBefore,
                 UpdatedAt = s.UpdatedAt
             })
             .FirstOrDefaultAsync(cancellationToken);

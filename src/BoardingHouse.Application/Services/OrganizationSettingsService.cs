@@ -86,8 +86,8 @@ public class OrganizationSettingsService(
                 request.BankAccountName.OrKeep(current.BankAccountName),
                 request.AutoGenerateInvoices.OrKeep(current.AutoGenerateInvoices),
                 request.BankBin.OrKeep(current.BankBin),
-                current.AutoSendInvoices,
-                current.InvoiceReminderDaysBefore),
+                request.AutoSendInvoices.OrKeep(current.AutoSendInvoices),
+                request.InvoiceReminderDaysBefore.OrKeep(current.InvoiceReminderDaysBefore)),
             currentUserAccessor.RequiredUser.Id,
             DateTimeOffset.UtcNow);
     }

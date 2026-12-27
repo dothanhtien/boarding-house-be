@@ -20,6 +20,30 @@ public class OrganizationSettingsTests
     }
 
     [Fact]
+    public void Defaults_NeitherSendNorRemind()
+    {
+        var settings = NewSettings();
+
+        Assert.False(settings.AutoSendInvoices);
+        Assert.Null(settings.InvoiceReminderDaysBefore);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(16)]
+    public void Update_ReminderDaysOutOfRange_ThrowsAndKeepsTheOldValue(int days)
+    {
+        var settings = NewSettings();
+        Update(settings, settings.Details with { InvoiceReminderDaysBefore = 15 });
+
+        var ex = Assert.Throws<DomainException>(
+            () => Update(settings, settings.Details with { InvoiceReminderDaysBefore = days }));
+
+        Assert.Equal(OrganizationSettings.ReminderDaysBeforeMessage, ex.Message);
+        Assert.Equal(15, settings.InvoiceReminderDaysBefore);
+    }
+
+    [Fact]
     public void Defaults_BankBinIsNull()
     {
         var settings = NewSettings();

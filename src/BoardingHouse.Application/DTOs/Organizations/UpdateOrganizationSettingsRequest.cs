@@ -35,4 +35,10 @@ public record UpdateOrganizationSettingsRequest
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<bool> AutoGenerateInvoices { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<bool> AutoSendInvoices { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<int?> InvoiceReminderDaysBefore { get; init; }
 }
