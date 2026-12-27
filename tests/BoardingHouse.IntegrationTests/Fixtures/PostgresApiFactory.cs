@@ -1,3 +1,4 @@
+using System.Net;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -121,6 +122,25 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         var derived = WithWebHostBuilder(configuration);
         await BuildHostAsync(derived);
+        return derived;
+    }
+
+    // A host listening on a free local port, for what TestServer does not reproduce
+    public async Task<WebApplicationFactory<Program>> StartOnKestrelAsync()
+    {
+        var derived = WithWebHostBuilder(_ => { });
+        // UseKestrel(0) falls back to port 5000, which another host or macOS may hold
+        derived.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
+        await HostBuildLock.WaitAsync();
+        try
+        {
+            derived.StartServer();
+        }
+        finally
+        {
+            HostBuildLock.Release();
+        }
+
         return derived;
     }
 

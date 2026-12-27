@@ -1,0 +1,39 @@
+using BoardingHouse.Api.Realtime;
+using Microsoft.AspNetCore.Http.Connections;
+using Microsoft.AspNetCore.SignalR;
+using WebSocketOptions = Microsoft.AspNetCore.Builder.WebSocketOptions;
+
+namespace BoardingHouse.Api.Extensions;
+
+public static class RealtimeExtensions
+{
+    // Clients only send the handshake and pings
+    private const long MaxReceiveMessageBytes = 1024;
+
+    public static IServiceCollection AddRealtime(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddSignalR(options => options.MaximumReceiveMessageSize = MaxReceiveMessageBytes);
+        services.AddSingleton<IUserIdProvider, SubjectUserIdProvider>();
+
+        // CORS does not cover WebSockets: without this, another site could open one with the user's cookie
+        services.Configure<WebSocketOptions>(options =>
+        {
+            foreach (var origin in configuration.GetFrontendOrigins())
+            {
+                options.AllowedOrigins.Add(origin);
+            }
+        });
+
+        return services;
+    }
+
+    public static void MapRealtimeHubs(this IEndpointRouteBuilder endpoints)
+    {
+        endpoints.MapHub<NotificationHub>(NotificationHub.Path, options =>
+        {
+            // The other transports need sticky sessions once the API runs on several instances
+            options.Transports = HttpTransportType.WebSockets;
+            options.CloseOnAuthenticationExpiration = true;
+        });
+    }
+}

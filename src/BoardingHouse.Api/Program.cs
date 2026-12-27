@@ -36,6 +36,7 @@ try
         .AddPermissionAuthorization()
         .AddJwtAuthentication(builder.Configuration)
         .AddFrontendCors(builder.Configuration)
+        .AddRealtime(builder.Configuration)
         .AddReverseProxySupport(builder.Configuration);
 
     var app = builder.Build();
@@ -83,6 +84,7 @@ try
     app.MapHealthChecks("/health").AllowAnonymous();
 
     app.MapControllers();
+    app.MapRealtimeHubs();
 
     if (app.Services.GetRequiredService<IOptions<BackgroundJobsOptions>>().Value.DashboardEnabled)
     {
