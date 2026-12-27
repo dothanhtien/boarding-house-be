@@ -155,6 +155,21 @@ public class InvoiceQueries(AppDbContext context) : IInvoiceQueries
             })
             .ToListAsync(cancellationToken);
 
+    public Task<List<InvoiceReminderResponse>> ListRemindersAsync(
+        Guid invoiceId, CancellationToken cancellationToken = default) =>
+        context.InvoiceReminders
+            .Where(r => r.InvoiceId == invoiceId)
+            .OrderByDescending(r => r.CreatedAt)
+            .ThenBy(r => r.Id)
+            .Select(r => new InvoiceReminderResponse
+            {
+                Id = r.Id,
+                Channel = r.Channel,
+                CreatedAt = r.CreatedAt,
+                CreatedBy = r.CreatedBy == SentinelActors.System ? null : r.CreatedBy
+            })
+            .ToListAsync(cancellationToken);
+
     public async Task<PagedResult<InvoiceGenerationRunResponse>> SearchGenerationRunsAsync(
         InvoiceGenerationRunListQuery query,
         Guid? organizationId,

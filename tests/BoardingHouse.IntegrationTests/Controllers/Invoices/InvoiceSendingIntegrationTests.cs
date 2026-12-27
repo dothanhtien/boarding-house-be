@@ -3,6 +3,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using BoardingHouse.Application.DTOs.Invoices;
 using BoardingHouse.Application.Jobs;
+using BoardingHouse.Application.Services;
+using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Invoicing;
 using BoardingHouse.Domain.Notifications;
 using BoardingHouse.Infrastructure.Persistence;
@@ -169,5 +171,33 @@ public class InvoiceSendingIntegrationTests(PostgresApiFactory factory) : Invoic
         var (otherClient, _) = await Factory.CreateOtherOrganizationMemberClientAsync();
 
         Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(invoice.Id, otherClient)).StatusCode);
+    }
+
+    [Fact]
+    public async Task GetReminders_ReturnsEverySendNewestFirst_WithoutActorWhenTheSystemSentIt()
+    {
+        var invoice = await CreateEditableInvoiceAsync();
+        await SendOkAsync(invoice.Id);
+        using (var scope = Factory.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<InvoiceSender>().TrySendAsync(
+                invoice.Id, (_, _) => Task.FromResult(true), SentinelActors.System, CancellationToken.None);
+        }
+
+        var response = await Client.GetAsync($"/api/invoices/{invoice.Id}/reminders");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var reminders = await ReadDataAsync<List<InvoiceReminderResponse>>(response);
+        Assert.Equal([null, null, ActorId, ActorId], reminders.Select(r => r.CreatedBy));
+        Assert.True(reminders[0].CreatedAt > reminders[^1].CreatedAt);
+    }
+
+    [Fact]
+    public async Task GetReminders_OtherOrganization_Returns404()
+    {
+        var invoice = await CreateEditableInvoiceAsync();
+        var (otherClient, _) = await Factory.CreateOtherOrganizationMemberClientAsync();
+
+        Assert.Equal(HttpStatusCode.NotFound, (await otherClient.GetAsync($"/api/invoices/{invoice.Id}/reminders")).StatusCode);
     }
 }

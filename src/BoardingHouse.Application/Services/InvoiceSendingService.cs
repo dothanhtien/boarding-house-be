@@ -28,6 +28,14 @@ public class InvoiceSendingService(
         return await recipientQueries.ListInvoiceRecipientsAsync(invoiceId, Today, cancellationToken);
     }
 
+    public async Task<List<InvoiceReminderResponse>> GetRemindersAsync(
+        Guid invoiceId, CancellationToken cancellationToken = default)
+    {
+        await EnsureCanReadAsync(invoiceId, cancellationToken);
+
+        return await invoiceQueries.ListRemindersAsync(invoiceId, cancellationToken);
+    }
+
     public async Task<InvoiceDetailResponse> SendAsync(Guid invoiceId, CancellationToken cancellationToken = default)
     {
         await unitOfWork.ExecuteInTransactionAsync(async ct =>

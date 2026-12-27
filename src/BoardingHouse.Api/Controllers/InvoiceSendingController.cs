@@ -21,6 +21,15 @@ public class InvoiceSendingController(IInvoiceSendingService invoiceSendingServi
         return Ok(new ApiResponse<List<InvoiceRecipientResponse>> { Data = recipients });
     }
 
+    [HttpGet("api/invoices/{id:guid}/reminders")]
+    [RequireOrganizationScopedPermission(PermissionResources.Invoice, PermissionActions.Read)]
+    public async Task<ActionResult<ApiResponse<List<InvoiceReminderResponse>>>> GetReminders(
+        Guid id, CancellationToken cancellationToken)
+    {
+        var reminders = await invoiceSendingService.GetRemindersAsync(id, cancellationToken);
+        return Ok(new ApiResponse<List<InvoiceReminderResponse>> { Data = reminders });
+    }
+
     [HttpPost("api/invoices/{id:guid}/send")]
     [RequireOrganizationScopedPermission(PermissionResources.Invoice, PermissionActions.Update)]
     public async Task<ActionResult<ApiResponse<InvoiceDetailResponse>>> Send(Guid id, CancellationToken cancellationToken)
