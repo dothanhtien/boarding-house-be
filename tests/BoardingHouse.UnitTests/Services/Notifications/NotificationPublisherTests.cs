@@ -1,4 +1,5 @@
 using Moq;
+using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services.Notifications;
 using BoardingHouse.Domain.Common;
@@ -17,6 +18,9 @@ public class NotificationPublisherTests
     private readonly Mock<INotificationRepository> _notificationRepository = new();
     private readonly Mock<IUserRepository> _userRepository = new();
     private readonly Mock<INotificationChannelSender> _emailSender = new();
+    private readonly Mock<INotificationSignal> _signal = new();
+    private readonly Mock<IUnitOfWork> _unitOfWork = new();
+    private readonly List<Func<Task>> _afterCommit = [];
     private readonly List<Notification> _staged = [];
     private readonly NotificationPublisher _publisher;
 
@@ -28,7 +32,14 @@ public class NotificationPublisherTests
             .Setup(r => r.AddAsync(It.IsAny<Notification>(), It.IsAny<CancellationToken>()))
             .Callback((Notification notification, CancellationToken _) => _staged.Add(notification));
 
-        _publisher = new NotificationPublisher(_notificationRepository.Object, _userRepository.Object, [_emailSender.Object]);
+        _unitOfWork.Setup(u => u.AfterCommit(It.IsAny<Func<Task>>())).Callback((Func<Task> action) => _afterCommit.Add(action));
+
+        _publisher = new NotificationPublisher(
+            _notificationRepository.Object,
+            _userRepository.Object,
+            [_emailSender.Object],
+            _signal.Object,
+            _unitOfWork.Object);
     }
 
     private Task PublishAsync(User user, params NotificationChannel[] channels)
@@ -86,4 +97,24 @@ public class NotificationPublisherTests
     public async Task PublishAsync_ChannelWithoutASender_IsAProgrammingError() =>
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => PublishAsync(NewUser("tenant@example.com"), NotificationChannel.Sms));
+
+    [Fact]
+    public async Task PublishAsync_InApp_SignalsTheUserAfterTheCommitOnly()
+    {
+        var user = NewUser("tenant@example.com");
+
+        await PublishAsync(user, NotificationChannel.InApp, NotificationChannel.Email);
+
+        _signal.VerifyNoOtherCalls();
+        await Assert.Single(_afterCommit)();
+        _signal.Verify(s => s.NotificationsChangedAsync(new[] { user.Id }), Times.Once);
+    }
+
+    [Fact]
+    public async Task PublishAsync_EmailOnly_SignalsNobody()
+    {
+        await PublishAsync(NewUser("tenant@example.com"), NotificationChannel.Email);
+
+        Assert.Empty(_afterCommit);
+    }
 }

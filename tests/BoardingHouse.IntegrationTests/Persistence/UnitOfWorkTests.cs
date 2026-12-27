@@ -209,4 +209,66 @@ public class UnitOfWorkTests(PostgresApiFactory factory) : IClassFixture<Postgre
         Assert.IsNotType<UniqueConstraintViolationException>(exception);
         Assert.IsAssignableFrom<DbUpdateException>(exception.InnerException);
     }
+
+    [Fact]
+    public async Task AfterCommit_InTransaction_RunsOnceTheOuterTransactionIsCommitted()
+    {
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        var seen = new List<int>();
+
+        await unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            await unitOfWork.ExecuteInTransactionAsync(async innerCt =>
+            {
+                await context.Organizations.AddAsync(NewOrganization("uow-after"), innerCt);
+                unitOfWork.AfterCommit(async () => seen.Add(await CountOrganizationsAsync("uow-after")));
+            }, ct);
+            Assert.Empty(seen);
+
+            // Clears the tracker only: the row above is saved and still commits
+            unitOfWork.DiscardChanges();
+        });
+        await unitOfWork.SaveChangesAsync();
+
+        Assert.Equal([1], seen);
+    }
+
+    [Fact]
+    public async Task AfterCommit_TransactionRolledBack_NeverRuns()
+    {
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        var ran = false;
+
+        await Assert.ThrowsAsync<AppConflictException>(() => unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            unitOfWork.AfterCommit(() => Task.FromResult(ran = true));
+            await unitOfWork.SaveChangesAsync(ct);
+            throw new AppConflictException("boom");
+        }));
+        await unitOfWork.SaveChangesAsync();
+
+        Assert.False(ran);
+    }
+
+    [Fact]
+    public async Task AfterCommit_SaveFails_NeverRuns()
+    {
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        var ran = false;
+        await context.Users.AddAsync(NewUser("uow-after-dup@test.com"));
+        await context.Users.AddAsync(NewUser("uow-after-dup@test.com"));
+        unitOfWork.AfterCommit(() => Task.FromResult(ran = true));
+
+        await Assert.ThrowsAsync<UniqueConstraintViolationException>(() => unitOfWork.SaveChangesAsync());
+        context.ChangeTracker.Clear();
+        await unitOfWork.SaveChangesAsync();
+
+        Assert.False(ran);
+    }
 }

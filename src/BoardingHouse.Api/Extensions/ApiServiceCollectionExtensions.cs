@@ -69,13 +69,16 @@ public static class ApiServiceCollectionExtensions
         return services;
     }
 
+    public static string[] GetFrontendOrigins(this IConfiguration configuration) =>
+        configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+
     public static IServiceCollection AddFrontendCors(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddCors(options =>
         {
             options.AddPolicy(FrontendCorsPolicy, policy =>
             {
-                policy.WithOrigins(configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [])
+                policy.WithOrigins(configuration.GetFrontendOrigins())
                     .AllowAnyHeader()
                     .AllowAnyMethod()
                     .AllowCredentials();

@@ -6,6 +6,7 @@ using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.UnitTests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace BoardingHouse.UnitTests.Persistence;
 
@@ -28,7 +29,8 @@ public class UnitOfWorkDomainEventTests
     {
         var services = new ServiceCollection();
         handlers(services);
-        return new UnitOfWork(context, new DomainEventDispatcher(services.BuildServiceProvider()));
+        return new UnitOfWork(
+            context, new DomainEventDispatcher(services.BuildServiceProvider()), NullLogger<UnitOfWork>.Instance);
     }
 
     private static void On<TEvent>(IServiceCollection services, Func<TEvent, Task> handle) where TEvent : IDomainEvent =>
@@ -117,5 +119,53 @@ public class UnitOfWorkDomainEventTests
         await Assert.ThrowsAsync<DomainException>(() => unitOfWork.SaveChangesAsync());
 
         Assert.False(await context.Users.AsNoTracking().AnyAsync());
+    }
+
+    [Fact]
+    public async Task AfterCommit_RegisteredByAHandler_RunsOnceAfterTheSave()
+    {
+        var runs = new List<bool>();
+        using var context = CreateContext();
+        UnitOfWork unitOfWork = null!;
+        var user = NewUser("User");
+        unitOfWork = CreateUnitOfWork(context, services => On<Happened>(services, _ =>
+            unitOfWork.AfterCommit(async () => runs.Add(await context.Users.AsNoTracking().AnyAsync(u => u.Id == user.Id)))));
+        context.Users.Add(user);
+        Raise(user, new Happened(user.Id));
+
+        await unitOfWork.SaveChangesAsync();
+        await unitOfWork.SaveChangesAsync();
+
+        Assert.Equal([true], runs);
+    }
+
+    [Fact]
+    public async Task AfterCommit_ActionFails_TheSaveSucceedsAndTheOthersRun()
+    {
+        var ran = false;
+        using var context = CreateContext();
+        var unitOfWork = CreateUnitOfWork(context, _ => { });
+        context.Users.Add(NewUser("User"));
+        unitOfWork.AfterCommit(() => throw new InvalidOperationException("boom"));
+        unitOfWork.AfterCommit(() => Task.FromResult(ran = true));
+
+        await unitOfWork.SaveChangesAsync();
+
+        Assert.True(ran);
+        Assert.True(await context.Users.AsNoTracking().AnyAsync());
+    }
+
+    [Fact]
+    public async Task DiscardChanges_DropsTheWaitingActions()
+    {
+        var ran = false;
+        using var context = CreateContext();
+        var unitOfWork = CreateUnitOfWork(context, _ => { });
+        unitOfWork.AfterCommit(() => Task.FromResult(ran = true));
+
+        unitOfWork.DiscardChanges();
+        await unitOfWork.SaveChangesAsync();
+
+        Assert.False(ran);
     }
 }
