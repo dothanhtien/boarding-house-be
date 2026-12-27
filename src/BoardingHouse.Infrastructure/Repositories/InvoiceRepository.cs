@@ -3,6 +3,7 @@ using BoardingHouse.Application.Repositories;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Invoicing;
 using BoardingHouse.Infrastructure.Persistence;
+using BoardingHouse.Infrastructure.Queries;
 using BoardingHouse.Domain.Payments;
 
 namespace BoardingHouse.Infrastructure.Repositories;
@@ -92,6 +93,16 @@ public class InvoiceRepository(AppDbContext context) : Repository<Invoice>(conte
         Context.Invoices
             .Where(i => (i.Status == InvoiceStatus.Pending || i.Status == InvoiceStatus.Partial) && i.DueDate < today)
             .OrderBy(i => i.DueDate)
+            .ThenBy(i => i.Id)
+            .Select(i => i.Id)
+            .ToListAsync(cancellationToken);
+
+    public Task<List<Guid>> ListIdsAwaitingSendAsync(
+        Guid propertyId, BillingMonth billingMonth, CancellationToken cancellationToken = default) =>
+        Context.Invoices
+            .Where(i => i.Lease!.Room!.PropertyId == propertyId && i.BillingMonth == billingMonth)
+            .Where(InvoiceFilters.AwaitingSend)
+            .OrderBy(i => i.InvoiceNumber)
             .ThenBy(i => i.Id)
             .Select(i => i.Id)
             .ToListAsync(cancellationToken);

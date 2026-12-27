@@ -9,4 +9,7 @@ public interface IInvoiceSendingService
     Task<List<InvoiceReminderResponse>> GetRemindersAsync(Guid invoiceId, CancellationToken cancellationToken = default);
 
     Task<InvoiceDetailResponse> SendAsync(Guid invoiceId, CancellationToken cancellationToken = default);
+
+    Task<SendInvoicesResponse> SendForPropertyAsync(
+        Guid propertyId, SendInvoicesRequest request, CancellationToken cancellationToken = default);
 }

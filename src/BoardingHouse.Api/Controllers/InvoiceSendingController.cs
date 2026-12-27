@@ -37,4 +37,13 @@ public class InvoiceSendingController(IInvoiceSendingService invoiceSendingServi
         var invoice = await invoiceSendingService.SendAsync(id, cancellationToken);
         return Ok(new ApiResponse<InvoiceDetailResponse> { Data = invoice });
     }
+
+    [HttpPost("api/properties/{propertyId:guid}/invoices/send")]
+    [RequireOrganizationScopedPermission(PermissionResources.Invoice, PermissionActions.Update)]
+    public async Task<ActionResult<ApiResponse<SendInvoicesResponse>>> SendForProperty(
+        Guid propertyId, [FromBody] SendInvoicesRequest request, CancellationToken cancellationToken)
+    {
+        var result = await invoiceSendingService.SendForPropertyAsync(propertyId, request, cancellationToken);
+        return Ok(new ApiResponse<SendInvoicesResponse> { Data = result });
+    }
 }
