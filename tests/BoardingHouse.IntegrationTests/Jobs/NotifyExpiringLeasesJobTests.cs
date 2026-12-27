@@ -56,6 +56,14 @@ public class NotifyExpiringLeasesJobTests(PostgresApiFactory factory) : IClassFi
         return id;
     }
 
+    private async Task SetUsersActiveAsync(bool isActive)
+    {
+        using var scope = factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users
+            .Where(u => u.Id == _adminId || u.Id == _tenantId)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.IsActive, isActive));
+    }
+
     private async Task RunJobAsync(DateOnly today)
     {
         using var scope = factory.Services.CreateScope();
@@ -113,6 +121,19 @@ public class NotifyExpiringLeasesJobTests(PostgresApiFactory factory) : IClassFi
         await RunJobAsync(Today);
 
         Assert.Equal(8, (await factory.ListNotificationsAsync()).Count);
+    }
+
+    [Fact]
+    public async Task Run_NobodyToTell_TriesAgainLater()
+    {
+        await CreateActiveLeaseAsync(Today.AddDays(20));
+        await SetUsersActiveAsync(false);
+        await RunJobAsync(Today);
+
+        await SetUsersActiveAsync(true);
+        await RunJobAsync(Today);
+
+        Assert.Equal(4, (await factory.ListNotificationsAsync()).Count);
     }
 
     [Fact]

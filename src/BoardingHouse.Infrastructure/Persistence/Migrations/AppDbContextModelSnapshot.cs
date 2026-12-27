@@ -2937,6 +2937,10 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<DateOnly>("DueDate")
+                        .HasColumnType("date")
+                        .HasColumnName("due_date");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -2950,9 +2954,9 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_task_notices");
 
-                    b.HasIndex("TaskId", "Kind")
+                    b.HasIndex("TaskId", "Kind", "DueDate")
                         .IsUnique()
-                        .HasDatabaseName("ix_task_notices_task_id_kind");
+                        .HasDatabaseName("ix_task_notices_task_id_kind_due_date");
 
                     b.ToTable("task_notices", (string)null);
                 });

@@ -49,6 +49,20 @@ public class NotifyDueTasksJobTests(PostgresApiFactory factory) : IClassFixture<
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.AssigneeId, assigneeId));
     }
 
+    private async Task UpdateTaskAsync(Guid taskId, UpdateTaskRequest request)
+    {
+        var response = await _client.PatchAsJsonAsync($"/api/tasks/{taskId}", request, JsonOptions);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    private async Task SetAdminActiveAsync(bool isActive)
+    {
+        using var scope = factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users
+            .Where(u => u.Id == _adminId)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.IsActive, isActive));
+    }
+
     private async Task RunJobAsync(DateOnly today)
     {
         using var scope = factory.Services.CreateScope();
@@ -108,12 +122,47 @@ public class NotifyDueTasksJobTests(PostgresApiFactory factory) : IClassFixture<
     }
 
     [Fact]
+    public async Task Run_DueDateMoved_NotifiesAgain()
+    {
+        var taskId = await CreateTaskAsync(Today);
+        await RunJobAsync(Today);
+
+        await UpdateTaskAsync(taskId, new UpdateTaskRequest { DueDate = Today.AddDays(5) });
+        await RunJobAsync(Today.AddDays(5));
+
+        Assert.Equal(2, (await factory.ListNotificationsAsync()).Count);
+    }
+
+    [Fact]
+    public async Task Run_SnoozeEndsLongAfterTheDueDate_NotifiesOnceItEnds()
+    {
+        var taskId = await CreateTaskAsync(Today);
+        await UpdateTaskAsync(taskId, new UpdateTaskRequest { SnoozedUntil = Today.AddDays(10) });
+
+        await RunJobAsync(Today.AddDays(9));
+        Assert.Empty(await factory.ListNotificationsAsync());
+
+        await RunJobAsync(Today.AddDays(10));
+        Assert.StartsWith("Overdue task", Assert.Single(await factory.ListNotificationsAsync()).Title);
+    }
+
+    [Fact]
+    public async Task Run_NobodyToTell_TriesAgainLater()
+    {
+        await CreateTaskAsync(Today);
+        await SetAdminActiveAsync(false);
+        await RunJobAsync(Today);
+
+        await SetAdminActiveAsync(true);
+        await RunJobAsync(Today);
+
+        Assert.Equal(_adminId, Assert.Single(await factory.ListNotificationsAsync()).UserId);
+    }
+
+    [Fact]
     public async Task Run_SnoozedClosedAndLongOverdueTasks_NotifyNobody()
     {
-        var snoozedId = await CreateTaskAsync(Today);
-        var snooze = await _client.PatchAsJsonAsync(
-            $"/api/tasks/{snoozedId}", new UpdateTaskRequest { SnoozedUntil = Today.AddDays(1) }, JsonOptions);
-        Assert.Equal(HttpStatusCode.OK, snooze.StatusCode);
+        await UpdateTaskAsync(await CreateTaskAsync(Today), new UpdateTaskRequest { SnoozedUntil = Today.AddDays(1) });
         var doneId = await CreateTaskAsync(Today);
         Assert.Equal(HttpStatusCode.OK, (await _client.PostAsync($"/api/tasks/{doneId}/complete", null)).StatusCode);
         await CreateTaskAsync(Today.AddDays(-8));

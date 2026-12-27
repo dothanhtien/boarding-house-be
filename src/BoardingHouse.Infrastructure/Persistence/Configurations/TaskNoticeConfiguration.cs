@@ -10,9 +10,9 @@ public class TaskNoticeConfiguration : IEntityTypeConfiguration<TaskNotice>
 {
     public void Configure(EntityTypeBuilder<TaskNotice> builder)
     {
-        builder.HasIndex(n => new { n.TaskId, n.Kind })
+        builder.HasIndex(n => new { n.TaskId, n.Kind, n.DueDate })
             .IsUnique()
-            .HasDatabaseName(UniqueIndexNames.TaskNoticeTaskIdKind);
+            .HasDatabaseName(UniqueIndexNames.TaskNoticeTaskIdKindDueDate);
 
         builder.Property(n => n.Kind)
             .HasConversion(TaskNoticeKindDbValueConverter.Instance)

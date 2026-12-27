@@ -69,7 +69,15 @@ public class NotifyExpiringLeasesJob(
         {
             var lease = await leaseRepository.GetAggregateForUpdateAsync(leaseId, ct);
             if (lease is not { Status: LeaseStatus.Active, EndDate: { } endDate }
-                || LeaseExpiryNotice.MilestoneFor(endDate, today) is not { } milestone)
+                || LeaseExpiryNotice.MilestoneFor(endDate, today) is not { } milestone
+                || await leaseRepository.ExistsByPreviousLeaseIdAsync(leaseId, cancellationToken: ct))
+            {
+                return false;
+            }
+
+            var adminIds = await recipientQueries.ListOrganizationAdminIdsAsync(lease.OrganizationId, ct);
+            var representativeIds = await recipientQueries.ListRepresentativeIdsAsync(leaseId, ct);
+            if (adminIds.Count == 0 && representativeIds.Count == 0)
             {
                 return false;
             }
@@ -77,13 +85,13 @@ public class NotifyExpiringLeasesJob(
             var room = await recipientQueries.GetRoomOfLeaseAsync(leaseId, ct);
 
             await notificationPublisher.PublishAsync(
-                await recipientQueries.ListOrganizationAdminIdsAsync(lease.OrganizationId, ct),
+                adminIds,
                 LeaseMessages.ExpiringForManagers(lease, endDate, room, today),
                 Channels,
                 lease.OrganizationId,
                 ct);
             await notificationPublisher.PublishAsync(
-                await recipientQueries.ListRepresentativeIdsAsync(leaseId, ct),
+                representativeIds,
                 LeaseMessages.ExpiringForTenant(lease, endDate, room, today),
                 Channels,
                 lease.OrganizationId,

@@ -42,7 +42,7 @@ public class NotifyDueTasksJob(
                     notified++;
                 }
             }
-            catch (UniqueConstraintViolationException ex) when (ex.ConstraintName == UniqueIndexNames.TaskNoticeTaskIdKind)
+            catch (UniqueConstraintViolationException ex) when (ex.ConstraintName == UniqueIndexNames.TaskNoticeTaskIdKindDueDate)
             {
                 logger.LogInformation("Due task already notified by another run ({TaskId})", taskId);
             }
@@ -68,7 +68,13 @@ public class NotifyDueTasksJob(
             var task = await taskRepository.GetForUpdateAsync(taskId, ct);
             if (task is not { IsOpen: true, DueDate: { } dueDate }
                 || task.IsSnoozed(today)
-                || TaskNotice.KindFor(dueDate, today) is not { } kind)
+                || TaskNotice.KindFor(dueDate, task.SnoozedUntil, today) is not { } kind)
+            {
+                return false;
+            }
+
+            var recipientIds = await ListRecipientIdsAsync(task, ct);
+            if (recipientIds.Count == 0)
             {
                 return false;
             }
@@ -76,12 +82,12 @@ public class NotifyDueTasksJob(
             var room = task.RoomId is { } roomId ? await recipientQueries.GetRoomAsync(roomId, ct) : null;
 
             await notificationPublisher.PublishAsync(
-                await ListRecipientIdsAsync(task, ct),
+                recipientIds,
                 TaskMessages.Due(task, kind, room),
                 [NotificationChannel.InApp],
                 task.OrganizationId,
                 ct);
-            await noticeRepository.AddAsync(TaskNotice.Record(taskId, kind, DateTimeOffset.UtcNow), ct);
+            await noticeRepository.AddAsync(TaskNotice.Record(taskId, kind, dueDate, DateTimeOffset.UtcNow), ct);
 
             return true;
         }, cancellationToken);
