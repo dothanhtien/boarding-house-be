@@ -13,6 +13,7 @@ public class AppOptionsValidatorTests
     [InlineData("", EmailMode.Disabled, true)]
     [InlineData("", EmailMode.DryRun, false)]
     [InlineData("http://app.example.com", EmailMode.Smtp, false)]
+    [InlineData("https://app.example.com/?lang=vi", EmailMode.Smtp, false)]
     public void Validate_NeedsAPortalUrlUnlessEmailIsOff(string portalBaseUrl, EmailMode mode, bool isValid) =>
         Assert.Equal(isValid, new AppOptionsValidator(Options.Create(new EmailOptions { Mode = mode }))
             .Validate(null, new AppOptions { PortalBaseUrl = portalBaseUrl }).Succeeded);

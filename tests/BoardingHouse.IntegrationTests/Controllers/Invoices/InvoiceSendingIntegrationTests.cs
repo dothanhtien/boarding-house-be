@@ -77,6 +77,17 @@ public class InvoiceSendingIntegrationTests(PostgresApiFactory factory) : Invoic
     }
 
     [Fact]
+    public async Task GetRecipients_LeaseNotStartedYet_ReturnsItsTenant()
+    {
+        var nextMonth = CurrentMonth.AddMonths(1);
+        var lease = await CreateActiveLeaseAsync(startDate: nextMonth);
+        var invoice = await CreateOkAsync(Request(lease.Id, nextMonth));
+
+        Assert.Equal(
+            await GetRepresentativeIdAsync(lease.Id), Assert.Single(await GetRecipientsAsync(invoice.Id)).UserId);
+    }
+
+    [Fact]
     public async Task GetRecipients_OtherOrganization_Returns404()
     {
         var invoice = await CreateEditableInvoiceAsync();

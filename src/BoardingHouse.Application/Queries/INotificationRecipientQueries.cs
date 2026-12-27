@@ -7,7 +7,7 @@ public sealed record NotificationRoom(string RoomNumber, string PropertyName);
 // Only returns active users
 public interface INotificationRecipientQueries
 {
-    // Tenants who can open the invoice and still live there; if none, the last to leave
+    // Tenants who can open the invoice and have not moved out; if none, the last to leave
     Task<List<InvoiceRecipientResponse>> ListInvoiceRecipientsAsync(
         Guid invoiceId, DateOnly today, CancellationToken cancellationToken = default);
 

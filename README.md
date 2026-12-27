@@ -426,7 +426,7 @@ unread-count`, `POST {id}/read`, `POST read-all`).
 
 An invoice is sent by hand (`POST /api/invoices/{id}/send`), for a property and month at once (`POST
 /api/properties/{propertyId}/invoices/send`, only those never sent), or when it is created if the organization turned on
-`autoSendInvoices`. It goes to the tenants who can open it in the portal and still live there, else to the last ones who
+`autoSendInvoices`. It goes to the tenants who can open it in the portal and have not moved out, else to the last ones who
 left (`GET /api/invoices/{id}/recipients`); when nobody can receive it, it stays unsent (`409` by hand). `sentAt` is the
 first send; every send is in `GET /api/invoices/{id}/reminders`.
 
