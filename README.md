@@ -522,6 +522,9 @@ Jobs (all cron expressions are in **UTC**, the same "today" as the rest of the b
 | `release-unverified-accounts` | `0 18 * * *` (18:00 UTC daily, 01:00 Vietnam time) | Soft-deletes self-registered accounts whose email was not verified within `EmailVerification:UnverifiedAccountRetention` of their creation or last edit and that nothing uses, so their email / phone can register again. |
 | `dispatch-notifications` | `* * * * *` (every minute) | Mails the `EMAIL` notifications that are due (see [Notification emails](#notification-emails)). |
 | `purge-notifications` | `30 18 * * *` (18:30 UTC daily, 01:30 Vietnam time) | Deletes in-app notifications read more than 90 days ago and email ones sent more than 30 days ago. |
+| `remind-upcoming-invoices` | `45 0 * * *` (00:45 UTC daily) | In organizations with `invoiceReminderDaysBefore`, sends once more every invoice already sent and not paid in full that is due within that many days. |
+| `notify-expiring-leases` | `50 0 * * *` (00:50 UTC daily) | Tells the organization's admins and the representative tenant about active leases without a renewal, 30 and 7 days before they end. |
+| `notify-due-tasks` | `55 0 * * *` (00:55 UTC daily) | Tells the assignee (or the admins) about open tasks due today, and once more when overdue. |
 
 - **Dashboard** (`/hangfire`) requires the `background-job:manage` permission — by default only `platform_admin` has
   it. Log in first (e.g. `POST /api/auth/login` from Scalar on the same host) so the browser sends the `accessToken`
