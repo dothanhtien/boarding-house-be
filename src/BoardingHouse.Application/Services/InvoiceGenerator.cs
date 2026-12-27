@@ -14,7 +14,9 @@ public class InvoiceGenerator(
     IRoomRepository roomRepository,
     IInvoiceRepository invoiceRepository,
     IInvoiceGenerationRunRepository invoiceGenerationRunRepository,
+    IOrganizationSettingsRepository organizationSettingsRepository,
     InvoiceBillingInputLoader billingInputLoader,
+    InvoiceSender invoiceSender,
     IUnitOfWork unitOfWork,
     ILogger<InvoiceGenerator> logger) : IInvoiceGenerator
 {
@@ -33,6 +35,7 @@ public class InvoiceGenerator(
         InvoiceDraft draft, Guid? createdBy, CancellationToken cancellationToken = default)
     {
         InvoiceGenerationResult result;
+        var autoSend = false;
 
         try
         {
@@ -72,6 +75,8 @@ public class InvoiceGenerator(
                     createdBy);
 
                 await invoiceRepository.AddAsync(invoice, ct);
+                autoSend = await organizationSettingsRepository.GetByOrganizationIdAsync(lease.OrganizationId, ct)
+                    is { AutoSendInvoices: true };
 
                 return new InvoiceGenerationResult.Created(invoice.Id);
             }, cancellationToken);
@@ -92,6 +97,11 @@ public class InvoiceGenerator(
             logger.LogInformation(
                 "Invoice created ({InvoiceId}, lease {LeaseId}, month {BillingMonth})",
                 created.InvoiceId, draft.LeaseId, draft.BillingMonth);
+
+            if (autoSend)
+            {
+                await TrySendAsync(created.InvoiceId, createdBy, cancellationToken);
+            }
         }
 
         return result;
@@ -155,6 +165,29 @@ public class InvoiceGenerator(
             run.Id, organizationId, propertyId, billingMonth, createdCount, skipped.Count);
 
         return run;
+    }
+
+    // After the commit: failing to send must not undo the invoice
+    private async Task TrySendAsync(Guid invoiceId, Guid? createdBy, CancellationToken cancellationToken)
+    {
+        // Forget the tracked copy: it would hide a send made meanwhile
+        unitOfWork.DiscardChanges();
+
+        try
+        {
+            var sent = await invoiceSender.TrySendAsync(
+                invoiceId,
+                (invoice, _) => Task.FromResult(invoice.IsAwaitingSend),
+                createdBy ?? SentinelActors.System,
+                cancellationToken);
+
+            logger.LogInformation("Invoice auto-send ({InvoiceId}): {Sent}", invoiceId, sent);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            unitOfWork.DiscardChanges();
+            logger.LogError(ex, "Invoice auto-send failed ({InvoiceId})", invoiceId);
+        }
     }
 
     private static InvoiceGenerationSkip ToSkip(Lease lease, IEnumerable<InvoiceGenerationSkipReason> reasons) =>

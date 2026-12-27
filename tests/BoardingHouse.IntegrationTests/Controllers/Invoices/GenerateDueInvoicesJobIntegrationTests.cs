@@ -304,4 +304,41 @@ public class GenerateDueInvoicesJobIntegrationTests(PostgresApiFactory factory) 
 
         Assert.Equal(1, await CountInvoicesAsync(lease.Id));
     }
+
+    [Fact]
+    public async Task GenerateDueInvoicesJob_AutoSendOn_SendsWhatItCreatesAsTheSystem()
+    {
+        await UpdateOrganizationSettingsAsync(
+            new UpdateOrganizationSettingsRequest { AutoGenerateInvoices = true, AutoSendInvoices = true });
+        var lease = await CreateActiveLeaseAsync(billingDay: 5);
+
+        await RunGenerateDueInvoicesJobAsync(DayOfCurrentMonth(5));
+
+        var invoice = Assert.Single(await GetInvoicesOfLeaseAsync(lease.Id));
+        Assert.NotNull(invoice.SentAt);
+        var notifications = await Factory.ListNotificationsAsync();
+        Assert.Equal(2, notifications.Count);
+        Assert.All(notifications, n => Assert.Equal((Guid?)invoice.Id, n.EntityId));
+        using var scope = Factory.Services.CreateScope();
+        var reminders = await scope.ServiceProvider.GetRequiredService<AppDbContext>().InvoiceReminders.ToListAsync();
+        Assert.All(reminders, r => Assert.Equal(SentinelActors.System, r.CreatedBy));
+    }
+
+    [Fact]
+    public async Task CreateInvoice_AutoSendOn_ReturnsItSent()
+    {
+        await UpdateOrganizationSettingsAsync(new UpdateOrganizationSettingsRequest { AutoSendInvoices = true });
+
+        Assert.NotNull((await CreateEditableInvoiceAsync()).SentAt);
+    }
+
+    [Fact]
+    public async Task CreateInvoice_AutoSendOnButNobodyCanReceive_IsCreatedUnsent()
+    {
+        await UpdateOrganizationSettingsAsync(new UpdateOrganizationSettingsRequest { AutoSendInvoices = true });
+        var lease = await CreateActiveLeaseAsync();
+        await UpdateUserAsync(await GetRepresentativeIdAsync(lease.Id), new { IsActive = false });
+
+        Assert.Null((await CreateOkAsync(Request(lease.Id))).SentAt);
+    }
 }
