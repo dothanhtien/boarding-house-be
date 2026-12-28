@@ -24,7 +24,7 @@ public class InvoiceLateFeeResolverTests
     private static Property PropertyWith(LateFeePolicy lateFee) =>
         Property.Create(
             Guid.NewGuid(),
-            new PropertyDetails("Property", null, null, null, null, null, IsActive: true, DefaultBillingDay: null, lateFee),
+            new PropertyDetails("Property", null, null, null, null, null, IsActive: true, lateFee),
             SentinelActors.System);
 
     private static OrganizationSettings SettingsWith(LateFeePolicy lateFee) =>

@@ -16,7 +16,6 @@ public record MyLeaseResponse
     public required LeaseStatus Status { get; init; }
     public required DateOnly StartDate { get; init; }
     public DateOnly? EndDate { get; init; }
-    public int? BillingDay { get; init; }
     public required decimal MonthlyRent { get; init; }
     public required decimal DepositAmount { get; init; }
     public DateTimeOffset? SignedAt { get; init; }

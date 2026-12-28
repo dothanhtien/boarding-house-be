@@ -13,7 +13,6 @@ public record LeaseResponse
     public required string LeaseCode { get; init; }
     public required DateOnly StartDate { get; init; }
     public DateOnly? EndDate { get; init; }
-    public int? BillingDay { get; init; }
     public required decimal MonthlyRent { get; init; }
     public required decimal DepositAmount { get; init; }
     public required LeaseStatus Status { get; init; }

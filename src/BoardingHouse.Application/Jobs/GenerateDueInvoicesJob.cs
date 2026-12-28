@@ -8,7 +8,7 @@ using BoardingHouse.Domain.Invoicing;
 namespace BoardingHouse.Application.Jobs;
 
 /// <summary>
-/// Creates the invoice of every lease whose billing day has come (on or before today, UTC) in organizations with
+/// Creates the invoice of every lease whose period has started (on or before today, UTC) in organizations with
 /// <c>AutoGenerateInvoices</c>, through <c>IInvoiceGenerator</c>, and records one generation run per organization and
 /// month that had due leases. Safe to re-run: invoiced leases are no longer due, each lease has its own transaction and one
 /// organization failing doesn't stop the others.

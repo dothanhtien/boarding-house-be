@@ -33,9 +33,6 @@ public class PropertyConfiguration : IEntityTypeConfiguration<Property>
         builder.ToTable(t =>
         {
             t.HasCheckConstraint(
-                "CK_Properties_DefaultBillingDay",
-                "default_billing_day IS NULL OR (default_billing_day BETWEEN 1 AND 28)");
-            t.HasCheckConstraint(
                 "CK_Properties_LateFee",
                 "(late_fee_type IS NULL) = (late_fee_value IS NULL)");
         });

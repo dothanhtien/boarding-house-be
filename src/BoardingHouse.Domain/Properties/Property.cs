@@ -14,7 +14,6 @@ public class Property : BaseEntity, IAggregateRoot
     public string? Ward { get; private set; }
     public string? Address { get; private set; }
     public bool IsActive { get; private set; } = true;
-    public int? DefaultBillingDay { get; private set; }
     private LateFeeType? _lateFeeType;
     private decimal? _lateFeeValue;
     private int? _lateFeeGraceDays;
@@ -26,7 +25,7 @@ public class Property : BaseEntity, IAggregateRoot
     }
 
     public PropertyDetails Details =>
-        new(Name, Description, Province, District, Ward, Address, IsActive, DefaultBillingDay, LateFee);
+        new(Name, Description, Province, District, Ward, Address, IsActive, LateFee);
 
     private Property() { }
 
@@ -44,8 +43,6 @@ public class Property : BaseEntity, IAggregateRoot
             throw new DomainException("Name is required");
         }
 
-        BillingDayRule.EnsureValid(details.DefaultBillingDay, nameof(DefaultBillingDay));
-
         Name = details.Name;
         Description = details.Description;
         Province = details.Province;
@@ -53,7 +50,6 @@ public class Property : BaseEntity, IAggregateRoot
         Ward = details.Ward;
         Address = details.Address;
         IsActive = details.IsActive;
-        DefaultBillingDay = details.DefaultBillingDay;
         LateFee = details.LateFee;
     }
 }

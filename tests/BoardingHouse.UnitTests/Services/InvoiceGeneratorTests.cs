@@ -88,12 +88,12 @@ public class InvoiceGeneratorTests
             NullLogger<InvoiceGenerator>.Instance);
     }
 
-    // Active since May, rent 3,000,000, billing day = start day (1): June is due on Today
+    // Active since May, rent 3,000,000, periods from the 1st: June is due on Today
     private Lease SetupLease(string roomNumber = "101", bool draft = false)
     {
         var property = Property.Create(
             Guid.NewGuid(),
-            new PropertyDetails("Sunrise House", null, null, null, null, null, IsActive: true, DefaultBillingDay: null, LateFeePolicy.None),
+            new PropertyDetails("Sunrise House", null, null, null, null, null, IsActive: true, LateFeePolicy.None),
             SentinelActors.System);
         var room = TestRooms.New(propertyId: property.Id, roomNumber: roomNumber);
         TestEntities.Set(room, new { Property = property });

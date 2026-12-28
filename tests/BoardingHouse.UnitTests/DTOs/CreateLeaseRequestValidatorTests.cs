@@ -58,26 +58,6 @@ public class CreateLeaseRequestValidatorTests
 
     [Theory]
     [InlineData(0)]
-    [InlineData(29)]
-    public void Validate_BillingDayOutOfRange_HasError(int billingDay)
-    {
-        var result = _validator.TestValidate(ValidRequest() with { BillingDay = billingDay });
-
-        result.ShouldHaveValidationErrorFor(x => x.BillingDay);
-    }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(28)]
-    public void Validate_BillingDayInRange_HasNoError(int billingDay)
-    {
-        var result = _validator.TestValidate(ValidRequest() with { BillingDay = billingDay });
-
-        result.ShouldNotHaveValidationErrorFor(x => x.BillingDay);
-    }
-
-    [Theory]
-    [InlineData(0)]
     [InlineData(-1)]
     public void Validate_MonthlyRentNotPositive_HasError(int monthlyRent)
     {

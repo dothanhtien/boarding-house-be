@@ -76,7 +76,7 @@ public class TenantPortalControllerIntegrationTests(PostgresApiFactory factory)
         context.UtilityServices.AddRange(selections.Select(s => s.Service));
 
         var lease = Lease.CreateDraft(
-            _organizationId, room, previousLeaseId: null, leaseCode, startDate, startDate.AddYears(1).AddDays(-1), billingDay: null,
+            _organizationId, room, previousLeaseId: null, leaseCode, startDate, startDate.AddYears(1).AddDays(-1),
             monthlyRent: 3_000_000, depositAmount: 3_000_000,
             tenantUserIds.Select((id, index) => new TenantChange { UserId = id, IsRepresentative = index == 0 }).ToList(),
             users, selections, DateTimeOffset.UtcNow, _staffId);

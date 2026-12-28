@@ -97,7 +97,7 @@ public class InvoiceServiceTests
     {
         var property = Property.Create(
             Guid.NewGuid(),
-            new PropertyDetails("Sunrise House", null, null, null, null, null, IsActive: true, DefaultBillingDay: null, LateFeePolicy.None),
+            new PropertyDetails("Sunrise House", null, null, null, null, null, IsActive: true, LateFeePolicy.None),
             SentinelActors.System);
         var room = TestRooms.New(propertyId: property.Id, roomNumber: "101");
         TestEntities.Set(room, new { Property = property });

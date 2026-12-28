@@ -61,7 +61,7 @@ public class MoMoPaymentsIntegrationTests(PostgresApiFactory factory)
 
         var lease = Lease.CreateDraft(
             _organizationId, room, previousLeaseId: null, $"HD-{Guid.NewGuid():N}"[..10], start, start.AddYears(1).AddDays(-1),
-            billingDay: null, monthlyRent: 3_000_000, depositAmount: 3_000_000,
+            monthlyRent: 3_000_000, depositAmount: 3_000_000,
             [new TenantChange { UserId = tenantId, IsRepresentative = true }],
             new Dictionary<Guid, User> { [tenantId] = tenant }, [], DateTimeOffset.UtcNow, _staffId);
         TestEntities.Set(lease, new { Status = LeaseStatus.Active });

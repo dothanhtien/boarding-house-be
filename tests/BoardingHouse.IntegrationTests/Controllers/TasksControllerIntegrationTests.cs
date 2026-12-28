@@ -98,7 +98,7 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
             Guid? previousLeaseId = null, params UtilityService[] services)
         {
             var lease = Lease.CreateDraft(
-                organizationId, room, previousLeaseId, leaseCode, startDate, endDate, billingDay: null,
+                organizationId, room, previousLeaseId, leaseCode, startDate, endDate,
                 monthlyRent: 3_000_000, depositAmount: 0,
                 [new TenantChange { UserId = tenant.Id, IsRepresentative = true }],
                 new Dictionary<Guid, User> { [tenant.Id] = tenant },
@@ -275,7 +275,7 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
         var room = TestRooms.New(_propertyId, "201", createdBy: _staffId);
         var lease = Lease.CreateDraft(
             _organizationId, room, previousLeaseId: null, "HD-R", month.AddMonths(-1).FirstDay, endDate: null,
-            billingDay: null, monthlyRent: 3_000_000, depositAmount: 0,
+            monthlyRent: 3_000_000, depositAmount: 0,
             [new TenantChange { UserId = tenant.Id, IsRepresentative = true }],
             new Dictionary<Guid, User> { [tenant.Id] = tenant },
             [new LeaseUtilityServiceSelection(electricity, null, 1)], DateTimeOffset.UtcNow, _staffId);

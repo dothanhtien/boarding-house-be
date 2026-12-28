@@ -5,7 +5,6 @@ namespace BoardingHouse.Application.DTOs.Organizations;
 public record OrganizationSettingsResponse
 {
     public required Guid OrganizationId { get; init; }
-    public int? DefaultBillingDay { get; init; }
     public LateFeeType? LateFeeType { get; init; }
     public decimal? LateFeeValue { get; init; }
     public int? LateFeeGraceDays { get; init; }

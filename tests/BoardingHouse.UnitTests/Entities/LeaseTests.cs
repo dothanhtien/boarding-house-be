@@ -66,7 +66,7 @@ public class LeaseTests
         var users = tenants.Select(t => t.User).ToArray();
         var lease = Lease.CreateDraft(
             Guid.NewGuid(), room, previousLeaseId: null, "HD-TEST", StartDate, EndDate,
-            billingDay: null, monthlyRent: 3_000_000, depositAmount: 3_000_000,
+            monthlyRent: 3_000_000, depositAmount: 3_000_000,
             tenants.Select(t => NewTenantChange(t.User, t.IsRepresentative, t.JoinedDate)).ToList(),
             UsersOf(users),
             utilityServices, Now, SentinelActors.System);
@@ -174,7 +174,7 @@ public class LeaseTests
         var user = NewUser();
 
         var lease = Lease.CreateDraft(
-            Guid.NewGuid(), room, previousLeaseId: null, "HD-1", StartDate, EndDate, billingDay: 5,
+            Guid.NewGuid(), room, previousLeaseId: null, "HD-1", StartDate, EndDate,
             monthlyRent: null, depositAmount: null, [NewTenantChange(user, isRepresentative: true)], UsersOf(user),
             utilityServices: [], Now, ActorId);
         var history = Assert.Single(lease.StatusHistories);
@@ -193,7 +193,7 @@ public class LeaseTests
         var room = TestRooms.New();
 
         var ex = Assert.Throws<DomainException>(() => Lease.CreateDraft(
-            Guid.NewGuid(), room, null, "HD-1", StartDate, EndDate, null, monthlyRent: null, depositAmount: 1, [], NoUsers, [], Now, ActorId));
+            Guid.NewGuid(), room, null, "HD-1", StartDate, EndDate, monthlyRent: null, depositAmount: 1, [], NoUsers, [], Now, ActorId));
 
         Assert.Equal("MonthlyRent is required because the room has no listed rent", ex.Message);
     }
@@ -205,7 +205,7 @@ public class LeaseTests
         var (first, second) = (NewUser(), NewUser());
 
         Assert.Throws<DomainException>(() => Lease.CreateDraft(
-            Guid.NewGuid(), room, null, "HD-1", StartDate, EndDate, null, 1, 1,
+            Guid.NewGuid(), room, null, "HD-1", StartDate, EndDate, 1, 1,
             [NewTenantChange(first, isRepresentative: true), NewTenantChange(second)], UsersOf(first, second), [], Now, ActorId));
     }
 
@@ -217,7 +217,7 @@ public class LeaseTests
         var inactive = NewUser(isActive: false);
 
         Assert.Throws<DomainException>(() => Lease.CreateDraft(
-            Guid.NewGuid(), room, null, "HD-1", StartDate, EndDate, null, 1, 1,
+            Guid.NewGuid(), room, null, "HD-1", StartDate, EndDate, 1, 1,
             [NewTenantChange(inactive, isRepresentative: true)], UsersOf(inactive), [], Now, ActorId));
     }
 
@@ -229,7 +229,7 @@ public class LeaseTests
         var user = NewUser();
 
         Assert.Throws<DomainException>(() => Lease.CreateDraft(
-            Guid.NewGuid(), room, null, "HD-1", StartDate, EndDate, null, 1, 1,
+            Guid.NewGuid(), room, null, "HD-1", StartDate, EndDate, 1, 1,
             [NewTenantChange(user, isRepresentative: true, joinedDate: EndDate)], UsersOf(user), [], Now, ActorId));
     }
 
@@ -997,22 +997,11 @@ public class LeaseTests
         Assert.Empty(lease.UtilityServices);
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(29)]
-    public void CreateDraft_BillingDayOutOfRange_Throws(int billingDay)
-    {
-        var ex = Assert.Throws<DomainException>(() => Lease.CreateDraft(
-            Guid.NewGuid(), TestRooms.New(), null, "HD-1", StartDate, EndDate, billingDay, 1, 1, [], NoUsers, [], Now, ActorId));
-
-        Assert.Equal("BillingDay must be between 1 and 28", ex.Message);
-    }
-
     [Fact]
     public void CreateDraft_EndDateNotAfterStartDate_Throws()
     {
         var ex = Assert.Throws<DomainException>(() => Lease.CreateDraft(
-            Guid.NewGuid(), TestRooms.New(), null, "HD-1", StartDate, StartDate, null, 1, 1, [], NoUsers, [], Now, ActorId));
+            Guid.NewGuid(), TestRooms.New(), null, "HD-1", StartDate, StartDate, 1, 1, [], NoUsers, [], Now, ActorId));
 
         Assert.Equal("EndDate must be after StartDate", ex.Message);
     }
@@ -1023,7 +1012,7 @@ public class LeaseTests
     public void CreateDraft_InvalidAmounts_Throws(decimal monthlyRent, decimal depositAmount, string message)
     {
         var ex = Assert.Throws<DomainException>(() => Lease.CreateDraft(
-            Guid.NewGuid(), TestRooms.New(), null, "HD-1", StartDate, EndDate, null, monthlyRent, depositAmount,
+            Guid.NewGuid(), TestRooms.New(), null, "HD-1", StartDate, EndDate, monthlyRent, depositAmount,
             [], NoUsers, [], Now, ActorId));
 
         Assert.Equal(message, ex.Message);

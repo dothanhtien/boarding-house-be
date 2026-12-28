@@ -27,11 +27,6 @@ public class UpdatePropertyRequestValidator : AbstractValidator<UpdatePropertyRe
             .When(x => x.Ward is { IsSet: true, Value: not null })
             .OverridePropertyName("Ward");
 
-        RuleFor(x => x.DefaultBillingDay.Value)
-            .InclusiveBetween(1, 28).WithMessage("Default billing day must be between 1 and 28")
-            .When(x => x.DefaultBillingDay is { IsSet: true, Value: not null })
-            .OverridePropertyName("DefaultBillingDay");
-
         RuleFor(x => x)
             .Must(x =>
             {

@@ -76,11 +76,10 @@ public abstract class InvoiceIntegrationTestBase(PostgresApiFactory factory)
         decimal monthlyRent = 3_000_000,
         DateOnly? startDate = null,
         Guid? roomId = null,
-        Guid? previousLeaseId = null,
-        int? billingDay = null)
+        Guid? previousLeaseId = null)
     {
         var lease = await CreateDraftLeaseAsync(
-            serviceIds, depositAmount, monthlyRent, startDate, roomId, previousLeaseId, billingDay);
+            serviceIds, depositAmount, monthlyRent, startDate, roomId, previousLeaseId);
 
         var activateResponse = await Client.PostAsync($"/api/leases/{lease.Id}/activate", null);
         Assert.Equal(HttpStatusCode.OK, activateResponse.StatusCode);
@@ -93,15 +92,13 @@ public abstract class InvoiceIntegrationTestBase(PostgresApiFactory factory)
         decimal monthlyRent = 3_000_000,
         DateOnly? startDate = null,
         Guid? roomId = null,
-        Guid? previousLeaseId = null,
-        int? billingDay = null)
+        Guid? previousLeaseId = null)
     {
         var createResponse = await Client.PostAsJsonAsync("/api/leases", new CreateLeaseRequest
         {
             RoomId = roomId ?? RoomId,
             PreviousLeaseId = previousLeaseId,
             StartDate = startDate ?? PreviousMonth,
-            BillingDay = billingDay,
             MonthlyRent = monthlyRent,
             DepositAmount = depositAmount,
             Tenants = [new CreateLeaseTenantRequest { UserId = (await Factory.RegisterUserAsync("Tenant")).UserId, IsRepresentative = true }],
@@ -174,10 +171,10 @@ public abstract class InvoiceIntegrationTestBase(PostgresApiFactory factory)
     }
 
     // Terminated with the tenants gone since the last day of last month; the move-out reading is taken today
-    protected async Task<LeaseResponse> CreateLeaseMovedOutLastMonthAsync(int? billingDay = null)
+    protected async Task<LeaseResponse> CreateLeaseMovedOutLastMonthAsync()
     {
         var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
-        var lease = await CreateActiveLeaseAsync([electricity.Id], billingDay: billingDay);
+        var lease = await CreateActiveLeaseAsync([electricity.Id]);
         var terminate = await Client.PostAsJsonAsync(
             $"/api/leases/{lease.Id}/terminate",
             new TerminateLeaseRequest { Reason = "Moving out", LeftDate = CurrentMonth.AddDays(-1) },

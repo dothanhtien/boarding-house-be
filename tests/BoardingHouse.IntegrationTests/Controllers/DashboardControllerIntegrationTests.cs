@@ -67,7 +67,7 @@ public class DashboardControllerIntegrationTests(PostgresApiFactory factory)
         Lease AddLease(Room room, Guid organizationId, string leaseCode, LeaseStatus status, DateOnly? endDate)
         {
             var lease = Lease.CreateDraft(
-                organizationId, room, previousLeaseId: null, leaseCode, PreviousMonth.FirstDay, endDate, billingDay: null,
+                organizationId, room, previousLeaseId: null, leaseCode, PreviousMonth.FirstDay, endDate,
                 monthlyRent: 3_000_000, depositAmount: 0,
                 [new TenantChange { UserId = tenant.Id, IsRepresentative = true }],
                 new Dictionary<Guid, User> { [tenant.Id] = tenant }, [], DateTimeOffset.UtcNow, staff.Id);

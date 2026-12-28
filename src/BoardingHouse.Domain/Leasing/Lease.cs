@@ -27,9 +27,6 @@ public class Lease : BaseEntity, IAggregateRoot
     // Null = open-ended lease.
     public DateOnly? EndDate { get; private set; }
 
-    // 1–28; null = property / organization default, then the day of StartDate (InvoiceCalculator.ResolveBillingDay).
-    public int? BillingDay { get; private set; }
-
     public decimal MonthlyRent { get; private set; }
     public decimal DepositAmount { get; private set; }
 
@@ -72,7 +69,6 @@ public class Lease : BaseEntity, IAggregateRoot
         string leaseCode,
         DateOnly startDate,
         DateOnly? endDate,
-        int? billingDay,
         decimal? monthlyRent,
         decimal? depositAmount,
         IReadOnlyList<TenantChange> tenants,
@@ -87,7 +83,7 @@ public class Lease : BaseEntity, IAggregateRoot
         var deposit = depositAmount ?? room.DepositAmount
             ?? throw new DomainException("DepositAmount is required because the room has no listed deposit");
 
-        var terms = new LeaseTerms(previousLeaseId, leaseCode, startDate, endDate, billingDay, rent, deposit);
+        var terms = new LeaseTerms(previousLeaseId, leaseCode, startDate, endDate, rent, deposit);
         EnsureTermsValid(terms);
 
         var lease = new Lease
@@ -381,7 +377,7 @@ public class Lease : BaseEntity, IAggregateRoot
         Status == LeaseStatus.Active ? LatestMoveDate(today) : null;
 
     public LeaseTerms CurrentTerms =>
-        new(PreviousLeaseId, LeaseCode, StartDate, EndDate, BillingDay, MonthlyRent, DepositAmount);
+        new(PreviousLeaseId, LeaseCode, StartDate, EndDate, MonthlyRent, DepositAmount);
 
     public void EnsureCanBeRenewedFor(Guid roomId, bool renewedByAnotherLease)
     {
@@ -606,8 +602,6 @@ public class Lease : BaseEntity, IAggregateRoot
                 $"use {lastDay.AddDays(-1):yyyy-MM-dd}");
         }
 
-        BillingDayRule.EnsureValid(terms.BillingDay, nameof(BillingDay));
-
         if (terms.MonthlyRent <= 0)
         {
             throw new DomainException("MonthlyRent must be greater than 0");
@@ -625,7 +619,6 @@ public class Lease : BaseEntity, IAggregateRoot
         LeaseCode = terms.LeaseCode;
         StartDate = terms.StartDate;
         EndDate = terms.EndDate;
-        BillingDay = terms.BillingDay;
         MonthlyRent = terms.MonthlyRent;
         DepositAmount = terms.DepositAmount;
     }

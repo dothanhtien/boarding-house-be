@@ -138,8 +138,7 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
     {
         var response = await _client.PostAsJsonAsync("/api/leases", ValidCreateRequest() with
         {
-            EndDate = StartDate.AddYears(1).AddDays(-1),
-            BillingDay = 5
+            EndDate = StartDate.AddYears(1).AddDays(-1)
         }, JsonOptions);
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
@@ -158,7 +157,6 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
         var fetched = await ReadLeaseAsync(await _client.GetAsync($"/api/leases/{created.Id}"));
         Assert.Equal(created.LeaseCode, fetched.LeaseCode);
         Assert.Equal(StartDate.AddYears(1).AddDays(-1), fetched.EndDate);
-        Assert.Equal(5, fetched.BillingDay);
     }
 
     [Fact]
@@ -363,14 +361,13 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Update_OnlyEndDate_KeepsOtherFields()
     {
-        var created = await CreateLeaseAsync(ValidCreateRequest() with { BillingDay = 10, LeaseCode = "HD-KEEP" });
+        var created = await CreateLeaseAsync(ValidCreateRequest() with { LeaseCode = "HD-KEEP" });
 
         var response = await PatchLeaseAsync(created.Id, new UpdateLeaseRequest { EndDate = StartDate.AddMonths(6).AddDays(-1) });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var updated = await ReadLeaseAsync(response);
         Assert.Equal(StartDate.AddMonths(6).AddDays(-1), updated.EndDate);
-        Assert.Equal(10, updated.BillingDay);
         Assert.Equal("HD-KEEP", updated.LeaseCode);
         Assert.Equal(StartDate, updated.StartDate);
         Assert.Equal(3_000_000, updated.MonthlyRent);
@@ -394,16 +391,6 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
         var response = await PatchLeaseAsync(created.Id, new UpdateLeaseRequest { StartDate = StartDate.AddMonths(6) });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task Update_BillingDayNull_ClearsIt()
-    {
-        var created = await CreateLeaseAsync(ValidCreateRequest() with { BillingDay = 10 });
-
-        var updated = await ReadLeaseAsync(await PatchLeaseAsync(created.Id, new UpdateLeaseRequest { BillingDay = null }));
-
-        Assert.Null(updated.BillingDay);
     }
 
     [Fact]
@@ -605,7 +592,7 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
         var created = await CreateLeaseAsync(ValidCreateRequest());
         await SetLeaseStatusAsync(created.Id, LeaseStatus.Active);
 
-        var patch = await PatchLeaseAsync(created.Id, new UpdateLeaseRequest { BillingDay = 3 });
+        var patch = await PatchLeaseAsync(created.Id, new UpdateLeaseRequest { MonthlyRent = 3_500_000 });
         var delete = await _client.DeleteAsync($"/api/leases/{created.Id}");
 
         Assert.Equal(HttpStatusCode.Conflict, patch.StatusCode);
@@ -811,7 +798,7 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
 
         Assert.Equal(HttpStatusCode.NotFound, (await memberClient.GetAsync($"/api/leases/{otherLease.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await memberClient.PatchAsJsonAsync(
-            $"/api/leases/{otherLease.Id}", new UpdateLeaseRequest { BillingDay = 3 }, JsonOptions)).StatusCode);
+            $"/api/leases/{otherLease.Id}", new UpdateLeaseRequest { MonthlyRent = 3_500_000 }, JsonOptions)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await memberClient.DeleteAsync($"/api/leases/{otherLease.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await memberClient.DeleteAsync($"/api/leases/{own.Id}")).StatusCode);
     }

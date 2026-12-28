@@ -70,7 +70,7 @@ public class InvoicePeriodTests
             Lease = lease,
             Property = Property.Create(
                 Guid.NewGuid(),
-                new PropertyDetails("Property", null, null, null, null, null, IsActive: true, DefaultBillingDay: null, LateFeePolicy.None),
+                new PropertyDetails("Property", null, null, null, null, null, IsActive: true, LateFeePolicy.None),
                 SentinelActors.System),
             Settings = null,
             BillingMonth = month,

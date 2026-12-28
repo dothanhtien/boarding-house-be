@@ -100,7 +100,6 @@ public class LeaseService(
                     request.LeaseCode ?? GenerateLeaseCode(),
                     request.StartDate,
                     request.EndDate,
-                    request.BillingDay,
                     request.MonthlyRent,
                     request.DepositAmount,
                     tenants.Select(t => new TenantChange
@@ -170,7 +169,6 @@ public class LeaseService(
                     request.LeaseCode.OrKeep(current.LeaseCode)!,
                     request.StartDate.OrKeep(current.StartDate),
                     request.EndDate.OrKeep(current.EndDate),
-                    request.BillingDay.OrKeep(current.BillingDay),
                     request.MonthlyRent.OrKeep(current.MonthlyRent),
                     request.DepositAmount.OrKeep(current.DepositAmount));
 
