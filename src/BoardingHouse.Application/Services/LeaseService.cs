@@ -277,8 +277,9 @@ public class LeaseService(
                         throw new AppConflictException("Room already has an active lease");
                     }
 
+                    // One month back: a closed lease is paid until the end of its last period, which may reach this start date
                     existing.EnsureStartsAfterStaysOf(
-                        await leaseRepository.ListClosedByRoomIdSinceAsync(room.Id, existing.StartDate, ct),
+                        await leaseRepository.ListClosedByRoomIdSinceAsync(room.Id, existing.StartDate.AddMonths(-1), ct),
                         await leaseRepository.ListRenewalChainIdsAsync(existing.Id, ct));
                 }
 

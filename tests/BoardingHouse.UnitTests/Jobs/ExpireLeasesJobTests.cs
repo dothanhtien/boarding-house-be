@@ -41,7 +41,7 @@ public class ExpireLeasesJobTests
     {
         var room = TestRooms.New();
         var tenant = TestEntities.New<User>(new { FullName = "Tenant", PasswordHash = "hash", CreatedBy = SentinelActors.System });
-        var startDate = Today.AddMonths(-6);
+        var startDate = Today.AddDays(-100);
         var now = DateTimeOffset.UtcNow;
         var lease = Lease.CreateDraft(
             Guid.NewGuid(), room, previousLeaseId: null, "HD-TEST", startDate, endDate, billingDay: null,

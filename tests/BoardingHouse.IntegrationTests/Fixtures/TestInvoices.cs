@@ -23,7 +23,7 @@ internal static class TestInvoices
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var lease = Lease.CreateDraft(
-            organization.Id, room, previousLeaseId: null, "HD-001", today, today.AddYears(1), billingDay: null,
+            organization.Id, room, previousLeaseId: null, "HD-001", today, today.AddYears(1).AddDays(-1), billingDay: null,
             monthlyRent: 1_000_000, depositAmount: 1_000_000,
             [new TenantChange { UserId = tenant.Id, IsRepresentative = true }],
             new Dictionary<Guid, User> { [tenant.Id] = tenant }, [], DateTimeOffset.UtcNow, staff.Id);

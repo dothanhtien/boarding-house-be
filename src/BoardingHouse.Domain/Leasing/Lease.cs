@@ -164,6 +164,7 @@ public class Lease : BaseEntity, IAggregateRoot
         switch (Status)
         {
             case LeaseStatus.Draft:
+                EnsureTermsValid(terms);
                 break;
             case LeaseStatus.Active when terms != CurrentTerms:
                 throw DomainException.Conflict("Contract terms of an active lease cannot be changed");
@@ -172,8 +173,6 @@ public class Lease : BaseEntity, IAggregateRoot
             default:
                 throw DomainException.Conflict("Only draft or active leases can be edited");
         }
-
-        EnsureTermsValid(terms);
 
         if (terms.PreviousLeaseId == Id)
         {
@@ -415,18 +414,28 @@ public class Lease : BaseEntity, IAggregateRoot
         }
     }
 
-    // A new tenant may move in on the day the last one left; a renewal keeps the same tenant, who would pay that day twice
-    // (renewedLeaseIds: the whole chain, as the lease renewed may itself have been cancelled before its start date)
+    // A new tenant may move in on the day the last one left; a renewal waits for the end of the period already paid
+    // renewedLeaseIds: the whole chain, as the previous lease may have been cancelled before it started
     public void EnsureStartsAfterStaysOf(IEnumerable<Lease> closedLeases, IReadOnlyCollection<Guid> renewedLeaseIds)
     {
-        var overlapping = closedLeases.FirstOrDefault(l => !l.EndedBeforeStart
-            && (l.LastDayOfStay > StartDate || (l.LastDayOfStay == StartDate && renewedLeaseIds.Contains(l.Id))));
-
-        if (overlapping is not null)
+        foreach (var closed in closedLeases.Where(l => !l.EndedBeforeStart))
         {
-            throw DomainException.Conflict(
-                $"StartDate {StartDate:yyyy-MM-dd} overlaps lease '{overlapping.LeaseCode}', " +
-                $"whose last day in the room was {overlapping.LastDayOfStay:yyyy-MM-dd}");
+            var lastDay = closed.LastDayOfStay!.Value;
+            var paidUntil = BillingPeriod.Containing(lastDay, closed.StartDate).To;
+
+            if (renewedLeaseIds.Contains(closed.Id) && StartDate <= paidUntil)
+            {
+                throw DomainException.Conflict(
+                    $"Lease '{closed.LeaseCode}' is billed until {paidUntil:yyyy-MM-dd}: " +
+                    $"its renewal must start on {paidUntil.AddDays(1):yyyy-MM-dd} or later");
+            }
+
+            if (lastDay > StartDate)
+            {
+                throw DomainException.Conflict(
+                    $"StartDate {StartDate:yyyy-MM-dd} overlaps lease '{closed.LeaseCode}', " +
+                    $"whose last day in the room was {lastDay:yyyy-MM-dd}");
+            }
         }
     }
 
@@ -588,6 +597,13 @@ public class Lease : BaseEntity, IAggregateRoot
         if (terms.EndDate is { } endDate && endDate <= terms.StartDate)
         {
             throw new DomainException("EndDate must be after StartDate");
+        }
+
+        if (terms.EndDate is { } lastDay && BillingPeriod.Containing(lastDay, terms.StartDate).From == lastDay)
+        {
+            throw new DomainException(
+                $"EndDate {lastDay:yyyy-MM-dd} is the first day of a new billing period, which would be billed in full: " +
+                $"use {lastDay.AddDays(-1):yyyy-MM-dd}");
         }
 
         BillingDayRule.EnsureValid(terms.BillingDay, nameof(BillingDay));

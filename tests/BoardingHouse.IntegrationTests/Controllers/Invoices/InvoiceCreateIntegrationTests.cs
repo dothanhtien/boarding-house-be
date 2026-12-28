@@ -457,7 +457,7 @@ public class InvoiceCreateIntegrationTests(PostgresApiFactory factory) : Invoice
         var previousLease = await CreateActiveLeaseAsync(depositAmount: 3_000_000, startDate: PreviousMonth.AddMonths(-1));
         await CreateOkAsync(Request(previousLease.Id, PreviousMonth));
         await TerminateAsync(previousLease.Id);
-        var startDate = Today.AddDays(1);
+        var startDate = CurrentMonth.AddMonths(1);
         var renewal = await CreateActiveLeaseAsync(
             depositAmount: 3_000_000, startDate: startDate, previousLeaseId: previousLease.Id);
 

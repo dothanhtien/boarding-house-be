@@ -118,7 +118,7 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
     {
         var root = await CreateActiveLeaseAsync();
         await PayAsync(await CreateInvoiceAsync(root.Id, PreviousMonth));
-        var rootLeftDate = PreviousMonth.AddDays(9);
+        var rootLeftDate = CurrentMonth.AddDays(-1);
         await TerminateAsync(root.Id, rootLeftDate);
 
         var renewal = await CreateActiveLeaseAsync(
@@ -137,15 +137,15 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
     public async Task Create_RootClosedBeforeItsFirstInvoice_TheRenewalBillsTheDepositOnceAndReturnsIt()
     {
         var root = await CreateActiveLeaseAsync();
-        var rootLeftDate = PreviousMonth.AddDays(9);
+        var rootLeftDate = CurrentMonth.AddDays(-1);
         await TerminateAsync(root.Id, rootLeftDate);
         var rootInvoice = await CreateInvoiceAsync(root.Id, PreviousMonth);
         Assert.DoesNotContain(rootInvoice.Items, i => i.SourceType == InvoiceItemSourceType.Deposit);
 
         var renewal = await CreateActiveLeaseAsync(
             roomId: root.RoomId, startDate: rootLeftDate.AddDays(1), previousLeaseId: root.Id);
-        var first = await CreateInvoiceAsync(renewal.Id, PreviousMonth);
-        var second = await CreateInvoiceAsync(renewal.Id, CurrentMonth);
+        var first = await CreateInvoiceAsync(renewal.Id, CurrentMonth);
+        var second = await CreateInvoiceAsync(renewal.Id, CurrentMonth.AddMonths(1));
         Assert.Equal(Deposit, Assert.Single(first.Items, i => i.SourceType == InvoiceItemSourceType.Deposit).Amount);
         Assert.DoesNotContain(second.Items, i => i.SourceType == InvoiceItemSourceType.Deposit);
 
@@ -208,7 +208,7 @@ public class DepositReturnsControllerIntegrationTests(PostgresApiFactory factory
     {
         var root = await CreateActiveLeaseAsync();
         await PayAsync(await CreateInvoiceAsync(root.Id, PreviousMonth));
-        var rootLeftDate = PreviousMonth.AddDays(9);
+        var rootLeftDate = CurrentMonth.AddDays(-1);
         await TerminateAsync(root.Id, rootLeftDate);
         var renewal = await CreateActiveLeaseAsync(
             roomId: root.RoomId, startDate: rootLeftDate.AddDays(1), deposit: 0, previousLeaseId: root.Id);

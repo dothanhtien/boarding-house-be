@@ -132,7 +132,7 @@ public class InvoicePeriodTests
     }
 
     [Theory]
-    [InlineData("2026-07-16")] // one day
+    [InlineData("2026-07-17")] // two days
     [InlineData("2026-07-25")]
     [InlineData("2026-08-15")]
     public void LastPeriod_HoweverShortTheStay_IsBilledAsAWholeMonth(string endDate)

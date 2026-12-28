@@ -372,7 +372,7 @@ public class InvoiceCalculatorTests
     {
         var electricity = Service("Electricity", UtilityBillingMethod.Metered, 3_500);
         var lease = TestLeases.Active(
-            May.FirstDay, endDate: new DateOnly(2027, 1, 1), room: _room, utilityServices: [new(electricity, null, 1)]);
+            May.FirstDay, endDate: new DateOnly(2026, 12, 31), room: _room, utilityServices: [new(electricity, null, 1)]);
         TestLeases.Terminate(lease, new DateOnly(2026, 6, 10));
 
         Assert.True(Calculate(lease, today: new DateOnly(2026, 6, 10)).CanCreate);

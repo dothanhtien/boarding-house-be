@@ -138,7 +138,7 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
     {
         var response = await _client.PostAsJsonAsync("/api/leases", ValidCreateRequest() with
         {
-            EndDate = StartDate.AddYears(1),
+            EndDate = StartDate.AddYears(1).AddDays(-1),
             BillingDay = 5
         }, JsonOptions);
 
@@ -157,7 +157,7 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
 
         var fetched = await ReadLeaseAsync(await _client.GetAsync($"/api/leases/{created.Id}"));
         Assert.Equal(created.LeaseCode, fetched.LeaseCode);
-        Assert.Equal(StartDate.AddYears(1), fetched.EndDate);
+        Assert.Equal(StartDate.AddYears(1).AddDays(-1), fetched.EndDate);
         Assert.Equal(5, fetched.BillingDay);
     }
 
@@ -365,11 +365,11 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
     {
         var created = await CreateLeaseAsync(ValidCreateRequest() with { BillingDay = 10, LeaseCode = "HD-KEEP" });
 
-        var response = await PatchLeaseAsync(created.Id, new UpdateLeaseRequest { EndDate = StartDate.AddMonths(6) });
+        var response = await PatchLeaseAsync(created.Id, new UpdateLeaseRequest { EndDate = StartDate.AddMonths(6).AddDays(-1) });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var updated = await ReadLeaseAsync(response);
-        Assert.Equal(StartDate.AddMonths(6), updated.EndDate);
+        Assert.Equal(StartDate.AddMonths(6).AddDays(-1), updated.EndDate);
         Assert.Equal(10, updated.BillingDay);
         Assert.Equal("HD-KEEP", updated.LeaseCode);
         Assert.Equal(StartDate, updated.StartDate);
@@ -378,9 +378,18 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
+    public async Task Create_EndDateOnTheFirstDayOfAPeriod_Returns400()
+    {
+        var response = await _client.PostAsJsonAsync(
+            "/api/leases", ValidCreateRequest() with { EndDate = StartDate.AddYears(1) }, JsonOptions);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
     public async Task Update_StartDateNotBeforeStoredEndDate_Returns400()
     {
-        var created = await CreateLeaseAsync(ValidCreateRequest() with { EndDate = StartDate.AddMonths(6) });
+        var created = await CreateLeaseAsync(ValidCreateRequest() with { EndDate = StartDate.AddMonths(6).AddDays(-1) });
 
         var response = await PatchLeaseAsync(created.Id, new UpdateLeaseRequest { StartDate = StartDate.AddMonths(6) });
 
@@ -939,12 +948,12 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
 
     [Theory]
     [InlineData(-1)]
-    [InlineData(365)]
+    [InlineData(364)]
     public async Task Create_TenantJoinedDateOutsideLease_Returns400(int daysFromStart)
     {
         var response = await _client.PostAsJsonAsync("/api/leases", ValidCreateRequest() with
         {
-            EndDate = StartDate.AddDays(365),
+            EndDate = StartDate.AddDays(364),
             Tenants = [new CreateLeaseTenantRequest { UserId = await CreateTenantUserAsync(), JoinedDate = StartDate.AddDays(daysFromStart) }]
         }, JsonOptions);
 
@@ -1132,22 +1141,23 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
-    public async Task Activate_RenewalAfterACancelledRenewal_CannotStartOnTheLastDayOfTheFirstLease()
+    public async Task Activate_RenewalAfterACancelledRenewal_CannotStartInThePeriodTheFirstLeasePaid()
     {
         var first = await CreateActiveLeaseAsync();
         await TerminateAsync(first.Id, new TerminateLeaseRequest { Reason = "Renewed" });
         var lastDay = (await GetLeaseLeftDateAsync(first.Id))!.Value;
+        var nextPeriod = BillingPeriod.Containing(lastDay, first.StartDate).To.AddDays(1);
         var cancelled = await CreateActivatableLeaseAsync();
-        await PatchLeaseAsync(cancelled.Id, new UpdateLeaseRequest { PreviousLeaseId = first.Id, StartDate = lastDay.AddDays(2) });
+        await PatchLeaseAsync(cancelled.Id, new UpdateLeaseRequest { PreviousLeaseId = first.Id, StartDate = nextPeriod.AddDays(1) });
         Assert.Equal(HttpStatusCode.OK, (await ActivateAsync(cancelled.Id)).StatusCode);
         Assert.Equal(
             HttpStatusCode.OK, (await TerminateAsync(cancelled.Id, new TerminateLeaseRequest { Reason = "Wrong terms" })).StatusCode);
 
         var renewal = await CreateActivatableLeaseAsync();
-        await PatchLeaseAsync(renewal.Id, new UpdateLeaseRequest { PreviousLeaseId = cancelled.Id, StartDate = lastDay });
+        await PatchLeaseAsync(renewal.Id, new UpdateLeaseRequest { PreviousLeaseId = cancelled.Id, StartDate = nextPeriod.AddDays(-1) });
         Assert.Equal(HttpStatusCode.Conflict, (await ActivateAsync(renewal.Id)).StatusCode);
 
-        await PatchLeaseAsync(renewal.Id, new UpdateLeaseRequest { StartDate = lastDay.AddDays(1) });
+        await PatchLeaseAsync(renewal.Id, new UpdateLeaseRequest { StartDate = nextPeriod });
         Assert.Equal(HttpStatusCode.OK, (await ActivateAsync(renewal.Id)).StatusCode);
     }
 

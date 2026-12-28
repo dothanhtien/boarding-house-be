@@ -1372,13 +1372,17 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
     public async Task Record_RenewalOfTheClosedLease_BillsTheRenewalWithoutAMoveOut()
     {
         var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
-        var first = await CreateActiveLeaseAsync([new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id }]);
+        var tomorrow = Today.AddDays(1);
+        // Today is the last day of a period: the renewal can start tomorrow (December has every day of the month)
+        var first = await CreateActiveLeaseAsync(
+            [new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id }],
+            startDate: new DateOnly(Today.Year - 1, 12, tomorrow.Day));
         await PostReadingsOkAsync(ReadYesterday(CurrentMonth, Item(electricity.Id, 150, 100)));
         await TerminateAsync(first.Id);
         var renewal = await CreateActiveLeaseAsync(
             [new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id }],
             previousLeaseId: first.Id,
-            startDate: Today.AddDays(1));
+            startDate: tomorrow);
 
         var reading = Meter(await PostReadingsOkAsync(Readings(CurrentMonth.AddMonths(1), Item(electricity.Id, 200))), electricity.Id).Reading!;
         var refusedMoveOut = await PostReadingsAsync(MoveOut(first.Id, Item(electricity.Id, 210)));

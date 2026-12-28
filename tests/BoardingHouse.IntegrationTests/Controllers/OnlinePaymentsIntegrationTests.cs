@@ -63,7 +63,7 @@ public class OnlinePaymentsIntegrationTests(PostgresApiFactory factory)
         var start = new DateOnly(2026, 1, 1);
 
         var lease = Lease.CreateDraft(
-            _organizationId, room, previousLeaseId: null, $"HD-{Guid.NewGuid():N}"[..10], start, start.AddYears(1),
+            _organizationId, room, previousLeaseId: null, $"HD-{Guid.NewGuid():N}"[..10], start, start.AddYears(1).AddDays(-1),
             billingDay: null, monthlyRent: 3_000_000, depositAmount: 3_000_000,
             [new TenantChange { UserId = tenantId, IsRepresentative = true }],
             new Dictionary<Guid, User> { [tenantId] = tenant }, [], DateTimeOffset.UtcNow, _staffId);
