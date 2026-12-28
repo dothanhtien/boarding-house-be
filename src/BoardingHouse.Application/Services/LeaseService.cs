@@ -5,9 +5,11 @@ using BoardingHouse.Application.Common.CurrentUser;
 using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.DTOs.Leases;
 using BoardingHouse.Application.Exceptions;
+using BoardingHouse.Application.Jobs;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
+using BoardingHouse.Application.Services.BackgroundJobs;
 using BoardingHouse.Application.Services.Tasks;
 using BoardingHouse.Domain.Identity;
 using BoardingHouse.Domain.Leasing;
@@ -27,6 +29,7 @@ public class LeaseService(
     ICurrentUserAccessor currentUserAccessor,
     ICurrentOrganizationAccessor currentOrganizationAccessor,
     ITaskSynchronizer taskSynchronizer,
+    IBackgroundJobQueue backgroundJobQueue,
     ILogger<LeaseService> logger) : ILeaseService
 {
     public async Task<PagedResult<LeaseResponse>> GetAllAsync(LeaseListQuery query, CancellationToken cancellationToken = default)
@@ -287,6 +290,7 @@ public class LeaseService(
             }, cancellationToken);
 
             logger.LogInformation("Lease activated ({LeaseId})", lease.Id);
+            QueueFirstInvoice(lease);
             await taskSynchronizer.TrySyncRoomAsync(lease.OrganizationId, lease.RoomId);
             return await GetDetailAsync(lease.Id, cancellationToken);
         }
@@ -294,6 +298,20 @@ public class LeaseService(
         {
             logger.LogWarning("Activate lease failed: room already has an active lease ({LeaseId})", id);
             throw new AppConflictException("Room already has an active lease");
+        }
+    }
+
+    // Only logged: the lease is active, and the daily job creates the invoice anyway
+    private void QueueFirstInvoice(Lease lease)
+    {
+        try
+        {
+            backgroundJobQueue.Enqueue<GenerateDueInvoicesJob>(
+                job => job.RunForLeaseAsync(lease.OrganizationId, lease.Id, CancellationToken.None));
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "First invoice of lease {LeaseId} not queued", lease.Id);
         }
     }
 

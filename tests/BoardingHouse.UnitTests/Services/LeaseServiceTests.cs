@@ -8,6 +8,7 @@ using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services;
+using BoardingHouse.Application.Services.BackgroundJobs;
 using BoardingHouse.Application.Services.Tasks;
 using BoardingHouse.Domain.Leasing;
 
@@ -33,6 +34,7 @@ public class LeaseServiceTests
             Mock.Of<ICurrentUserAccessor>(),
             Mock.Of<ICurrentOrganizationAccessor>(),
             Mock.Of<ITaskSynchronizer>(),
+            Mock.Of<IBackgroundJobQueue>(),
             NullLogger<LeaseService>.Instance);
     }
 

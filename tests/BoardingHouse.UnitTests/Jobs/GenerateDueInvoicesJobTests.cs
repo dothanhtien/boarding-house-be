@@ -28,7 +28,7 @@ public class GenerateDueInvoicesJobTests
     {
         _leaseRepository
             .Setup(r => r.ListDueForBillingAsync(
-                It.IsAny<Guid>(), It.IsAny<BillingMonth>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Guid>(), It.IsAny<BillingMonth>(), It.IsAny<DateOnly>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         _job = new GenerateDueInvoicesJob(
             _organizationSettingsRepository.Object,
@@ -48,7 +48,7 @@ public class GenerateDueInvoicesJobTests
     {
         var leases = Enumerable.Range(0, count).Select(_ => TestLeases.Active(new DateOnly(2026, 5, 1))).ToList();
         _leaseRepository
-            .Setup(r => r.ListDueForBillingAsync(organizationId, June, Today, It.IsAny<CancellationToken>()))
+            .Setup(r => r.ListDueForBillingAsync(organizationId, June, Today, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(leases);
         return leases;
     }
@@ -97,7 +97,7 @@ public class GenerateDueInvoicesJobTests
         SetupOrganizations(organizationId);
         var leases = new List<Lease> { TestLeases.Active(new DateOnly(2026, 5, 1)) };
         _leaseRepository
-            .Setup(r => r.ListDueForBillingAsync(organizationId, BillingMonth.Of(day), day, It.IsAny<CancellationToken>()))
+            .Setup(r => r.ListDueForBillingAsync(organizationId, BillingMonth.Of(day), day, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(leases);
         _invoiceGenerator
             .Setup(g => g.GenerateAllAsync(
@@ -121,7 +121,7 @@ public class GenerateDueInvoicesJobTests
         var may = June.AddMonths(-1);
         var leases = new List<Lease> { TestLeases.Active(new DateOnly(2026, 5, 16)) };
         _leaseRepository
-            .Setup(r => r.ListDueForBillingAsync(organizationId, may, Today, It.IsAny<CancellationToken>()))
+            .Setup(r => r.ListDueForBillingAsync(organizationId, may, Today, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(leases);
         _invoiceGenerator
             .Setup(g => g.GenerateAllAsync(organizationId, null, may, Today, leases, null, It.IsAny<CancellationToken>()))
@@ -156,7 +156,7 @@ public class GenerateDueInvoicesJobTests
         await _job.RunAsync(Today);
 
         _leaseRepository.Verify(
-            r => r.ListDueForBillingAsync(It.IsAny<Guid>(), It.IsAny<BillingMonth>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()), Times.Never);
+            r => r.ListDueForBillingAsync(It.IsAny<Guid>(), It.IsAny<BillingMonth>(), It.IsAny<DateOnly>(), null, It.IsAny<CancellationToken>()), Times.Never);
         Assert.True(_currentUserAccessor.IsSystemActor);
     }
 
@@ -189,7 +189,7 @@ public class GenerateDueInvoicesJobTests
         var healthy = Guid.NewGuid();
         SetupOrganizations(failing, healthy);
         _leaseRepository
-            .Setup(r => r.ListDueForBillingAsync(failing, June, Today, It.IsAny<CancellationToken>()))
+            .Setup(r => r.ListDueForBillingAsync(failing, June, Today, null, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("Connection reset"));
         SetupDueLeases(healthy, 1);
         SetupGenerateAllReturns(healthy, 1);
@@ -217,7 +217,7 @@ public class GenerateDueInvoicesJobTests
         await Assert.ThrowsAsync<OperationCanceledException>(() => _job.RunAsync(Today));
 
         _leaseRepository.Verify(
-            r => r.ListDueForBillingAsync(second, It.IsAny<BillingMonth>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()), Times.Never);
+            r => r.ListDueForBillingAsync(second, It.IsAny<BillingMonth>(), It.IsAny<DateOnly>(), null, It.IsAny<CancellationToken>()), Times.Never);
         _unitOfWork.Verify(u => u.DiscardChanges(), Times.Once);
     }
 
@@ -231,7 +231,7 @@ public class GenerateDueInvoicesJobTests
         await Assert.ThrowsAsync<OperationCanceledException>(() => _job.RunAsync(Today, cancellation.Token));
 
         _leaseRepository.Verify(
-            r => r.ListDueForBillingAsync(It.IsAny<Guid>(), It.IsAny<BillingMonth>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()), Times.Never);
+            r => r.ListDueForBillingAsync(It.IsAny<Guid>(), It.IsAny<BillingMonth>(), It.IsAny<DateOnly>(), null, It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -248,6 +248,7 @@ public class GenerateDueInvoicesJobTests
             organizationId,
             It.IsAny<BillingMonth>(),
             It.Is<DateOnly>(d => d >= before && d <= after),
+            null,
             It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 }

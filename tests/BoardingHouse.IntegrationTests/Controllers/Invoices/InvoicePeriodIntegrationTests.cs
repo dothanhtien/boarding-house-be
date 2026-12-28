@@ -80,6 +80,43 @@ public class InvoicePeriodIntegrationTests(PostgresApiFactory factory) : Invoice
     }
 
     [Fact]
+    public async Task Activate_AutoGenerateOn_CreatesTheFirstInvoiceRightAwayAndOnlyOnce()
+    {
+        await SetAutoGenerateAsync(true);
+        var lease = await ActivateLeaseAsync(Today);
+
+        await Factory.RunBackgroundJobsAsync();
+        await RunDailyJobAsync(Today);
+
+        Assert.Equal([(BillingMonth.Of(Today), Today, 3_000_000m)], await InvoicesAsync(lease.Id));
+    }
+
+    [Fact]
+    public async Task Activate_AutoGenerateOff_CreatesNoInvoice()
+    {
+        await SetAutoGenerateAsync(false);
+        var lease = await ActivateLeaseAsync(Today);
+
+        await Factory.RunBackgroundJobsAsync();
+
+        Assert.Empty(await InvoicesAsync(lease.Id));
+    }
+
+    [Fact]
+    public async Task Activate_LeaseStartingLater_WaitsForTheStartDate()
+    {
+        await SetAutoGenerateAsync(true);
+        var lease = await ActivateLeaseAsync(Today.AddDays(3));
+
+        await Factory.RunBackgroundJobsAsync();
+        Assert.Empty(await InvoicesAsync(lease.Id));
+
+        await RunDailyJobAsync(Today.AddDays(3));
+        Assert.Equal(
+            [(BillingMonth.Of(Today.AddDays(3)), Today.AddDays(3), 3_000_000m)], await InvoicesAsync(lease.Id));
+    }
+
+    [Fact]
     public async Task DailyJob_MissedMoveInDay_CatchesUpUntilTheNextPeriodStarts()
     {
         await SetAutoGenerateAsync(true);

@@ -3,6 +3,7 @@ using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services;
 using BoardingHouse.Domain.Common;
+using BoardingHouse.Domain.Invoicing;
 
 namespace BoardingHouse.Application.Jobs;
 
@@ -28,7 +29,6 @@ public class GenerateDueInvoicesJob(
     {
         currentUserAccessor.IsSystemActor = true;
 
-        var currentMonth = BillingMonth.Of(today);
         var organizationIds = await organizationSettingsRepository.ListOrganizationIdsWithAutoGenerateInvoicesAsync(cancellationToken);
 
         var created = 0;
@@ -41,14 +41,8 @@ public class GenerateDueInvoicesJob(
 
             try
             {
-                foreach (var month in new[] { currentMonth.AddMonths(-1), currentMonth })
+                foreach (var run in await GenerateAsync(organizationId, leaseId: null, today, cancellationToken))
                 {
-                    var leases = await leaseRepository.ListDueForBillingAsync(organizationId, month, today, cancellationToken);
-                    if (leases.Count == 0) continue;
-
-                    var run = await invoiceGenerator.GenerateAllAsync(
-                        organizationId, propertyId: null, month, today, leases, triggeredBy: null, cancellationToken);
-
                     created += run.CreatedCount;
                     skipped += run.SkippedCount;
                 }
@@ -67,5 +61,33 @@ public class GenerateDueInvoicesJob(
         logger.LogInformation(
             "Generate due invoices finished: {Organizations} organizations, {Created} created, {Skipped} skipped, {Failed} organizations failed",
             organizationIds.Count, created, skipped, failed);
+    }
+
+    public async Task RunForLeaseAsync(Guid organizationId, Guid leaseId, CancellationToken cancellationToken = default)
+    {
+        currentUserAccessor.IsSystemActor = true;
+
+        var organizationIds = await organizationSettingsRepository.ListOrganizationIdsWithAutoGenerateInvoicesAsync(cancellationToken);
+        if (!organizationIds.Contains(organizationId)) return;
+
+        await GenerateAsync(organizationId, leaseId, DateOnly.FromDateTime(DateTime.UtcNow), cancellationToken);
+    }
+
+    private async Task<List<InvoiceGenerationRun>> GenerateAsync(
+        Guid organizationId, Guid? leaseId, DateOnly today, CancellationToken cancellationToken)
+    {
+        var currentMonth = BillingMonth.Of(today);
+        var runs = new List<InvoiceGenerationRun>();
+
+        foreach (var month in new[] { currentMonth.AddMonths(-1), currentMonth })
+        {
+            var leases = await leaseRepository.ListDueForBillingAsync(organizationId, month, today, leaseId, cancellationToken);
+            if (leases.Count == 0) continue;
+
+            runs.Add(await invoiceGenerator.GenerateAllAsync(
+                organizationId, propertyId: null, month, today, leases, triggeredBy: null, cancellationToken));
+        }
+
+        return runs;
     }
 }

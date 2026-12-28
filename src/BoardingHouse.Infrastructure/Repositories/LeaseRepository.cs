@@ -220,11 +220,16 @@ public class LeaseRepository(AppDbContext context) : Repository<Lease>(context),
             .ToListAsync(cancellationToken);
 
     public Task<List<Lease>> ListDueForBillingAsync(
-        Guid organizationId, BillingMonth month, DateOnly today, CancellationToken cancellationToken = default)
+        Guid organizationId, BillingMonth month, DateOnly today, Guid? leaseId = null, CancellationToken cancellationToken = default)
     {
         var currentMonth = BillingMonth.Of(today);
         var daysInCurrentMonth = currentMonth.LastDay.Day;
         var leases = BillableIn(month).Where(l => l.OrganizationId == organizationId && l.StartDate <= today);
+
+        if (leaseId is not null)
+        {
+            leases = leases.Where(l => l.Id == leaseId);
+        }
 
         // Same rule as BillingPeriod.Of, change them together
         leases = month == currentMonth
