@@ -35,8 +35,7 @@ public class MissingUtilityReadingTaskProvider(AppDbContext context) : ITaskProv
             {
                 if (lease.MissingServices.Count == 0) continue;
 
-                var billingDate = InvoiceCalculator.BillingDateOf(month, InvoiceCalculator.ResolveBillingDay(
-                    lease.LeaseBillingDay, lease.PropertyBillingDay, lease.OrganizationBillingDay, lease.StartDate));
+                var billingDate = BillingPeriod.Of(month, lease.StartDate).From;
                 if (billingDate.AddDays(-LeadDays) > today) continue;
 
                 tasks.Add(new TaskSystemDetails(

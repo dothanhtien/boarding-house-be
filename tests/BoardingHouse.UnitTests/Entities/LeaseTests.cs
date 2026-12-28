@@ -1154,7 +1154,7 @@ public class LeaseTests
     [InlineData("2026-07-01", null, false)]
     [InlineData(null, "2026-05-31", false)]
     [InlineData(null, "2026-06-01", true)]
-    public void CountTenantsIn_CountsTenantsWhoLiveThereAtLeastOneDayOfTheMonth(
+    public void CountTenantsIn_CountsTenantsWhoLiveThereAtLeastOneDayOfThePeriod(
         string? joinedDate, string? leftDate, bool counted)
     {
         var tenant = new TestLeases.TenantSpec(
@@ -1162,6 +1162,6 @@ public class LeaseTests
             leftDate is null ? null : DateOnly.Parse(leftDate));
         var lease = TestLeases.Active(May1, tenants: [new(), tenant]);
 
-        Assert.Equal(counted ? 2 : 1, lease.CountTenantsIn(June));
+        Assert.Equal(counted ? 2 : 1, lease.CountTenantsIn(new BillingPeriod(June.FirstDay, June.LastDay)));
     }
 }

@@ -33,6 +33,9 @@ public abstract class InvoiceIntegrationTestBase(PostgresApiFactory factory)
     // Leases start on the 1st of the month before, so the CurrentMonth invoice is a full month
     protected static DateOnly PreviousMonth => CurrentMonth.AddMonths(-1);
 
+    // As invoice lines show the CurrentMonth period of those leases
+    protected static string CurrentPeriod => $"{CurrentMonth:dd'/'MM'/'yyyy} - {CurrentMonth.AddMonths(1).AddDays(-1):dd'/'MM'/'yyyy}";
+
     protected Guid ActorId { get; private set; }
     protected Guid OrganizationId { get; private set; }
     protected Guid PropertyId { get; private set; }

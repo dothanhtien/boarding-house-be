@@ -124,7 +124,7 @@ public class InvoiceCalculatorTests
         Assert.Empty(calculation.Warnings);
         // Recurring services are ordered by name
         Assert.Equal(
-            ["Rent 06/2026", "Electricity: 1,200 → 1,320 (120 kWh)", "Garbage 06/2026 (2 tenants)", "Internet 06/2026"],
+            ["Rent 01/06/2026 - 30/06/2026", "Electricity: 1,200 → 1,320 (120 kWh)", "Garbage 01/06/2026 - 30/06/2026 (2 tenants)", "Internet 01/06/2026 - 30/06/2026"],
             Descriptions(calculation));
         Assert.Equal([3_000_000m, 420_000m, 40_000m, 100_000m], calculation.Lines.Select(l => l.Amount));
         Assert.Equal(
@@ -144,7 +144,7 @@ public class InvoiceCalculatorTests
 
         var line = Calculate(lease).Lines.Single(l => l.SourceId == internet.Id);
 
-        Assert.Equal("Internet 06/2026 (x2)", line.Description);
+        Assert.Equal("Internet 01/06/2026 - 30/06/2026 (x2)", line.Description);
         Assert.Equal(2, line.Quantity);
         Assert.Equal(100_000, line.UnitPrice);
         Assert.Equal(200_000, line.Amount);
@@ -166,75 +166,6 @@ public class InvoiceCalculatorTests
 
         Assert.Equal([4_000m, 15_000m, 80_000m], lines.Select(l => l.UnitPrice));
         Assert.Equal([40_000m, 15_000m, 80_000m], lines.Select(l => l.Amount));
-    }
-
-    [Fact]
-    public void Calculate_LeaseStartsMidMonth_ProratesRentAndRecurringServices()
-    {
-        var internet = Service("Internet", UtilityBillingMethod.Fixed, 100_000);
-        var garbage = Service("Garbage", UtilityBillingMethod.PerTenant, 20_000);
-        var lease = TestLeases.Active(
-            new DateOnly(2026, 6, 16),
-            room: _room,
-            utilityServices: [new(internet, null, 1), new(garbage, null, 1)],
-            tenants: [new(), new()]);
-
-        var calculation = Calculate(lease, today: new DateOnly(2026, 6, 16));
-
-        Assert.Equal(
-            ["Rent 06/2026 (15/30 days)", "Garbage 06/2026 (2 tenants) (15/30 days)", "Internet 06/2026 (15/30 days)"],
-            Descriptions(calculation));
-        Assert.Equal([1_500_000m, 20_000m, 50_000m], calculation.Lines.Select(l => l.Amount));
-    }
-
-    [Theory]
-    [InlineData("2028-02-15", "15/29", 1_551_724)]
-    [InlineData("2027-02-15", "14/28", 1_500_000)]
-    public void Calculate_LeaseStartsInFebruary_ProratesByTheDaysOfThatFebruary(
-        string startDate, string days, decimal expectedRent)
-    {
-        var start = DateOnly.Parse(startDate);
-        var lease = TestLeases.Active(start, room: _room);
-
-        var rent = Calculate(lease, BillingMonth.Of(start), today: start).Lines.Single();
-
-        Assert.Equal($"Rent 02/{start.Year} ({days} days)", rent.Description);
-        Assert.Equal(expectedRent, rent.Amount);
-    }
-
-    [Fact]
-    public void Calculate_LeaseExpiresMidMonth_BillsUpToTheEndDate()
-    {
-        var lease = TestLeases.Active(May.FirstDay, endDate: new DateOnly(2026, 6, 10), room: _room);
-        TestLeases.Expire(lease);
-
-        var rent = Calculate(lease, today: new DateOnly(2026, 6, 11)).Lines.Single();
-
-        Assert.Equal("Rent 06/2026 (10/30 days)", rent.Description);
-        Assert.Equal(1_000_000, rent.Amount);
-    }
-
-    [Fact]
-    public void Calculate_LeaseStartsAndIsTerminatedInTheSameMonth_BillsTheDaysInBetween()
-    {
-        var lease = TestLeases.Active(new DateOnly(2026, 6, 16), endDate: new DateOnly(2027, 1, 1), room: _room);
-        TestLeases.Terminate(lease, new DateOnly(2026, 6, 20));
-
-        var rent = Calculate(lease, today: new DateOnly(2026, 6, 20)).Lines.Single();
-
-        Assert.Equal("Rent 06/2026 (5/30 days)", rent.Description);
-        Assert.Equal(500_000, rent.Amount);
-    }
-
-    [Theory]
-    [InlineData(1_000_001, 500_001)] // 500,000.5 rounds away from zero
-    [InlineData(999_999, 500_000)] // 499,999.5
-    [InlineData(1_000_000, 500_000)]
-    public void Calculate_ProratedAmount_RoundsHalfAwayFromZero(decimal monthlyRent, decimal expected)
-    {
-        var lease = TestLeases.Active(new DateOnly(2026, 6, 16), monthlyRent: monthlyRent, room: _room);
-
-        Assert.Equal(expected, Calculate(lease, today: new DateOnly(2026, 6, 16)).Lines.Single().Amount);
     }
 
     [Theory]
@@ -277,7 +208,7 @@ public class InvoiceCalculatorTests
         var lease = TestLeases.Active(May.FirstDay, room: _room, utilityServices: [new(internet, null, 1)]);
         TestEntities.Set(lease.UtilityServices.Single(), new { IsActive = false });
 
-        Assert.Equal(["Rent 06/2026"], Descriptions(Calculate(lease)));
+        Assert.Equal(["Rent 01/06/2026 - 30/06/2026"], Descriptions(Calculate(lease)));
     }
 
     [Theory]
@@ -304,7 +235,7 @@ public class InvoiceCalculatorTests
         var calculation = Calculate(lease);
 
         Assert.True(calculation.CanCreate);
-        Assert.Equal(["Rent 06/2026"], Descriptions(calculation));
+        Assert.Equal(["Rent 01/06/2026 - 30/06/2026"], Descriptions(calculation));
     }
 
     [Fact]
@@ -318,7 +249,7 @@ public class InvoiceCalculatorTests
         var calculation = Calculate(lease);
 
         Assert.True(calculation.CanCreate);
-        Assert.Equal(["Rent 06/2026"], Descriptions(calculation));
+        Assert.Equal(["Rent 01/06/2026 - 30/06/2026"], Descriptions(calculation));
         var warning = Assert.Single(calculation.Warnings);
         Assert.Equal(InvoiceIssueCode.ServiceNotOnLease, warning.Code);
         Assert.Equal(electricity.Id, warning.ServiceId);
@@ -496,7 +427,7 @@ public class InvoiceCalculatorTests
         var line = Assert.Single(Calculate(lease, today: new DateOnly(2026, 6, 25)).Lines);
 
         Assert.Equal(InvoiceItemSourceType.Rent, line.SourceType);
-        Assert.Equal(2_000_000, line.Amount);
+        Assert.Equal(3_000_000, line.Amount);
     }
 
     [Fact]
@@ -620,7 +551,7 @@ public class InvoiceCalculatorTests
             lease,
             customLines: [InvoiceLine.Custom("  Repair  ", 1.5m, 33_333), InvoiceLine.Custom("Refund", 1, -100_000)]);
 
-        Assert.Equal(["Rent 06/2026", "Repair", "Refund"], Descriptions(calculation));
+        Assert.Equal(["Rent 01/06/2026 - 30/06/2026", "Repair", "Refund"], Descriptions(calculation));
         var repair = calculation.Lines[1];
         Assert.Equal(InvoiceItemSourceType.Custom, repair.SourceType);
         Assert.Null(repair.SourceId);
@@ -712,7 +643,7 @@ public class InvoiceCalculatorTests
     }
 
     [Fact]
-    public void Calculate_TerminatedLease_BillsUpToTheDayItWasTerminatedThenOnlyReadingsAndCustomLines()
+    public void Calculate_TerminatedLease_BillsTheWholePeriodThenOnlyReadingsAndCustomLines()
     {
         var electricity = Service("Electricity", UtilityBillingMethod.Metered, 3_500);
         var lease = TestLeases.Active(
@@ -721,33 +652,13 @@ public class InvoiceCalculatorTests
 
         var june = Calculate(lease, today: new DateOnly(2026, 6, 10));
         var rent = june.Lines.Single();
-        Assert.Equal("Rent 06/2026 (10/30 days)", rent.Description);
-        Assert.Equal(1_000_000, rent.Amount);
+        Assert.Equal("Rent 01/06/2026 - 30/06/2026", rent.Description);
+        Assert.Equal(3_000_000, rent.Amount);
 
         var reading = Read(lease, electricity, July, previous: 100, current: 110, lease.Id);
         var july = Calculate(lease, July, today: July.FirstDay, customLines: [InvoiceLine.Custom("Cleaning", 1, 50_000)]);
         Assert.True(july.CanCreate);
         Assert.Equal([reading.Id, (Guid?)null], july.Lines.Select(l => l.SourceId));
-    }
-
-    [Theory]
-    [InlineData(10, 5, 7, "2026-05-01", "2026-06-01", "2026-06-10")] // lease
-    [InlineData(null, 5, 7, "2026-05-01", "2026-06-01", "2026-06-05")] // property
-    [InlineData(null, null, 7, "2026-05-01", "2026-06-01", "2026-06-07")] // organization
-    [InlineData(null, null, null, "2026-01-31", "2026-06-01", "2026-06-30")] // day of StartDate, capped
-    [InlineData(null, null, null, "2026-01-31", "2026-02-01", "2026-02-28")]
-    [InlineData(null, null, null, "2027-01-31", "2028-02-01", "2028-02-29")]
-    public void ResolveDueDate_UsesTheFirstBillingDaySetCappedAtTheEndOfTheMonth(
-        int? leaseDay, int? propertyDay, int? organizationDay, string startDate, string month, string expected)
-    {
-        TestEntities.Set(_property, new { DefaultBillingDay = propertyDay });
-        TestEntities.Set(_settings, new { DefaultBillingDay = organizationDay });
-        var billingMonth = BillingMonth.FromFirstDay(DateOnly.Parse(month));
-        var lease = TestLeases.Active(DateOnly.Parse(startDate), billingDay: leaseDay, room: _room);
-
-        var dueDate = InvoiceCalculator.ResolveDueDate(lease, _property, _settings, billingMonth, billingMonth.FirstDay);
-
-        Assert.Equal(DateOnly.Parse(expected), dueDate);
     }
 
     [Theory]
@@ -758,16 +669,16 @@ public class InvoiceCalculatorTests
     {
         TestEntities.Set(_property, new { LateFee = new LateFeePolicy(null, null, propertyGraceDays) });
         TestEntities.Set(_settings, new { LateFee = new LateFeePolicy(null, null, organizationGraceDays) });
-        var lease = TestLeases.Active(May.FirstDay, billingDay: 10, room: _room);
+        var lease = TestLeases.Active(new DateOnly(2026, 5, 10), room: _room);
 
         Assert.Equal(DateOnly.Parse(expected), Calculate(lease).DueDate);
     }
 
     [Fact]
-    public void ResolveDueDate_TodayAfterTheBillingDay_StartsFromToday()
+    public void ResolveDueDate_TodayAfterTheFirstDayOfThePeriod_StartsFromToday()
     {
         TestEntities.Set(_property, new { LateFee = new LateFeePolicy(null, null, 3) });
-        var lease = TestLeases.Active(May.FirstDay, billingDay: 5, room: _room);
+        var lease = TestLeases.Active(new DateOnly(2026, 5, 5), room: _room);
 
         Assert.Equal(new DateOnly(2026, 6, 23), Calculate(lease, today: new DateOnly(2026, 6, 20)).DueDate);
     }
@@ -814,28 +725,6 @@ public class InvoiceCalculatorTests
     public void ResolveLateFee_WithoutPropertyOrSettings_ReturnsNone()
     {
         Assert.Equal(LateFeePolicy.None, InvoiceCalculator.ResolveLateFee(null, null));
-    }
-
-    [Theory]
-    [InlineData(5, 2026, 12, 5)]
-    [InlineData(31, 2026, 2, 28)]
-    [InlineData(31, 2026, 4, 30)]
-    public void BillingDateOf_ClampsToTheLastDayOfTheMonth(int billingDay, int year, int month, int expectedDay)
-    {
-        var date = InvoiceCalculator.BillingDateOf(BillingMonth.Of(new DateOnly(year, month, 1)), billingDay);
-
-        Assert.Equal(new DateOnly(year, month, expectedDay), date);
-    }
-
-    [Fact]
-    public void ResolveBillingDay_FallsBackFromLeaseToPropertyToOrganizationToStartDate()
-    {
-        var start = new DateOnly(2026, 9, 17);
-
-        Assert.Equal(3, InvoiceCalculator.ResolveBillingDay(3, 10, 20, start));
-        Assert.Equal(10, InvoiceCalculator.ResolveBillingDay(null, 10, 20, start));
-        Assert.Equal(20, InvoiceCalculator.ResolveBillingDay(null, null, 20, start));
-        Assert.Equal(17, InvoiceCalculator.ResolveBillingDay(null, null, null, start));
     }
 
     [Fact]

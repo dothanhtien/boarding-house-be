@@ -71,7 +71,7 @@ public class InvoiceListIntegrationTests(PostgresApiFactory factory) : InvoiceIn
         var invoice = await ReadDataAsync<InvoiceDetailResponse>(response);
         Assert.Equal(created, invoice with { Items = created.Items });
         Assert.Equal(created.Items, invoice.Items);
-        Assert.Equal([$"Rent {CurrentMonth:MM/yyyy}", "Deposit", "Faucet repair"], invoice.Items.Select(i => i.Description));
+        Assert.Equal([$"Rent {CurrentPeriod}", "Deposit", "Faucet repair"], invoice.Items.Select(i => i.Description));
         Assert.Equal([0, 1, 2], invoice.Items.Select(i => i.SortOrder));
         Assert.Equal("Invoice Property", invoice.PropertyName);
         Assert.Equal(PropertyId, invoice.PropertyId);

@@ -134,7 +134,15 @@ public class Lease : BaseEntity, IAggregateRoot
 
     public StayPeriod StayOf(LeaseTenant tenant) => new(tenant.JoinedDate ?? StartDate, tenant.LeftDate);
 
-    public int CountTenantsIn(BillingMonth month) => Tenants.Count(t => StayOf(t).Covers(month));
+    // Null when nobody lives in the room under this lease on any day of the period
+    public BillingPeriod? GetOccupiedPeriod(BillingMonth month)
+    {
+        var period = BillingPeriod.Of(month, StartDate);
+
+        return !EndedBeforeStart && new StayPeriod(StartDate, LastDayOfStay).Covers(period) ? period : null;
+    }
+
+    public int CountTenantsIn(BillingPeriod period) => Tenants.Count(t => StayOf(t).Covers(period));
 
     public IReadOnlyList<Guid> GetUserIdsOfReopenedStays(IReadOnlyList<TenantChange> changes, DateOnly today) =>
         _tenants
