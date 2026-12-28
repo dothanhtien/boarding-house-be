@@ -1,5 +1,6 @@
 using System.Reflection;
 using BoardingHouse.Application.Persistence;
+using BoardingHouse.Application.Repositories;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Infrastructure.Persistence;
 
@@ -63,6 +64,28 @@ public class ArchitectureTests
         var offending = ReferencedAssemblyNames(Infrastructure)
             .Where(name => name == forbiddenPrefix || name.StartsWith(forbiddenPrefix + ".", StringComparison.Ordinal))
             .Where(name => !IsHostAgnosticAspNetCoreLibrary(name));
+
+        Assert.Empty(offending);
+    }
+
+    // A child entity is read through its aggregate root's repository: a repository of its own is how child writes
+    // start to bypass the root. A repository without IRepository<T> (aggregates on Entity, not BaseEntity) is
+    // matched by name: I{Aggregate}Repository.
+    [Fact]
+    public void EveryRepository_BelongsToAnAggregateRoot()
+    {
+        var aggregateRootNames = Domain.GetTypes()
+            .Where(t => t.IsClass && typeof(IAggregateRoot).IsAssignableFrom(t))
+            .Select(t => t.Name)
+            .ToHashSet();
+
+        var offending = Application.GetTypes()
+            .Where(t => t.IsInterface
+                && t.Namespace == typeof(IRepository<>).Namespace
+                && t.Name.EndsWith("Repository", StringComparison.Ordinal))
+            .Where(t => !t.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IRepository<>)))
+            .Where(t => !aggregateRootNames.Contains(t.Name[1..^"Repository".Length]))
+            .Select(t => t.Name);
 
         Assert.Empty(offending);
     }

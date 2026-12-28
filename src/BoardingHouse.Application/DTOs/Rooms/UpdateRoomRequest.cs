@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 using BoardingHouse.Application.Common;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Properties;
 
 namespace BoardingHouse.Application.DTOs.Rooms;
 

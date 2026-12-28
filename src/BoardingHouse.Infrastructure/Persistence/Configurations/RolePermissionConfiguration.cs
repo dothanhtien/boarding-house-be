@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Identity;
 
 namespace BoardingHouse.Infrastructure.Persistence.Configurations;
 
@@ -16,7 +16,7 @@ public class RolePermissionConfiguration : IEntityTypeConfiguration<RolePermissi
             .OnDelete(DeleteBehavior.Cascade);
 
         builder.HasOne(rp => rp.Permission)
-            .WithMany(p => p.RolePermissions)
+            .WithMany()
             .HasForeignKey(rp => rp.PermissionId)
             .OnDelete(DeleteBehavior.Cascade);
 

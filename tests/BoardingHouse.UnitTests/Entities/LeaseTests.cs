@@ -1,7 +1,8 @@
-using BoardingHouse.UnitTests.Common;
+using BoardingHouse.UnitTests.Fixtures;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Utilities;
 
 namespace BoardingHouse.UnitTests.Entities;
 
@@ -35,7 +36,7 @@ public class LeaseTests
             return lease;
         }
 
-        lease.Activate(Now, StartDate, SentinelActors.System);
+        TestLeases.Activate(lease, Now, StartDate, SentinelActors.System);
 
         var moveOuts = tenants
             .Where(t => t.LeftDate is not null)
@@ -59,13 +60,19 @@ public class LeaseTests
         return lease;
     }
 
-    private static Lease NewDraft(TenantSpec[] tenants, params LeaseUtilityServiceSelection[] utilityServices) =>
-        Lease.CreateDraft(
-            Guid.NewGuid(), TestRooms.New(propertyId: PropertyId), previousLeaseId: null, "HD-TEST", StartDate, EndDate,
+    private static Lease NewDraft(TenantSpec[] tenants, params LeaseUtilityServiceSelection[] utilityServices)
+    {
+        var room = TestRooms.New(propertyId: PropertyId);
+        var users = tenants.Select(t => t.User).ToArray();
+        var lease = Lease.CreateDraft(
+            Guid.NewGuid(), room, previousLeaseId: null, "HD-TEST", StartDate, EndDate,
             billingDay: null, monthlyRent: 3_000_000, depositAmount: 3_000_000,
             tenants.Select(t => NewTenantChange(t.User, t.IsRepresentative, t.JoinedDate)).ToList(),
-            UsersOf(tenants.Select(t => t.User).ToArray()),
+            UsersOf(users),
             utilityServices, Now, SentinelActors.System);
+        TestLeases.Track(lease, room, users);
+        return lease;
+    }
 
     private static User NewUser(bool isActive = true) => TestEntities.New<User>(new
     {
@@ -113,11 +120,13 @@ public class LeaseTests
         Lease lease, LeaseTerms terms, IReadOnlyList<TenantChange> changes, params User[] newUsers)
     {
         var users = newUsers.ToDictionary(u => u.Id);
-        lease.Update(terms, changes, users, Today, ActorId);
+        lease.Update(terms, changes, users, TestLeases.RoomOf(lease), Today, ActorId);
         if (lease.HasPendingTenantChanges)
         {
             lease.ApplyPendingTenantChanges();
         }
+
+        TestLeases.TrackUsers(lease, newUsers);
     }
 
     public static TheoryData<LeaseStatus, LeaseStatus, bool> AllTransitions()
@@ -152,13 +161,11 @@ public class LeaseTests
     public void CanTransitionTo_OpenEndedActiveLease_CannotExpire()
     {
         var lease = NewLease(LeaseStatus.Draft, NewTenant(isRepresentative: true));
-        lease.Update(lease.CurrentTerms with { EndDate = null }, tenantChanges: null, NoUsers, Today, ActorId);
-        lease.Activate(Now, Today, ActorId);
+        lease.Update(lease.CurrentTerms with { EndDate = null }, tenantChanges: null, NoUsers, TestLeases.RoomOf(lease), Today, ActorId);
+        TestLeases.Activate(lease, Now, Today, ActorId);
 
         Assert.False(lease.CanTransitionTo(LeaseStatus.Expired));
     }
-
-    // ---- CreateDraft ----
 
     [Fact]
     public void CreateDraft_FallsBackToRoomPricesAndRecordsHistory()
@@ -226,15 +233,13 @@ public class LeaseTests
             [NewTenantChange(user, isRepresentative: true, joinedDate: EndDate)], UsersOf(user), [], Now, ActorId));
     }
 
-    // ---- Update: terms ----
-
     [Fact]
     public void Update_DraftLease_ChangesTerms()
     {
         var lease = NewLease(LeaseStatus.Draft);
         var terms = lease.CurrentTerms with { MonthlyRent = 4_000_000, EndDate = new DateOnly(2027, 6, 1) };
 
-        lease.Update(terms, tenantChanges: null, NoUsers, Today, ActorId);
+        lease.Update(terms, tenantChanges: null, NoUsers, TestLeases.RoomOf(lease), Today, ActorId);
 
         Assert.Equal(terms, lease.CurrentTerms);
     }
@@ -245,7 +250,7 @@ public class LeaseTests
         var lease = NewLease(LeaseStatus.Active);
 
         var ex = Assert.Throws<DomainException>(() =>
-            lease.Update(lease.CurrentTerms with { MonthlyRent = 1 }, null, NoUsers, Today, ActorId));
+            lease.Update(lease.CurrentTerms with { MonthlyRent = 1 }, null, NoUsers, TestLeases.RoomOf(lease), Today, ActorId));
 
         Assert.Equal(DomainErrorKind.Conflict, ex.Kind);
     }
@@ -255,7 +260,7 @@ public class LeaseTests
     {
         var lease = NewLease(LeaseStatus.Active);
 
-        lease.Update(lease.CurrentTerms, null, NoUsers, Today, ActorId);
+        lease.Update(lease.CurrentTerms, null, NoUsers, TestLeases.RoomOf(lease), Today, ActorId);
     }
 
     [Theory]
@@ -265,7 +270,7 @@ public class LeaseTests
     {
         var lease = NewLease(status);
 
-        var ex = Assert.Throws<DomainException>(() => lease.Update(lease.CurrentTerms, null, NoUsers, Today, ActorId));
+        var ex = Assert.Throws<DomainException>(() => lease.Update(lease.CurrentTerms, null, NoUsers, TestLeases.RoomOf(lease), Today, ActorId));
 
         Assert.Equal(DomainErrorKind.Conflict, ex.Kind);
     }
@@ -276,7 +281,7 @@ public class LeaseTests
         var lease = NewLease(LeaseStatus.Draft);
 
         Assert.Throws<DomainException>(() =>
-            lease.Update(lease.CurrentTerms with { EndDate = StartDate }, null, NoUsers, Today, ActorId));
+            lease.Update(lease.CurrentTerms with { EndDate = StartDate }, null, NoUsers, TestLeases.RoomOf(lease), Today, ActorId));
     }
 
     [Fact]
@@ -285,7 +290,7 @@ public class LeaseTests
         var lease = NewLease(LeaseStatus.Draft);
 
         Assert.Throws<DomainException>(() =>
-            lease.Update(lease.CurrentTerms with { PreviousLeaseId = lease.Id }, null, NoUsers, Today, ActorId));
+            lease.Update(lease.CurrentTerms with { PreviousLeaseId = lease.Id }, null, NoUsers, TestLeases.RoomOf(lease), Today, ActorId));
     }
 
     [Fact]
@@ -309,7 +314,7 @@ public class LeaseTests
         var lease = NewLease(LeaseStatus.Draft, NewTenant(joinedDate: new DateOnly(2026, 1, 5)));
 
         Assert.Throws<DomainException>(() =>
-            lease.Update(lease.CurrentTerms with { StartDate = new DateOnly(2026, 2, 1) }, null, NoUsers, Today, ActorId));
+            lease.Update(lease.CurrentTerms with { StartDate = new DateOnly(2026, 2, 1) }, null, NoUsers, TestLeases.RoomOf(lease), Today, ActorId));
     }
 
     [Fact]
@@ -363,7 +368,7 @@ public class LeaseTests
     public void UpdateTenants_MoreThanCapacity_Throws()
     {
         var lease = NewLease(LeaseStatus.Draft, NewTenant());
-        lease.Room!.Update(lease.Room.Details with { Capacity = 1 });
+        TestLeases.RoomOf(lease).Update(TestLeases.RoomOf(lease).Details with { Capacity = 1 });
         var user = NewUser();
 
         Assert.Throws<DomainException>(() => UpdateTenants(lease, [new TenantChange { UserId = user.Id }], user));
@@ -392,6 +397,27 @@ public class LeaseTests
             [new TenantChange { TenantId = Of(lease, tenant).Id, LeftDate = Today.AddDays(1) }]));
     }
 
+    [Theory]
+    [InlineData(-3, null, true)]
+    [InlineData(-3, 0, true)]
+    [InlineData(-3, -1, false)]
+    [InlineData(0, null, false)]
+    [InlineData(null, null, false)]
+    public void GetUserIdsOfReopenedStays_ReturnsOnlyPastStaysMadeCurrentAgain(int? leftBefore, int? leftAfter, bool reopened)
+    {
+        DateOnly? FromToday(int? days) => days is { } value ? Today.AddDays(value) : null;
+        var tenant = NewTenant(joinedDate: StartDate);
+        var lease = NewLease(LeaseStatus.Active, tenant);
+        var leaseTenant = Of(lease, tenant);
+        TestEntities.Set(leaseTenant, new { LeftDate = FromToday(leftBefore) });
+
+        var userIds = lease.GetUserIdsOfReopenedStays(
+            [new TenantChange { TenantId = leaseTenant.Id, LeftDate = FromToday(leftAfter) }], Today);
+
+        Assert.Equal(reopened ? [leaseTenant.UserId] : [], userIds);
+        Assert.Empty(lease.GetUserIdsOfReopenedStays([new TenantChange { TenantId = leaseTenant.Id }], Today));
+    }
+
     [Fact]
     public void UpdateTenants_UnknownTenant_ThrowsNotFound()
     {
@@ -413,6 +439,89 @@ public class LeaseTests
     }
 
     [Fact]
+    public void UpdateTenants_AddWithoutUser_Throws()
+    {
+        var lease = NewLease(LeaseStatus.Draft);
+
+        var ex = Assert.Throws<DomainException>(() => UpdateTenants(lease, [new TenantChange()]));
+
+        Assert.Equal("UserId is required to add a tenant", ex.Message);
+    }
+
+    [Fact]
+    public void UpdateTenants_RemoveATenantNotYetAdded_Throws()
+    {
+        var lease = NewLease(LeaseStatus.Draft);
+        var user = NewUser();
+
+        var ex = Assert.Throws<DomainException>(() =>
+            UpdateTenants(lease, [NewTenantChange(user) with { IsDeleted = true }], user));
+
+        Assert.Equal("Only existing tenants can be removed", ex.Message);
+    }
+
+    [Fact]
+    public void UpdateTenants_ClearJoinedDateOnActiveLease_Throws()
+    {
+        var tenant = NewTenant(isRepresentative: true);
+        var lease = NewLease(LeaseStatus.Active, tenant);
+
+        var ex = Assert.Throws<DomainException>(() =>
+            UpdateTenants(lease, [new TenantChange { TenantId = Of(lease, tenant).Id, JoinedDate = (DateOnly?)null }]));
+
+        Assert.Equal("JoinedDate cannot be cleared on an active lease", ex.Message);
+    }
+
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    public void UpdateTenants_Rejoin_OnlyFromTheDayTheyLeft(int daysAfterLeaving, bool allowed)
+    {
+        var leftDate = Today.AddDays(-30);
+        var tenant = NewTenant(leftDate: leftDate);
+        var lease = NewLease(LeaseStatus.Active, tenant);
+
+        var ex = Record.Exception(() => UpdateTenants(
+            lease, [NewTenantChange(tenant.User, joinedDate: leftDate.AddDays(daysAfterLeaving))], tenant.User));
+
+        if (allowed)
+        {
+            Assert.Null(ex);
+            Assert.Equal(2, lease.Tenants.Count(t => t.UserId == tenant.User.Id));
+        }
+        else
+        {
+            Assert.Contains("cannot rejoin before the LeftDate", Assert.IsType<DomainException>(ex).Message);
+        }
+    }
+
+    [Fact]
+    public void UpdateTenants_MoreThanTheLeaseMaximum_Throws()
+    {
+        var lease = NewLease(LeaseStatus.Draft);
+        var users = Enumerable.Range(0, Lease.MaxTenants + 1).Select(_ => NewUser()).ToArray();
+
+        var ex = Assert.Throws<DomainException>(() =>
+            UpdateTenants(lease, users.Select(u => NewTenantChange(u)).ToList(), users));
+
+        Assert.Equal($"A lease must not have more than {Lease.MaxTenants} current tenants", ex.Message);
+    }
+
+    [Theory]
+    [InlineData(null, "A tenant who has moved out cannot be the representative")]
+    [InlineData(false, "An active lease must keep at least one tenant who has not moved out")]
+    public void UpdateTenants_LastTenantMovesOut_Throws(bool? isRepresentative, string message)
+    {
+        var tenant = NewTenant(isRepresentative: true);
+        var lease = NewLease(LeaseStatus.Active, tenant);
+
+        var ex = Assert.Throws<DomainException>(() => UpdateTenants(
+            lease, [new TenantChange { TenantId = Of(lease, tenant).Id, LeftDate = Today, IsRepresentative = isRepresentative }]));
+
+        Assert.Equal(message, ex.Message);
+    }
+
+    [Fact]
     public void UpdateTenants_RemoveFromDraft_RemovesFromCollection()
     {
         var tenant = NewTenant();
@@ -424,21 +533,21 @@ public class LeaseTests
     }
 
     [Fact]
-    public void Activate_FromDraft_SetsStatusJoinedDatesAndOccupiesRoom()
+    public void Activate_FromDraft_SetsStatusJoinedDatesAndRaisesLeaseActivated()
     {
         var joinedLater = new DateOnly(2026, 2, 1);
         var defaulted = NewTenant(isRepresentative: true);
         var explicitJoin = NewTenant(joinedDate: joinedLater);
         var lease = NewLease(LeaseStatus.Draft, defaulted, explicitJoin);
 
-        lease.Activate(Now, Today, ActorId);
+        TestLeases.Activate(lease, Now, Today, ActorId);
         var history = lease.StatusHistories.Last();
 
         Assert.Equal(LeaseStatus.Active, lease.Status);
         Assert.Equal(Now, lease.SignedAt);
         Assert.Equal(StartDate, Of(lease, defaulted).JoinedDate);
         Assert.Equal(joinedLater, Of(lease, explicitJoin).JoinedDate);
-        Assert.Equal(RoomStatus.Occupied, lease.Room!.RoomStatus);
+        Assert.Equal(new LeaseActivated(lease.Id, lease.RoomId), Assert.Single(lease.PullDomainEvents()));
         Assert.Equal(((LeaseStatus?)LeaseStatus.Draft, LeaseStatus.Active, (Guid?)ActorId, Now),
             (history.OldStatus, history.NewStatus, history.ChangedBy, history.ChangedAt));
     }
@@ -449,7 +558,7 @@ public class LeaseTests
     [InlineData(LeaseStatus.Terminated)]
     public void Activate_FromNonDraft_ThrowsConflict(LeaseStatus status)
     {
-        var ex = Assert.Throws<DomainException>(() => NewLease(status).Activate(Now, Today, ActorId));
+        var ex = Assert.Throws<DomainException>(() => TestLeases.Activate(NewLease(status), Now, Today, ActorId));
 
         Assert.Equal(DomainErrorKind.Conflict, ex.Kind);
     }
@@ -457,7 +566,7 @@ public class LeaseTests
     [Fact]
     public void Activate_WithoutTenants_Throws()
     {
-        var ex = Assert.Throws<DomainException>(() => NewLease(LeaseStatus.Draft).Activate(Now, Today, ActorId));
+        var ex = Assert.Throws<DomainException>(() => TestLeases.Activate(NewLease(LeaseStatus.Draft), Now, Today, ActorId));
 
         Assert.Equal("A lease must have at least one tenant to be activated", ex.Message);
     }
@@ -467,7 +576,7 @@ public class LeaseTests
     {
         var lease = NewLease(LeaseStatus.Draft, NewTenant());
 
-        Assert.Throws<DomainException>(() => lease.Activate(Now, Today, ActorId));
+        Assert.Throws<DomainException>(() => TestLeases.Activate(lease, Now, Today, ActorId));
     }
 
     [Fact]
@@ -475,9 +584,9 @@ public class LeaseTests
     {
         var user = NewUser();
         var lease = NewLease(LeaseStatus.Draft, NewTenant(isRepresentative: true, user: user));
-        user.SetActive(false);
+        user.SetActive(false, DateTimeOffset.UtcNow);
 
-        Assert.Throws<DomainException>(() => lease.Activate(Now, Today, ActorId));
+        Assert.Throws<DomainException>(() => TestLeases.Activate(lease, Now, Today, ActorId));
     }
 
     [Fact]
@@ -485,31 +594,70 @@ public class LeaseTests
     {
         var lease = NewLease(LeaseStatus.Draft, NewTenant(isRepresentative: true));
 
-        Assert.Throws<DomainException>(() => lease.Activate(Now, EndDate, ActorId));
+        Assert.Throws<DomainException>(() => TestLeases.Activate(lease, Now, EndDate, ActorId));
     }
 
     [Fact]
-    public void Activate_RoomUnderMaintenance_ThrowsConflict()
+    public void Activate_DeletedTenantUser_Throws()
+    {
+        var user = NewUser();
+        var lease = NewLease(LeaseStatus.Draft, NewTenant(isRepresentative: true, user: user));
+
+        var ex = Assert.Throws<DomainException>(
+            () => lease.Activate(TestLeases.RoomOf(lease), new Dictionary<Guid, User>(), Now, Today, ActorId));
+
+        Assert.Equal($"User '{user.Id}' is inactive and cannot be a tenant of an active lease", ex.Message);
+        Assert.Equal(LeaseStatus.Draft, lease.Status);
+    }
+
+    [Theory]
+    [InlineData("2026-06-19", false, true)]
+    [InlineData("2026-06-20", false, false)]
+    [InlineData("2026-06-20", true, true)]
+    [InlineData("2026-06-21", true, false)]
+    public void EnsureStartsAfterStaysOf_ComparesWithTheLastDayOfTheClosedLease(string startDate, bool isRenewal, bool overlaps)
+    {
+        var closed = TestLeases.Active(new DateOnly(2026, 1, 1), endDate: new DateOnly(2026, 12, 31));
+        TestLeases.Terminate(closed, new DateOnly(2026, 6, 20));
+        var lease = TestLeases.Draft(DateOnly.Parse(startDate), previousLeaseId: isRenewal ? closed.Id : null);
+
+        var ex = Record.Exception(() => lease.EnsureStartsAfterStaysOf([closed], isRenewal ? [closed.Id] : []));
+
+        if (!overlaps)
+        {
+            Assert.Null(ex);
+            return;
+        }
+
+        Assert.Equal(DomainErrorKind.Conflict, Assert.IsType<DomainException>(ex).Kind);
+        Assert.Contains("2026-06-20", ex.Message);
+    }
+
+    [Fact]
+    public void EnsureStartsAfterStaysOf_LeaseTerminatedBeforeItsStartDate_IsIgnored()
+    {
+        var backedOut = TestLeases.Active(new DateOnly(2026, 6, 10));
+        TestLeases.TerminateBeforeStart(backedOut, new DateOnly(2026, 6, 5));
+        var lease = TestLeases.Draft(new DateOnly(2026, 6, 6));
+
+        lease.EnsureStartsAfterStaysOf([backedOut], [backedOut.Id]);
+
+        Assert.True(backedOut.EndedBeforeStart);
+    }
+
+    [Fact]
+    public void Activate_AnotherRoom_Throws()
     {
         var lease = NewLease(LeaseStatus.Draft, NewTenant(isRepresentative: true));
-        lease.Room!.ChangeStatus(RoomStatus.Maintenance, hasActiveLease: false);
 
-        var ex = Assert.Throws<DomainException>(() => lease.Activate(Now, Today, ActorId));
-
-        Assert.Equal(DomainErrorKind.Conflict, ex.Kind);
+        Assert.Throws<InvalidOperationException>(
+            () => lease.Activate(TestRooms.New(), TestLeases.TenantUsersOf(lease), Now, Today, ActorId));
+        Assert.Equal(LeaseStatus.Draft, lease.Status);
+        Assert.Empty(lease.PullDomainEvents());
     }
 
     [Fact]
-    public void Transition_WithoutLoadedRoom_Throws()
-    {
-        var lease = NewLease(LeaseStatus.Draft, NewTenant(isRepresentative: true));
-        TestEntities.Set(lease, new { Room = (Room?)null });
-
-        Assert.Throws<InvalidOperationException>(() => lease.Activate(Now, Today, ActorId));
-    }
-
-    [Fact]
-    public void Terminate_SetsFieldsFreesRoomAndMovesOutCurrentTenants()
+    public void Terminate_SetsFieldsMovesOutCurrentTenantsAndRaisesLeaseEnded()
     {
         var movedOutEarlier = new DateOnly(2026, 5, 1);
         var current = NewTenant();
@@ -525,7 +673,7 @@ public class LeaseTests
         Assert.Equal("Moved to another city", lease.TerminationReason);
         Assert.Equal(leftDate, Of(lease, current).LeftDate);
         Assert.Equal(movedOutEarlier, Of(lease, alreadyLeft).LeftDate);
-        Assert.Equal(RoomStatus.Available, lease.Room!.RoomStatus);
+        Assert.Contains(new LeaseEnded(lease.Id, lease.RoomId), lease.PullDomainEvents());
         Assert.Equal(((LeaseStatus?)LeaseStatus.Active, LeaseStatus.Terminated, (string?)"Moved to another city"),
             (history.OldStatus, history.NewStatus, history.Reason));
     }
@@ -579,7 +727,7 @@ public class LeaseTests
     }
 
     [Fact]
-    public void Expire_MovesOutCurrentTenantsOnEndDateFreesRoomAndRecordsHistory()
+    public void Expire_MovesOutCurrentTenantsOnEndDateRaisesLeaseEndedAndRecordsHistory()
     {
         var tenant = NewTenant();
         var lease = NewLease(LeaseStatus.Active, tenant);
@@ -589,7 +737,7 @@ public class LeaseTests
 
         Assert.Equal(LeaseStatus.Expired, lease.Status);
         Assert.Equal(EndDate, Of(lease, tenant).LeftDate);
-        Assert.Equal(RoomStatus.Available, lease.Room!.RoomStatus);
+        Assert.Contains(new LeaseEnded(lease.Id, lease.RoomId), lease.PullDomainEvents());
         Assert.Equal(((LeaseStatus?)LeaseStatus.Active, LeaseStatus.Expired), (history.OldStatus, history.NewStatus));
         Assert.Null(history.ChangedBy);
         Assert.Equal(Lease.ExpiredReason, history.Reason);
@@ -600,7 +748,7 @@ public class LeaseTests
     {
         var previous = NewLease(LeaseStatus.Expired);
 
-        Assert.Throws<DomainException>(() => previous.EnsureCanBeRenewedFor(Guid.NewGuid()));
+        Assert.Throws<DomainException>(() => previous.EnsureCanBeRenewedFor(Guid.NewGuid(), renewedByAnotherLease: false));
     }
 
     [Fact]
@@ -608,15 +756,50 @@ public class LeaseTests
     {
         var previous = NewLease(LeaseStatus.Draft);
 
-        Assert.Throws<DomainException>(() => previous.EnsureCanBeRenewedFor(previous.RoomId));
+        Assert.Throws<DomainException>(() => previous.EnsureCanBeRenewedFor(previous.RoomId, renewedByAnotherLease: false));
+    }
+
+    [Fact]
+    public void EnsureCanBeRenewedFor_AlreadyRenewed_ThrowsConflict()
+    {
+        var previous = NewLease(LeaseStatus.Expired);
+
+        var ex = Assert.Throws<DomainException>(
+            () => previous.EnsureCanBeRenewedFor(previous.RoomId, renewedByAnotherLease: true));
+
+        Assert.Equal((DomainErrorKind.Conflict, Lease.AlreadyRenewedMessage), (ex.Kind, ex.Message));
+    }
+
+    [Fact]
+    public void EnsureCanBeRenewedFor_SameRoomNotRenewed_DoesNotThrow()
+    {
+        var previous = NewLease(LeaseStatus.Expired);
+
+        Assert.Null(Record.Exception(() => previous.EnsureCanBeRenewedFor(previous.RoomId, renewedByAnotherLease: false)));
     }
 
     [Fact]
     public void EnsureCanBeDeleted_NonDraft_ThrowsConflict()
     {
-        var ex = Assert.Throws<DomainException>(() => NewLease(LeaseStatus.Active).EnsureCanBeDeleted());
+        var ex = Assert.Throws<DomainException>(
+            () => NewLease(LeaseStatus.Active).EnsureCanBeDeleted(renewedByAnotherLease: false));
 
         Assert.Equal(DomainErrorKind.Conflict, ex.Kind);
+    }
+
+    [Fact]
+    public void EnsureCanBeDeleted_RenewedDraft_ThrowsConflict()
+    {
+        var ex = Assert.Throws<DomainException>(
+            () => NewLease(LeaseStatus.Draft).EnsureCanBeDeleted(renewedByAnotherLease: true));
+
+        Assert.Equal(DomainErrorKind.Conflict, ex.Kind);
+    }
+
+    [Fact]
+    public void EnsureCanBeDeleted_DraftNotRenewed_DoesNotThrow()
+    {
+        Assert.Null(Record.Exception(() => NewLease(LeaseStatus.Draft).EnsureCanBeDeleted(renewedByAnotherLease: false)));
     }
 
     [Fact]
@@ -630,7 +813,7 @@ public class LeaseTests
         Assert.Equal(lease.Id, attached.LeaseId);
         Assert.Equal(airConditioner.Id, attached.ServiceId);
         Assert.Equal(120_000, attached.UnitPriceOverride);
-        Assert.Equal(120_000, attached.EffectiveUnitPrice);
+        Assert.Equal(120_000, attached.EffectiveUnitPrice(airConditioner));
         Assert.Equal(2, attached.Quantity);
         Assert.True(attached.IsActive);
         Assert.Equal(SentinelActors.System, attached.CreatedBy);
@@ -694,10 +877,10 @@ public class LeaseTests
         var service = NewService(defaultUnitPrice: 100_000);
 
         var attached = lease.UpsertUtilityService(
-            service, new LeaseUtilityServiceChange { UnitPriceOverride = 80_000, Quantity = 3 }, ActorId);
+            service, new LeaseUtilityServiceChange { UnitPriceOverride = 80_000, Quantity = 3 }, TestLeases.RoomOf(lease), ActorId);
 
         Assert.Same(attached, Assert.Single(lease.UtilityServices));
-        Assert.Equal((80_000m, 3, true), (attached.EffectiveUnitPrice, attached.Quantity, attached.IsActive));
+        Assert.Equal((80_000m, 3, true), (attached.EffectiveUnitPrice(service), attached.Quantity, attached.IsActive));
     }
 
     [Fact]
@@ -707,10 +890,10 @@ public class LeaseTests
         var lease = NewDraft([], new LeaseUtilityServiceSelection(service, UnitPriceOverride: 90_000, Quantity: 2));
         var attached = Assert.Single(lease.UtilityServices);
 
-        lease.UpsertUtilityService(service, new LeaseUtilityServiceChange { IsActive = false }, ActorId);
+        lease.UpsertUtilityService(service, new LeaseUtilityServiceChange { IsActive = false }, TestLeases.RoomOf(lease), ActorId);
 
         Assert.Single(lease.UtilityServices);
-        Assert.Equal((90_000m, 2, false), (attached.EffectiveUnitPrice, attached.Quantity, attached.IsActive));
+        Assert.Equal((90_000m, 2, false), (attached.EffectiveUnitPrice(service), attached.Quantity, attached.IsActive));
     }
 
     [Fact]
@@ -720,9 +903,9 @@ public class LeaseTests
         var lease = NewDraft([], new LeaseUtilityServiceSelection(service, UnitPriceOverride: 90_000, Quantity: 1));
         var attached = Assert.Single(lease.UtilityServices);
 
-        lease.UpsertUtilityService(service, new LeaseUtilityServiceChange { UnitPriceOverride = null }, ActorId);
+        lease.UpsertUtilityService(service, new LeaseUtilityServiceChange { UnitPriceOverride = null }, TestLeases.RoomOf(lease), ActorId);
 
-        Assert.Equal(((decimal?)null, 100_000m), (attached.UnitPriceOverride, attached.EffectiveUnitPrice));
+        Assert.Equal(((decimal?)null, 100_000m), (attached.UnitPriceOverride, attached.EffectiveUnitPrice(service)));
     }
 
     [Fact]
@@ -733,10 +916,10 @@ public class LeaseTests
         var attached = Assert.Single(lease.UtilityServices);
 
         var ex = Assert.Throws<DomainException>(() =>
-            lease.UpsertUtilityService(service, new LeaseUtilityServiceChange { UnitPriceOverride = -1 }, ActorId));
+            lease.UpsertUtilityService(service, new LeaseUtilityServiceChange { UnitPriceOverride = -1 }, TestLeases.RoomOf(lease), ActorId));
 
         Assert.Equal(("UnitPriceOverride must not be negative", DomainErrorKind.Validation), (ex.Message, ex.Kind));
-        Assert.Equal(90_000m, attached.EffectiveUnitPrice);
+        Assert.Equal(90_000m, attached.EffectiveUnitPrice(service));
     }
 
     [Fact]
@@ -745,7 +928,7 @@ public class LeaseTests
         var lease = NewLease(LeaseStatus.Draft);
         var service = NewService(defaultUnitPrice: 100_000, propertyId: Guid.NewGuid());
 
-        Assert.Throws<DomainException>(() => lease.UpsertUtilityService(service, new LeaseUtilityServiceChange(), ActorId));
+        Assert.Throws<DomainException>(() => lease.UpsertUtilityService(service, new LeaseUtilityServiceChange(), TestLeases.RoomOf(lease), ActorId));
     }
 
     [Theory]
@@ -757,7 +940,7 @@ public class LeaseTests
         var service = NewService(defaultUnitPrice: 100_000);
 
         var ex = Assert.Throws<DomainException>(() =>
-            lease.UpsertUtilityService(service, new LeaseUtilityServiceChange(), ActorId));
+            lease.UpsertUtilityService(service, new LeaseUtilityServiceChange(), TestLeases.RoomOf(lease), ActorId));
 
         Assert.Equal(DomainErrorKind.Conflict, ex.Kind);
     }
@@ -833,7 +1016,7 @@ public class LeaseTests
         var tenant = NewTenant();
         var lease = NewLease(LeaseStatus.Draft, tenant);
 
-        lease.Update(lease.CurrentTerms, [new TenantChange { TenantId = Of(lease, tenant).Id, IsDeleted = true }], NoUsers, Today, ActorId);
+        lease.Update(lease.CurrentTerms, [new TenantChange { TenantId = Of(lease, tenant).Id, IsDeleted = true }], NoUsers, TestLeases.RoomOf(lease), Today, ActorId);
 
         Assert.False(lease.HasPendingTenantChanges);
     }
@@ -844,7 +1027,7 @@ public class LeaseTests
         var lease = NewLease(LeaseStatus.Draft);
         var user = NewUser();
 
-        lease.Update(lease.CurrentTerms, [new TenantChange { UserId = user.Id }], UsersOf(user), Today, ActorId);
+        lease.Update(lease.CurrentTerms, [new TenantChange { UserId = user.Id }], UsersOf(user), TestLeases.RoomOf(lease), Today, ActorId);
 
         Assert.True(lease.HasPendingTenantChanges);
         Assert.Empty(lease.Tenants);
@@ -866,7 +1049,7 @@ public class LeaseTests
     {
         var lease = NewLease(LeaseStatus.Draft, NewTenant(isRepresentative: true));
 
-        lease.Activate(Now, Today, ActorId);
+        TestLeases.Activate(lease, Now, Today, ActorId);
 
         Assert.Equal([LeaseStatus.Draft, LeaseStatus.Active], lease.StatusHistories.Select(h => h.NewStatus));
     }
@@ -934,6 +1117,36 @@ public class LeaseTests
         TestLeases.Terminate(lease, new DateOnly(2026, 6, 10));
 
         Assert.Equal(new DateOnly(2026, 6, 10), lease.LastDayOfStay);
+    }
+
+    [Fact]
+    public void ClosedOn_ExpiredLease_IsTheEndDate()
+    {
+        var lease = TestLeases.Active(May1, endDate: new DateOnly(2026, 6, 10));
+        TestLeases.Expire(lease);
+
+        Assert.Equal(new DateOnly(2026, 6, 10), lease.ClosedOn);
+    }
+
+    [Fact]
+    public void ClosedOn_TerminatedLease_IsTheUtcDayOfTheTerminationNotTheLeftDate()
+    {
+        var lease = TestLeases.Active(May1, endDate: new DateOnly(2027, 1, 1));
+        lease.Terminate(
+            new DateTimeOffset(2026, 6, 10, 23, 30, 0, TimeSpan.FromHours(-2)),
+            new DateOnly(2026, 6, 10),
+            SentinelActors.System,
+            leftDate: new DateOnly(2026, 6, 5),
+            "reason");
+
+        Assert.Equal(new DateOnly(2026, 6, 11), lease.ClosedOn);
+    }
+
+    [Fact]
+    public void ClosedOn_DraftOrActiveLease_IsNull()
+    {
+        Assert.Null(TestLeases.Draft(May1).ClosedOn);
+        Assert.Null(TestLeases.Active(May1).ClosedOn);
     }
 
     [Theory]

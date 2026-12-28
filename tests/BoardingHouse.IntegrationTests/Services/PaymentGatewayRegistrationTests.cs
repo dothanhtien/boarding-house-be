@@ -1,6 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using BoardingHouse.Application.Services.PaymentGateways;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Payments;
 using BoardingHouse.Infrastructure.Services.PaymentGateways.MoMo;
 using BoardingHouse.Infrastructure.Services.PaymentGateways.VnPay;
 using BoardingHouse.IntegrationTests.Fixtures;

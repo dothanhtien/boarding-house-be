@@ -2,8 +2,10 @@ using Microsoft.EntityFrameworkCore;
 using BoardingHouse.Application.DTOs.Dashboard;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Invoicing;
+using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Payments;
+using BoardingHouse.Domain.Properties;
 using BoardingHouse.Infrastructure.Persistence;
 
 namespace BoardingHouse.Infrastructure.Queries;

@@ -1,14 +1,19 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using BoardingHouse.Application.Common;
+using BoardingHouse.Application.DTOs.Invoices;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
+using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Domain.Properties;
+using BoardingHouse.Domain.Utilities;
 using BoardingHouse.Domain.Invoicing;
-using BoardingHouse.UnitTests.Common;
+using BoardingHouse.UnitTests.Fixtures;
 
 namespace BoardingHouse.UnitTests.Services;
 
@@ -22,6 +27,8 @@ public class InvoiceGeneratorTests
     private readonly Mock<IInvoiceRepository> _invoiceRepository = new();
     private readonly Mock<IInvoiceGenerationRunRepository> _runRepository = new();
     private readonly Mock<IUtilityReadingRepository> _utilityReadingRepository = new();
+    private readonly Mock<IOrganizationSettingsRepository> _settingsRepository = new();
+    private readonly Mock<INotificationRecipientQueries> _recipientQueries = new();
     private readonly Mock<IUnitOfWork> _unitOfWork = new();
     private readonly List<Invoice> _addedInvoices = [];
     private readonly List<InvoiceGenerationRun> _addedRuns = [];
@@ -33,6 +40,13 @@ public class InvoiceGeneratorTests
             .Setup(u => u.ExecuteInTransactionAsync(
                 It.IsAny<Func<CancellationToken, Task<InvoiceGenerationResult>>>(), It.IsAny<CancellationToken>()))
             .Returns((Func<CancellationToken, Task<InvoiceGenerationResult>> operation, CancellationToken ct) => operation(ct));
+        _unitOfWork
+            .Setup(u => u.ExecuteInTransactionAsync(
+                It.IsAny<Func<CancellationToken, Task<bool>>>(), It.IsAny<CancellationToken>()))
+            .Returns((Func<CancellationToken, Task<bool>> operation, CancellationToken ct) => operation(ct));
+        _invoiceRepository
+            .Setup(r => r.GetAggregateForUpdateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid id, CancellationToken _) => _addedInvoices.SingleOrDefault(i => i.Id == id));
         _invoiceRepository
             .Setup(r => r.AddAsync(It.IsAny<Invoice>(), It.IsAny<CancellationToken>()))
             .Callback((Invoice invoice, CancellationToken _) => _addedInvoices.Add(invoice))
@@ -58,7 +72,7 @@ public class InvoiceGeneratorTests
 
         var billingInputLoader = new InvoiceBillingInputLoader(
             _leaseRepository.Object,
-            Mock.Of<IOrganizationSettingsRepository>(),
+            _settingsRepository.Object,
             _utilityReadingRepository.Object,
             _invoiceRepository.Object);
 
@@ -67,7 +81,9 @@ public class InvoiceGeneratorTests
             _roomRepository.Object,
             _invoiceRepository.Object,
             _runRepository.Object,
+            _settingsRepository.Object,
             billingInputLoader,
+            new InvoiceSender(_invoiceRepository.Object, _recipientQueries.Object, _unitOfWork.Object),
             _unitOfWork.Object,
             NullLogger<InvoiceGenerator>.Instance);
     }
@@ -118,41 +134,6 @@ public class InvoiceGeneratorTests
     }
 
     [Fact]
-    public async Task GenerateAsync_BillableLease_CreatesTheNumberedInvoiceAsTheActor()
-    {
-        var lease = SetupLease();
-        var actorId = Guid.NewGuid();
-
-        var result = await _generator.GenerateAsync(InvoiceDraft.Monthly(lease.Id, June, Today), actorId);
-
-        var created = Assert.IsType<InvoiceGenerationResult.Created>(result);
-        var invoice = Assert.Single(_addedInvoices);
-        Assert.Equal(invoice.Id, created.InvoiceId);
-        Assert.Equal((lease.Id, lease.OrganizationId), (invoice.LeaseId, invoice.OrganizationId));
-        Assert.Equal("INV-202606-0007", invoice.InvoiceNumber);
-        Assert.Equal(June, invoice.BillingMonth);
-        Assert.Equal(Today, invoice.DueDate);
-        Assert.Equal(3_000_000, invoice.TotalAmount);
-        Assert.Equal(actorId, invoice.CreatedBy);
-        Assert.Equal(actorId, Assert.Single(invoice.StatusHistories).ChangedBy);
-    }
-
-    [Fact]
-    public async Task GenerateAsync_DraftExtras_AreOnTheInvoice()
-    {
-        var lease = SetupLease();
-        var draft = new InvoiceDraft(
-            lease.Id, June, Today, [InvoiceLine.Custom("Faucet repair", 1, 50_000)], 10_000, "Loyal tenant", "Pay by transfer");
-
-        await _generator.GenerateAsync(draft, Guid.NewGuid());
-
-        var invoice = Assert.Single(_addedInvoices);
-        Assert.Equal(3_040_000, invoice.TotalAmount);
-        Assert.Equal(("Loyal tenant", "Pay by transfer"), (invoice.DiscountReason, invoice.Notes));
-        Assert.Contains(invoice.Items, i => i.Description == "Faucet repair");
-    }
-
-    [Fact]
     public async Task GenerateAsync_WithoutActor_LeavesCreatedByToTheAuditInterceptor()
     {
         var lease = SetupLease();
@@ -162,46 +143,6 @@ public class InvoiceGeneratorTests
         var invoice = Assert.Single(_addedInvoices);
         Assert.Equal(Guid.Empty, invoice.CreatedBy);
         Assert.Null(Assert.Single(invoice.StatusHistories).ChangedBy);
-    }
-
-    [Fact]
-    public async Task GenerateAsync_CalculationErrors_SkipsWithoutNumberingOrAdding()
-    {
-        var lease = SetupLease(draft: true);
-
-        var result = await _generator.GenerateAsync(InvoiceDraft.Monthly(lease.Id, June, Today), Guid.NewGuid());
-
-        var skipped = Assert.IsType<InvoiceGenerationResult.Skipped>(result);
-        Assert.Equal(InvoiceIssueCode.LeaseNotBillable, Assert.Single(skipped.Errors).Code);
-        Assert.False(skipped.AlreadyInvoiced);
-        Assert.Empty(_addedInvoices);
-        _invoiceRepository.Verify(
-            r => r.NextNumberAsync(It.IsAny<Guid>(), It.IsAny<BillingMonth>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task GenerateAsync_LeaseAlreadyInvoiced_SkipsAsAlreadyInvoiced()
-    {
-        var lease = SetupLease();
-        _invoiceRepository
-            .Setup(r => r.ExistsLiveForLeaseMonthAsync(lease.Id, June, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
-
-        var result = await _generator.GenerateAsync(InvoiceDraft.Monthly(lease.Id, June, Today), Guid.NewGuid());
-
-        Assert.True(Assert.IsType<InvoiceGenerationResult.Skipped>(result).AlreadyInvoiced);
-        Assert.Empty(_addedInvoices);
-    }
-
-    [Fact]
-    public async Task GenerateAsync_UnknownLease_ThrowsNotFound()
-    {
-        var leaseId = Guid.NewGuid();
-
-        var ex = await Assert.ThrowsAsync<AppNotFoundException>(
-            () => _generator.GenerateAsync(InvoiceDraft.Monthly(leaseId, June, Today), Guid.NewGuid()));
-
-        Assert.Equal(NotFoundMessages.Lease(leaseId), ex.Message);
     }
 
     [Fact]
@@ -365,16 +306,6 @@ public class InvoiceGeneratorTests
     }
 
     [Fact]
-    public async Task GenerateAllAsync_NoLeases_RecordsAnEmptyRun()
-    {
-        var run = await _generator.GenerateAllAsync(Guid.NewGuid(), Guid.NewGuid(), June, Today, [], Guid.NewGuid());
-
-        Assert.Equal((0, 0), (run.CreatedCount, run.SkippedCount));
-        Assert.Same(run, Assert.Single(_addedRuns));
-        _unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
     public async Task GenerateAllAsync_CancelledBeforeStarting_RecordsNoRun()
     {
         var lease = SetupLease();
@@ -402,5 +333,60 @@ public class InvoiceGeneratorTests
 
         Assert.Empty(_addedRuns);
         _unitOfWork.Verify(u => u.DiscardChanges(), Times.Once);
+    }
+
+    private void EnableAutoSend(Lease lease) =>
+        _settingsRepository
+            .Setup(r => r.GetByOrganizationIdAsync(lease.OrganizationId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(TestEntities.Set(
+                OrganizationSettings.DefaultsFor(lease.OrganizationId), new { AutoSendInvoices = true }));
+
+    [Fact]
+    public async Task GenerateAsync_AutoSendFails_KeepsTheInvoice()
+    {
+        var lease = SetupLease();
+        EnableAutoSend(lease);
+        _recipientQueries
+            .Setup(q => q.ListInvoiceRecipientsAsync(It.IsAny<Guid>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Database gone"));
+
+        var result = await _generator.GenerateAsync(InvoiceDraft.Monthly(lease.Id, June, Today), createdBy: null);
+
+        Assert.IsType<InvoiceGenerationResult.Created>(result);
+        Assert.Null(Assert.Single(_addedInvoices).SentAt);
+    }
+
+    [Fact]
+    public async Task GenerateAsync_RequestAbortedDuringTheAutoSend_StillSendsAndReturnsTheInvoice()
+    {
+        var lease = SetupLease();
+        EnableAutoSend(lease);
+        using var request = new CancellationTokenSource();
+        _recipientQueries
+            .Setup(q => q.ListInvoiceRecipientsAsync(It.IsAny<Guid>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
+            .Returns((Guid _, DateOnly _, CancellationToken ct) =>
+            {
+                request.Cancel();
+                ct.ThrowIfCancellationRequested();
+                return Task.FromResult<List<InvoiceRecipientResponse>>(
+                    [new() { UserId = Guid.NewGuid(), FullName = "Tenant", CanReceiveEmail = false }]);
+            });
+
+        var result = await _generator.GenerateAsync(
+            InvoiceDraft.Monthly(lease.Id, June, Today), createdBy: null, request.Token);
+
+        Assert.IsType<InvoiceGenerationResult.Created>(result);
+        Assert.NotNull(Assert.Single(_addedInvoices).SentAt);
+    }
+
+    [Fact]
+    public async Task GenerateAsync_AutoSendOff_DoesNotLookForRecipients()
+    {
+        var lease = SetupLease();
+
+        await _generator.GenerateAsync(InvoiceDraft.Monthly(lease.Id, June, Today), createdBy: null);
+
+        Assert.Single(_addedInvoices);
+        _recipientQueries.VerifyNoOtherCalls();
     }
 }

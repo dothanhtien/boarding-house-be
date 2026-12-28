@@ -1,16 +1,17 @@
-using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Repositories;
-using BoardingHouse.Application.Common.Listing;
+using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Infrastructure.Persistence;
-using BoardingHouse.Infrastructure.Persistence.Listing;
 
 namespace BoardingHouse.Infrastructure.Repositories;
 
 public class OrganizationRepository(AppDbContext context)
     : Repository<Organization>(context), IOrganizationRepository
 {
+    public Task<Organization?> GetByIdForShareAsync(Guid id, CancellationToken cancellationToken = default) =>
+        Context.Organizations.FromSql($"SELECT * FROM organizations WHERE id = {id} FOR SHARE").FirstOrDefaultAsync(cancellationToken);
+
     public async Task<Organization?> GetAggregateForUpdateAsync(Guid id, CancellationToken cancellationToken = default)
     {
         var organization = await Context.Organizations
@@ -27,36 +28,25 @@ public class OrganizationRepository(AppDbContext context)
         return organization;
     }
 
-    public Task<Organization?> GetByIdWithMembersAsync(Guid id, CancellationToken cancellationToken = default) =>
-        Context.Organizations
-            .AsNoTracking()
-            .Include(o => o.Members.OrderBy(m => m.CreatedAt))
-                .ThenInclude(m => m.User)
-            .Include(o => o.Members.OrderBy(m => m.CreatedAt))
-                .ThenInclude(m => m.Role)
-            .FirstOrDefaultAsync(o => o.Id == id, cancellationToken);
+    public Task<bool> ExistsOwnedByUserAsync(Guid userId, CancellationToken cancellationToken = default) =>
+        Context.Organizations.AnyAsync(
+            o => o.Members.Any(m => m.UserId == userId && m.Role!.Slug == RoleSlugs.OrganizationAdmin), cancellationToken);
 
-    public async Task<PagedResult<Organization>> SearchAsync(
-        bool? isActive,
-        string? search,
-        PageRequest pageRequest,
-        Expression<Func<Organization, object>> sortField,
-        SortOrder sortOrder,
-        CancellationToken cancellationToken = default)
-    {
-        var organizations = Context.Organizations.AsQueryable();
+    public Task<List<Guid>> ListIdsAsync(CancellationToken cancellationToken = default) =>
+        Context.Organizations.Select(o => o.Id).ToListAsync(cancellationToken);
 
-        if (isActive is not null)
-        {
-            organizations = organizations.Where(o => o.IsActive == isActive);
-        }
+    public Task<List<Guid>> ListActiveIdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default) =>
+        Context.Organizations.Where(o => ids.Contains(o.Id) && o.IsActive).Select(o => o.Id).ToListAsync(cancellationToken);
 
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var pattern = LikePattern.Contains(search.Trim());
-            organizations = organizations.Where(o => EF.Functions.ILike(o.Name, pattern, LikePattern.EscapeCharacter));
-        }
+    // Members of a deleted organization are dropped by its soft-delete filter, applied through the join
+    public Task<List<(Guid OrganizationId, Guid RoleId)>> GetActiveMembershipsByUserIdAsync(Guid userId, CancellationToken cancellationToken = default) =>
+        Context.OrganizationMembers
+            .Where(m => m.UserId == userId && m.Role!.IsActive && m.Organization!.IsActive)
+            .Select(m => new ValueTuple<Guid, Guid>(m.OrganizationId, m.RoleId))
+            .ToListAsync(cancellationToken);
 
-        return await organizations.ToPagedResultAsync(pageRequest, sortField, sortOrder, cancellationToken);
-    }
+    public Task<bool> IsActiveMemberAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken = default) =>
+        Context.OrganizationMembers.AnyAsync(
+            m => m.OrganizationId == organizationId && m.UserId == userId && m.Role!.IsActive && m.User!.IsActive,
+            cancellationToken);
 }

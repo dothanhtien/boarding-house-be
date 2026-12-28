@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Organizations;
 using BoardingHouse.IntegrationTests.Fixtures;
 
 namespace BoardingHouse.IntegrationTests.Persistence;

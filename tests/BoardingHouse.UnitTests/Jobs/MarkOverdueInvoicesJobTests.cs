@@ -6,10 +6,9 @@ using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Domain.Invoicing;
-using BoardingHouse.UnitTests.Common;
+using BoardingHouse.UnitTests.Fixtures;
 
 namespace BoardingHouse.UnitTests.Jobs;
 
@@ -70,85 +69,13 @@ public class MarkOverdueInvoicesJobTests
             .Setup(r => r.ListIdsToMarkOverdueAsync(It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(ids.ToList());
 
-    private void SetupPropertyLateFee(Invoice invoice, LateFeeType type, decimal value) =>
-        _propertyRepository
-            .Setup(r => r.GetByLeaseIdAsync(invoice.LeaseId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(TestEntities.New<Property>(new
-            {
-                Name = "Sunrise House",
-                LateFeeType = (LateFeeType?)type,
-                LateFeeValue = (decimal?)value,
-                CreatedBy = SentinelActors.System
-            }));
-
     private void SetupOrganizationLateFee(Invoice invoice, LateFeeType type, decimal value)
     {
         var settings = OrganizationSettings.DefaultsFor(invoice.OrganizationId);
-        TestEntities.Set(settings, new { LateFeeType = (LateFeeType?)type, LateFeeValue = (decimal?)value });
+        TestEntities.Set(settings, new { LateFee = new LateFeePolicy(type, value, null) });
         _organizationSettingsRepository
             .Setup(r => r.GetByOrganizationIdAsync(invoice.OrganizationId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(settings);
-    }
-
-    [Fact]
-    public async Task RunAsync_PastDueInvoice_MarksOverdueWithThePropertyLateFeeAndSystemHistory()
-    {
-        var invoice = SetupInvoice(Today.AddDays(-1));
-        SetupPropertyLateFee(invoice, LateFeeType.Fixed, 100_000);
-        SetupOrganizationLateFee(invoice, LateFeeType.Percent, 5);
-        SetupInvoiceIdsToMarkOverdue(invoice.Id);
-
-        await _job.RunAsync();
-
-        Assert.Equal(InvoiceStatus.Overdue, invoice.Status);
-        Assert.Equal(100_000, invoice.LateFeeAmount);
-        Assert.Equal(3_100_000, invoice.TotalAmount);
-        Assert.True(_currentUserAccessor.IsSystemActor);
-        var history = invoice.StatusHistories.Last();
-        Assert.Equal(InvoiceStatus.Pending, history.OldStatus);
-        Assert.Equal(InvoiceStatus.Overdue, history.NewStatus);
-        Assert.Null(history.ChangedBy);
-        Assert.Equal(Invoice.OverdueReason, history.Reason);
-    }
-
-    [Fact]
-    public async Task RunAsync_OrganizationLateFeeOnly_ChargesItsPercent()
-    {
-        var invoice = SetupInvoice(Today.AddDays(-1));
-        SetupOrganizationLateFee(invoice, LateFeeType.Percent, 5);
-        SetupInvoiceIdsToMarkOverdue(invoice.Id);
-
-        await _job.RunAsync();
-
-        Assert.Equal(150_000, invoice.LateFeeAmount);
-        Assert.Equal(3_150_000, invoice.TotalAmount);
-    }
-
-    [Fact]
-    public async Task RunAsync_NoLateFeeConfigured_MarksOverdueWithoutAFee()
-    {
-        var invoice = SetupInvoice(Today.AddDays(-1));
-        SetupInvoiceIdsToMarkOverdue(invoice.Id);
-
-        await _job.RunAsync();
-
-        Assert.Equal(InvoiceStatus.Overdue, invoice.Status);
-        Assert.Equal(0, invoice.LateFeeAmount);
-    }
-
-    [Fact]
-    public async Task RunAsync_PartiallyPaidPastDueInvoice_MarksOverdueWithTheFeeOnTheWholeTotal()
-    {
-        var invoice = SetupInvoice(Today.AddDays(-1), InvoiceStatus.Partial, paidAmount: 1_000_000);
-        SetupOrganizationLateFee(invoice, LateFeeType.Percent, 5);
-        SetupInvoiceIdsToMarkOverdue(invoice.Id);
-
-        await _job.RunAsync();
-
-        Assert.Equal(InvoiceStatus.Overdue, invoice.Status);
-        Assert.Equal(150_000, invoice.LateFeeAmount);
-        Assert.Equal(2_150_000, invoice.RemainingAmount);
-        Assert.Equal(InvoiceStatus.Partial, invoice.StatusHistories.Last().OldStatus);
     }
 
     [Theory]

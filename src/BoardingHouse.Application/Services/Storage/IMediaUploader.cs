@@ -1,4 +1,4 @@
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Media;
 
 namespace BoardingHouse.Application.Services.Storage;
 

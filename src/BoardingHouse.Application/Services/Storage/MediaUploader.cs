@@ -1,6 +1,6 @@
-using BoardingHouse.Application.Exceptions;
-using BoardingHouse.Domain.Entities;
 using BoardingHouse.Application.Common.CurrentUser;
+using BoardingHouse.Application.Exceptions;
+using BoardingHouse.Domain.Media;
 
 namespace BoardingHouse.Application.Services.Storage;
 

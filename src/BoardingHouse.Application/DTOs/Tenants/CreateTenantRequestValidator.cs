@@ -12,8 +12,10 @@ public class CreateTenantRequestValidator : AbstractValidator<CreateTenantReques
             .NotEmpty().WithMessage("Full name is required")
             .MaximumLength(255).WithMessage("Full name exceeds 255 characters");
         RuleFor(x => x.Phone)
-            .NotEmpty().WithMessage("Phone is required")
-            .Must(PhoneNumber.IsValid).WithMessage("Phone is invalid");
+            .Must((request, phone) => !string.IsNullOrWhiteSpace(phone) || !string.IsNullOrWhiteSpace(request.Email))
+            .WithMessage("Phone or email is required")
+            .Must(PhoneNumber.IsValid).WithMessage("Phone is invalid")
+            .When(x => !string.IsNullOrWhiteSpace(x.Phone), ApplyConditionTo.CurrentValidator);
         RuleFor(x => x.Email)
             .EmailAddress().WithMessage("Email is invalid")
             .MaximumLength(255).WithMessage("Email exceeds 255 characters")

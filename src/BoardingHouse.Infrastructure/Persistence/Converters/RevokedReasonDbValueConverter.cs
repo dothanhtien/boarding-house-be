@@ -1,5 +1,5 @@
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Identity;
 
 namespace BoardingHouse.Infrastructure.Persistence.Converters;
 
@@ -10,6 +10,9 @@ public static class RevokedReasonDbValueConverter
         {
             [RevokedReason.Rotation] = "ROTATION",
             [RevokedReason.Logout] = "LOGOUT",
-            [RevokedReason.Suspicious] = "SUSPICIOUS"
+            [RevokedReason.Suspicious] = "SUSPICIOUS",
+            [RevokedReason.PasswordChanged] = "PASSWORD_CHANGED",
+            [RevokedReason.PasswordReset] = "PASSWORD_RESET",
+            [RevokedReason.AccountDeactivated] = "ACCOUNT_DEACTIVATED"
         });
 }

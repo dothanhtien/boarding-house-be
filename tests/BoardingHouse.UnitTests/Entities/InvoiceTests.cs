@@ -1,8 +1,9 @@
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Notifications;
+using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Domain.Payments;
 using BoardingHouse.Domain.Invoicing;
-using BoardingHouse.UnitTests.Common;
+using BoardingHouse.UnitTests.Fixtures;
 
 namespace BoardingHouse.UnitTests.Entities;
 
@@ -758,9 +759,9 @@ public class InvoiceTests
 
         Assert.True(changed);
         Assert.Equal(InvoiceStatus.Overdue, invoice.Status);
-        Assert.Equal(267_750, invoice.LateFeeAmount);
-        Assert.Equal(5_622_750, invoice.TotalAmount);
-        Assert.Equal(5_622_750, invoice.RemainingAmount);
+        Assert.Equal(167_750, invoice.LateFeeAmount);
+        Assert.Equal(5_522_750, invoice.TotalAmount);
+        Assert.Equal(5_522_750, invoice.RemainingAmount);
         // Only the fee moves: total = subtotal + vat + late fee - discount still holds (DB CHECK)
         Assert.Equal(5_050_000, invoice.Subtotal);
         Assert.Equal(invoice.Subtotal + invoice.VatAmount + invoice.LateFeeAmount - invoice.DiscountAmount, invoice.TotalAmount);
@@ -786,17 +787,20 @@ public class InvoiceTests
         Assert.Equal(5_455_000, invoice.TotalAmount);
     }
 
-    [Fact]
-    public void RefreshStatus_PartialBecomingOverdue_ChargesTheFeeOnTheWholeTotal()
+    // 3,355,000 of the total is not the deposit
+    [Theory]
+    [InlineData(1_000_000, 167_750)]
+    [InlineData(5_255_000, 5_000)]
+    public void RefreshStatus_PartialBecomingOverdue_ChargesTheFeeOnTheUnpaidAmountWithoutTheDeposit(int paid, int expectedFee)
     {
         var invoice = Create();
-        TestEntities.Set(invoice, new { Status = InvoiceStatus.Partial, PaidAmount = 1_000_000m });
+        TestEntities.Set(invoice, new { Status = InvoiceStatus.Partial, PaidAmount = (decimal)paid });
 
         invoice.RefreshStatus(InvoiceDueDate.AddDays(1), FivePercent, changedBy: null, Later);
 
         Assert.Equal(InvoiceStatus.Overdue, invoice.Status);
-        Assert.Equal(267_750, invoice.LateFeeAmount);
-        Assert.Equal(4_622_750, invoice.RemainingAmount);
+        Assert.Equal(expectedFee, invoice.LateFeeAmount);
+        Assert.Equal(5_355_000 - paid + expectedFee, invoice.RemainingAmount);
         Assert.Equal(InvoiceStatus.Partial, invoice.StatusHistories.Last().OldStatus);
     }
 
@@ -824,8 +828,8 @@ public class InvoiceTests
         invoice.RefreshStatus(InvoiceDueDate.AddDays(1), FivePercent, changedBy: null, Later);
 
         Assert.Equal(InvoiceStatus.Overdue, invoice.Status);
-        Assert.Equal(267_750, invoice.LateFeeAmount);
-        Assert.Equal(5_622_750, invoice.TotalAmount);
+        Assert.Equal(167_750, invoice.LateFeeAmount);
+        Assert.Equal(5_522_750, invoice.TotalAmount);
         Assert.Equal(
             new[] { InvoiceStatus.Pending, InvoiceStatus.Overdue, InvoiceStatus.Pending, InvoiceStatus.Overdue },
             invoice.StatusHistories.Select(h => h.NewStatus));
@@ -843,7 +847,7 @@ public class InvoiceTests
         Assert.True(invoice.RefreshStatus(InvoiceDueDate.AddDays(2), FivePercent, ActorId, Later));
 
         Assert.Equal(InvoiceStatus.Paid, invoice.Status);
-        Assert.Equal(267_750, invoice.LateFeeAmount);
+        Assert.Equal(167_750, invoice.LateFeeAmount);
         var history = invoice.StatusHistories.Last();
         Assert.Equal(InvoiceStatus.Overdue, history.OldStatus);
         Assert.Equal(InvoiceStatus.Paid, history.NewStatus);
@@ -861,7 +865,7 @@ public class InvoiceTests
         Assert.False(invoice.RefreshStatus(InvoiceDueDate.AddDays(2), FivePercent, ActorId, Later));
 
         Assert.Equal(InvoiceStatus.Overdue, invoice.Status);
-        Assert.Equal(267_750, invoice.RemainingAmount);
+        Assert.Equal(167_750, invoice.RemainingAmount);
     }
 
     [Fact]
@@ -956,8 +960,8 @@ public class InvoiceTests
         invoice.Cancel("Wrong meter reading", ActorId, Later);
 
         Assert.Equal("INV-202606-0001", invoice.InvoiceNumber);
-        Assert.Equal(267_750, invoice.LateFeeAmount);
-        Assert.Equal(5_622_750, invoice.TotalAmount);
+        Assert.Equal(167_750, invoice.LateFeeAmount);
+        Assert.Equal(5_522_750, invoice.TotalAmount);
         Assert.Equal(3, invoice.Items.Count);
         Assert.False(invoice.IsEditable);
     }
@@ -1083,46 +1087,43 @@ public class InvoiceTests
     }
 
     [Fact]
-    public void ConfirmPayment_AddsTheAmountButLeavesTheStatusToRefreshStatus()
+    public void CanTakePayment_WithinTheRemainingAmount_IsTrue()
     {
         var invoice = Create();
-        var payment = invoice.RecordPayment(Cash(1_000_000), ActorId, Now);
 
-        invoice.ConfirmPayment(payment, ActorId, Later);
-
-        Assert.Equal(PaymentStatus.Confirmed, payment.Status);
-        Assert.Equal(ActorId, payment.ConfirmedBy);
-        Assert.Equal(Later, payment.ConfirmedAt);
-        Assert.Equal(1_000_000, invoice.PaidAmount);
-        Assert.Equal(4_355_000, invoice.RemainingAmount);
-        Assert.Equal(InvoiceStatus.Pending, invoice.Status);
+        Assert.True(invoice.CanTakePayment(5_355_000, out var reason));
+        Assert.Null(reason);
     }
 
     [Fact]
-    public void ConfirmPayment_WithTransactionReference_PassesItToThePayment()
+    public void CanTakePayment_MoreThanTheRemainingAmount_GivesTheReason()
     {
         var invoice = Create();
-        var payment = invoice.RecordPayment(Cash(1_000_000), ActorId, Now);
 
-        invoice.ConfirmPayment(payment, confirmedBy: null, Later, "14123456");
+        Assert.False(invoice.CanTakePayment(5_355_001, out var reason));
+        Assert.Equal("Amount must not exceed the remaining amount of the invoice (5355000)", reason);
+    }
 
-        Assert.Equal("14123456", payment.TransactionReference);
-        Assert.Null(payment.ConfirmedBy);
-        Assert.Equal(1_000_000, invoice.PaidAmount);
+    [Fact]
+    public void CanTakePayment_CancelledInvoice_GivesTheReason()
+    {
+        var invoice = Create();
+        invoice.Cancel("Wrong meter reading", ActorId, Later);
+
+        Assert.False(invoice.CanTakePayment(1, out var reason));
+        Assert.Equal("A cancelled invoice cannot take payments", reason);
     }
 
     [Theory]
     [InlineData(1_000_000, InvoiceStatus.Partial)]
     [InlineData(5_355_000, InvoiceStatus.Paid)]
-    public void ConfirmPayment_ThenRefreshStatus_RecordsPartialOrPaid(int amount, InvoiceStatus expected)
+    public void ApplyPayment_AddsTheAmountAndRefreshesTheStatus(int amount, InvoiceStatus expected)
     {
         var invoice = Create();
-        var payment = invoice.RecordPayment(Cash(amount), ActorId, Now);
-        invoice.ConfirmPayment(payment, ActorId, Later);
 
-        var changed = invoice.RefreshStatus(InvoiceDueDate, LateFeePolicy.None, ActorId, Later);
+        invoice.ApplyPayment(amount, InvoiceDueDate, 0, InvoiceDueDate, LateFeePolicy.None, ActorId, Later);
 
-        Assert.True(changed);
+        Assert.Equal(amount, invoice.PaidAmount);
         Assert.Equal(expected, invoice.Status);
         var history = invoice.StatusHistories.Last();
         Assert.Equal(InvoiceStatus.Pending, history.OldStatus);
@@ -1131,101 +1132,195 @@ public class InvoiceTests
     }
 
     [Fact]
-    public void ConfirmPayment_ExceedingTheRemainingAmount_ThrowsAndLeavesThePaymentPending()
+    public void ApplyPayment_PastTheDueDate_ChargesTheLateFeeBeforeCheckingTheAmount()
     {
         var invoice = Create();
-        var first = invoice.RecordPayment(Cash(3_000_000), ActorId, Now);
-        var second = invoice.RecordPayment(Cash(3_000_000), ActorId, Now);
-        invoice.ConfirmPayment(first, ActorId, Later);
 
-        var ex = Assert.Throws<DomainException>(() => invoice.ConfirmPayment(second, ActorId, Later));
+        var ex = Assert.Throws<DomainException>(
+            () => invoice.ApplyPayment(5_522_751, InvoiceDueDate.AddDays(1), 0, InvoiceDueDate.AddDays(1), FivePercent, ActorId, Later));
+
+        Assert.Equal("Amount must not exceed the remaining amount of the invoice (5522750)", ex.Message);
+        Assert.Equal(167_750, invoice.LateFeeAmount);
+        Assert.Equal(0, invoice.PaidAmount);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ApplyPayment_PaidOnTimeConfirmedLate_SettlesTheInvoiceWithoutALateFee(bool alreadyOverdue)
+    {
+        var invoice = Create();
+        var confirmedOn = InvoiceDueDate.AddDays(2);
+        if (alreadyOverdue)
+        {
+            invoice.RefreshStatus(InvoiceDueDate.AddDays(1), FivePercent, changedBy: null, Later);
+        }
+
+        invoice.ApplyPayment(5_355_000, InvoiceDueDate, 0, confirmedOn, FivePercent, ActorId, Later);
+
+        Assert.Equal(InvoiceStatus.Paid, invoice.Status);
+        Assert.Equal(0, invoice.LateFeeAmount);
+        Assert.Equal(5_355_000, invoice.TotalAmount);
+        Assert.Equal(0, invoice.RemainingAmount);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ApplyPayment_PartlyPaidOnTimeConfirmedLate_OwesTheFeeOnTheRestOnly(bool alreadyOverdue)
+    {
+        var invoice = Create();
+        if (alreadyOverdue)
+        {
+            invoice.RefreshStatus(InvoiceDueDate.AddDays(1), FivePercent, changedBy: null, Later);
+        }
+
+        invoice.ApplyPayment(4_355_000, InvoiceDueDate, 0, InvoiceDueDate.AddDays(2), FivePercent, ActorId, Later);
+
+        Assert.Equal(InvoiceStatus.Overdue, invoice.Status);
+        Assert.Equal(50_000, invoice.LateFeeAmount);
+        Assert.Equal(1_050_000, invoice.RemainingAmount);
+    }
+
+    [Fact]
+    public void ApplyPayment_PaidOnTimeAfterTheLateFeeWasTurnedOff_KeepsThePaidPartOfTheFee()
+    {
+        var invoice = Create();
+        var late = InvoiceDueDate.AddDays(3);
+        invoice.ApplyPayment(5_400_000, late, 0, late, FivePercent, ActorId, Later);
+
+        invoice.ApplyPayment(10_000, InvoiceDueDate, 0, late, LateFeePolicy.None, ActorId, Later);
+
+        Assert.Equal(InvoiceStatus.Paid, invoice.Status);
+        Assert.Equal(55_000, invoice.LateFeeAmount);
+        Assert.Equal(0, invoice.RemainingAmount);
+    }
+
+    [Fact]
+    public void ApplyPayment_BeforeAnExtendedDueDate_KeepsTheFeeAlreadyCharged()
+    {
+        var invoice = Create();
+        var today = InvoiceDueDate.AddDays(1);
+        invoice.RefreshStatus(today, FivePercent, changedBy: null, Later);
+        invoice.Update(invoice.Details with { DueDate = InvoiceDueDate.AddDays(10) }, [], Later);
+        invoice.RefreshStatus(today, FivePercent, ActorId, Later);
+
+        invoice.ApplyPayment(5_355_000, today, 0, today, FivePercent, ActorId, Later);
+
+        Assert.Equal(InvoiceStatus.Partial, invoice.Status);
+        Assert.Equal(167_750, invoice.LateFeeAmount);
+        Assert.Equal(167_750, invoice.RemainingAmount);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ApplyPayment_OnTimeAndLatePayments_ChargeTheSameFeeInAnyOrder(bool lateFirst)
+    {
+        var invoice = Create();
+        var late = InvoiceDueDate.AddDays(3);
+        void PayLate(decimal paidOnTime) => invoice.ApplyPayment(1_000_000, late, paidOnTime, late, FivePercent, ActorId, Later);
+        void PayOnTime() => invoice.ApplyPayment(4_000_000, InvoiceDueDate, 0, late, FivePercent, ActorId, Later);
+
+        if (lateFirst)
+        {
+            PayLate(paidOnTime: 0);
+            PayOnTime();
+        }
+        else
+        {
+            PayOnTime();
+            PayLate(paidOnTime: 4_000_000);
+        }
+
+        // 5% of the 1,355,000 still unpaid after the due date
+        Assert.Equal(67_750, invoice.LateFeeAmount);
+        Assert.Equal(422_750, invoice.RemainingAmount);
+        Assert.Equal(InvoiceStatus.Overdue, invoice.Status);
+    }
+
+    [Fact]
+    public void ReversePayment_OfAPartialPaymentMadeOnTime_RestoresTheFeeItReduced()
+    {
+        var invoice = Create();
+        var late = InvoiceDueDate.AddDays(2);
+        invoice.RefreshStatus(late, FivePercent, changedBy: null, Later);
+        invoice.ApplyPayment(4_355_000, InvoiceDueDate, 0, late, FivePercent, ActorId, Later);
+        Assert.Equal(50_000, invoice.LateFeeAmount);
+
+        invoice.ReversePayment(4_355_000, InvoiceDueDate, 0, late, FivePercent, ActorId, Later);
+
+        Assert.Equal(InvoiceStatus.Overdue, invoice.Status);
+        Assert.Equal(167_750, invoice.LateFeeAmount);
+        Assert.Equal(5_522_750, invoice.RemainingAmount);
+    }
+
+    [Fact]
+    public void ReversePayment_OfALatePayment_KeepsTheFeeReducedByThePaymentMadeOnTime()
+    {
+        var invoice = Create();
+        var late = InvoiceDueDate.AddDays(2);
+        invoice.ApplyPayment(4_355_000, InvoiceDueDate, 0, late, FivePercent, ActorId, Later);
+        invoice.ApplyPayment(500_000, late, 4_355_000, late, FivePercent, ActorId, Later);
+
+        invoice.ReversePayment(500_000, late, 4_355_000, late, FivePercent, ActorId, Later);
+
+        Assert.Equal(50_000, invoice.LateFeeAmount);
+        Assert.Equal(1_050_000, invoice.RemainingAmount);
+    }
+
+    [Fact]
+    public void ReversePayment_OfAPaymentMadeOnTime_ChargesTheLateFeeAgain()
+    {
+        var invoice = Create();
+        var late = InvoiceDueDate.AddDays(2);
+        invoice.ApplyPayment(5_355_000, InvoiceDueDate, 0, late, FivePercent, ActorId, Later);
+
+        invoice.ReversePayment(5_355_000, InvoiceDueDate, 0, late, FivePercent, ActorId, Later);
+
+        Assert.Equal(InvoiceStatus.Overdue, invoice.Status);
+        Assert.Equal(167_750, invoice.LateFeeAmount);
+    }
+
+    [Fact]
+    public void ApplyPayment_ExceedingTheRemainingAmount_ThrowsAndLeavesPaidAmount()
+    {
+        var invoice = Create();
+        invoice.ApplyPayment(3_000_000, InvoiceDueDate, 0, InvoiceDueDate, LateFeePolicy.None, ActorId, Later);
+
+        var ex = Assert.Throws<DomainException>(
+            () => invoice.ApplyPayment(3_000_000, InvoiceDueDate, 0, InvoiceDueDate, LateFeePolicy.None, ActorId, Later));
 
         Assert.Equal(DomainErrorKind.Validation, ex.Kind);
         Assert.Equal("Amount must not exceed the remaining amount of the invoice (2355000)", ex.Message);
-        Assert.Equal(PaymentStatus.Pending, second.Status);
         Assert.Equal(3_000_000, invoice.PaidAmount);
     }
 
     [Fact]
-    public void ConfirmPayment_AlreadyConfirmed_ThrowsConflictBeforeCheckingTheAmount()
+    public void ApplyPayment_CancelledInvoice_ThrowsConflict()
     {
         var invoice = Create();
-        var payment = invoice.RecordPayment(Cash(5_355_000), ActorId, Now);
-        invoice.ConfirmPayment(payment, ActorId, Later);
-
-        var ex = Assert.Throws<DomainException>(() => invoice.ConfirmPayment(payment, ActorId, Later));
-
-        Assert.Equal(DomainErrorKind.Conflict, ex.Kind);
-        Assert.Equal("Only pending payments can be confirmed", ex.Message);
-        Assert.Equal(5_355_000, invoice.PaidAmount);
-    }
-
-    [Fact]
-    public void ConfirmPayment_CancelledInvoice_ThrowsConflict()
-    {
-        var invoice = Create();
-        var payment = invoice.RecordPayment(Cash(1_000_000), ActorId, Now);
         invoice.Cancel("Wrong meter reading", ActorId, Later);
 
-        var ex = Assert.Throws<DomainException>(() => invoice.ConfirmPayment(payment, ActorId, Later));
+        var ex = Assert.Throws<DomainException>(
+            () => invoice.ApplyPayment(1_000_000, InvoiceDueDate, 0, InvoiceDueDate, LateFeePolicy.None, ActorId, Later));
 
         Assert.Equal(DomainErrorKind.Conflict, ex.Kind);
         Assert.Equal("A cancelled invoice cannot take payments", ex.Message);
-        Assert.Equal(PaymentStatus.Pending, payment.Status);
-    }
-
-    [Fact]
-    public void ConfirmPayment_PaymentOfAnotherInvoice_Throws()
-    {
-        var invoice = Create();
-        var payment = Create().RecordPayment(Cash(1_000_000), ActorId, Now);
-
-        Assert.Throws<InvalidOperationException>(() => invoice.ConfirmPayment(payment, ActorId, Later));
         Assert.Equal(0, invoice.PaidAmount);
-    }
-
-    [Fact]
-    public void VoidPayment_Confirmed_TakesTheAmountOff()
-    {
-        var invoice = Create();
-        var payment = invoice.RecordPayment(Cash(1_000_000), ActorId, Now);
-        invoice.ConfirmPayment(payment, ActorId, Later);
-
-        invoice.VoidPayment(payment, "Bounced transfer", ActorId, Later);
-
-        Assert.Equal(PaymentStatus.Voided, payment.Status);
-        Assert.Equal(0, invoice.PaidAmount);
-    }
-
-    [Fact]
-    public void VoidPayment_Pending_LeavesPaidAmount()
-    {
-        var invoice = Create();
-        var confirmed = invoice.RecordPayment(Cash(1_000_000), ActorId, Now);
-        invoice.ConfirmPayment(confirmed, ActorId, Later);
-        var pending = invoice.RecordPayment(Cash(2_000_000), ActorId, Now);
-
-        invoice.VoidPayment(pending, "Typed the wrong amount", ActorId, Later);
-
-        Assert.Equal(PaymentStatus.Voided, pending.Status);
-        Assert.Equal(1_000_000, invoice.PaidAmount);
     }
 
     [Theory]
     [InlineData("2026-06-08", InvoiceStatus.Partial)]
     [InlineData("2026-06-09", InvoiceStatus.Overdue)]
-    public void VoidPayment_OfAPaidInvoice_ThenRefreshStatus_GoesBackToPartialOrOverdue(string today, InvoiceStatus expected)
+    public void ReversePayment_OfAPaidInvoice_GoesBackToPartialOrOverdue(string today, InvoiceStatus expected)
     {
         var invoice = Create();
-        var first = invoice.RecordPayment(Cash(1_000_000), ActorId, Now);
-        var second = invoice.RecordPayment(Cash(4_355_000), ActorId, Now);
-        invoice.ConfirmPayment(first, ActorId, Later);
-        invoice.ConfirmPayment(second, ActorId, Later);
-        invoice.RefreshStatus(InvoiceDueDate, LateFeePolicy.None, ActorId, Later);
+        invoice.ApplyPayment(1_000_000, InvoiceDueDate, 0, InvoiceDueDate, LateFeePolicy.None, ActorId, Later);
+        invoice.ApplyPayment(4_355_000, InvoiceDueDate, 1_000_000, InvoiceDueDate, LateFeePolicy.None, ActorId, Later);
         Assert.Equal(InvoiceStatus.Paid, invoice.Status);
 
-        invoice.VoidPayment(second, "Bounced transfer", ActorId, Later);
-        invoice.RefreshStatus(DateOnly.Parse(today), LateFeePolicy.None, ActorId, Later);
+        invoice.ReversePayment(4_355_000, InvoiceDueDate, 1_000_000, DateOnly.Parse(today), LateFeePolicy.None, ActorId, Later);
 
         Assert.Equal(1_000_000, invoice.PaidAmount);
         Assert.Equal(expected, invoice.Status);
@@ -1233,72 +1328,39 @@ public class InvoiceTests
     }
 
     [Fact]
-    public void VoidPayment_TheOnlyPaymentPastTheDueDate_BecomesOverdueAndChargesTheLateFee()
+    public void ReversePayment_TheOnlyPaymentPastTheDueDate_BecomesOverdueAndChargesTheLateFee()
     {
         var invoice = Create();
-        var payment = invoice.RecordPayment(Cash(5_355_000), ActorId, Now);
-        invoice.ConfirmPayment(payment, ActorId, Later);
-        invoice.RefreshStatus(InvoiceDueDate, FivePercent, ActorId, Later);
+        invoice.ApplyPayment(5_355_000, InvoiceDueDate, 0, InvoiceDueDate, FivePercent, ActorId, Later);
 
-        invoice.VoidPayment(payment, "Bounced transfer", ActorId, Later);
-        invoice.RefreshStatus(InvoiceDueDate.AddDays(1), FivePercent, ActorId, Later);
+        invoice.ReversePayment(5_355_000, InvoiceDueDate, 0, InvoiceDueDate.AddDays(1), FivePercent, ActorId, Later);
 
         Assert.Equal(InvoiceStatus.Overdue, invoice.Status);
         Assert.Equal(0, invoice.PaidAmount);
-        Assert.Equal(267_750, invoice.LateFeeAmount);
-        Assert.Equal(5_622_750, invoice.TotalAmount);
+        Assert.Equal(167_750, invoice.LateFeeAmount);
+        Assert.Equal(5_522_750, invoice.TotalAmount);
     }
 
     [Fact]
-    public void VoidPayment_TheOnlyPaymentBeforeTheDueDate_GoesBackToPending()
+    public void ReversePayment_TheOnlyPaymentBeforeTheDueDate_GoesBackToPending()
     {
         var invoice = Create();
-        var payment = invoice.RecordPayment(Cash(1_000_000), ActorId, Now);
-        invoice.ConfirmPayment(payment, ActorId, Later);
-        invoice.RefreshStatus(InvoiceDueDate, LateFeePolicy.None, ActorId, Later);
+        invoice.ApplyPayment(1_000_000, InvoiceDueDate, 0, InvoiceDueDate, LateFeePolicy.None, ActorId, Later);
 
-        invoice.VoidPayment(payment, "Bounced transfer", ActorId, Later);
-        invoice.RefreshStatus(InvoiceDueDate, LateFeePolicy.None, ActorId, Later);
+        invoice.ReversePayment(1_000_000, InvoiceDueDate, 0, InvoiceDueDate, LateFeePolicy.None, ActorId, Later);
 
         Assert.Equal(InvoiceStatus.Pending, invoice.Status);
     }
 
     [Fact]
-    public void VoidPayment_PaidAmountOutOfSync_ThrowsAndLeavesThePaymentConfirmed()
+    public void ReversePayment_MoreThanPaid_Throws()
     {
         var invoice = Create();
-        var payment = invoice.RecordPayment(Cash(1_000_000), ActorId, Now);
-        invoice.ConfirmPayment(payment, ActorId, Later);
-        TestEntities.Set(invoice, new { PaidAmount = 0m });
+        invoice.ApplyPayment(1_000_000, InvoiceDueDate, 0, InvoiceDueDate, LateFeePolicy.None, ActorId, Later);
 
-        Assert.Throws<InvalidOperationException>(() => invoice.VoidPayment(payment, "Bounced transfer", ActorId, Later));
-        Assert.Equal(PaymentStatus.Confirmed, payment.Status);
-    }
-
-    [Fact]
-    public void VoidPayment_PendingPaymentOfACancelledInvoice_Voids()
-    {
-        var invoice = Create();
-        var payment = invoice.RecordPayment(Cash(1_000_000), ActorId, Now);
-        invoice.Cancel("Wrong meter reading", ActorId, Later);
-
-        invoice.VoidPayment(payment, Payment.InvoiceCancelledReason, ActorId, Later);
-
-        Assert.Equal(PaymentStatus.Voided, payment.Status);
-    }
-
-    [Fact]
-    public void VoidPayment_PaymentOfAnotherInvoice_ThrowsAndLeavesItConfirmed()
-    {
-        var invoice = Create();
-        var other = Create();
-        var payment = other.RecordPayment(Cash(1_000_000), ActorId, Now);
-        other.ConfirmPayment(payment, ActorId, Later);
-
-        Assert.Throws<InvalidOperationException>(() => invoice.VoidPayment(payment, "Wrong invoice", ActorId, Later));
-
-        Assert.Equal(PaymentStatus.Confirmed, payment.Status);
-        Assert.Equal(1_000_000, other.PaidAmount);
+        Assert.Throws<InvalidOperationException>(
+            () => invoice.ReversePayment(1_000_001, InvoiceDueDate, 0, InvoiceDueDate, LateFeePolicy.None, ActorId, Later));
+        Assert.Equal(1_000_000, invoice.PaidAmount);
     }
 
     [Fact]
@@ -1313,8 +1375,7 @@ public class InvoiceTests
     public void GetAmountToRequest_AfterAConfirmedPayment_ReturnsTheRemainingAmount()
     {
         var invoice = Create();
-        var payment = invoice.RecordPayment(Cash(1_000_000), ActorId, Now);
-        invoice.ConfirmPayment(payment, ActorId, Later);
+        invoice.ApplyPayment(1_000_000, InvoiceDueDate, 0, InvoiceDueDate, LateFeePolicy.None, ActorId, Later);
 
         Assert.Equal(4_355_000, invoice.GetAmountToRequest());
     }
@@ -1334,9 +1395,7 @@ public class InvoiceTests
         var invoice = Create();
         TestEntities.Set(invoice, new { TotalAmount = 5_355_000.5m });
 
-        var payment = invoice.RecordPayment(Cash(invoice.GetAmountToRequest()), ActorId, Now);
-        invoice.ConfirmPayment(payment, ActorId, Later);
-        invoice.RefreshStatus(InvoiceDueDate.AddDays(1), LateFeePolicy.None, ActorId, Later);
+        invoice.ApplyPayment(invoice.GetAmountToRequest(), InvoiceDueDate.AddDays(1), 0, InvoiceDueDate.AddDays(1), LateFeePolicy.None, ActorId, Later);
 
         Assert.Equal(InvoiceStatus.Paid, invoice.Status);
         Assert.Equal(0.5m, invoice.RemainingAmount);
@@ -1411,5 +1470,84 @@ public class InvoiceTests
 
         Assert.Equal(DomainErrorKind.Conflict, ex.Kind);
         Assert.Equal(Invoice.NothingLeftToPayMessage, ex.Message);
+    }
+
+    private static readonly NotificationChannel[] BothChannels = [NotificationChannel.InApp, NotificationChannel.Email];
+
+    [Fact]
+    public void Send_KeepsEverySendAndTheFirstDate()
+    {
+        var invoice = Create();
+        Guid[] recipients = [Guid.NewGuid()];
+        Assert.True(invoice.IsAwaitingSend);
+
+        invoice.Send(recipients, BothChannels, ActorId, Now);
+        invoice.Send(recipients, [NotificationChannel.InApp], ActorId, Now.AddDays(1));
+
+        Assert.Equal((Now, false), (invoice.SentAt, invoice.IsAwaitingSend));
+        Assert.Equal(
+            [(NotificationChannel.InApp, Now), (NotificationChannel.Email, Now), (NotificationChannel.InApp, Now.AddDays(1))],
+            invoice.Reminders.Select(r => (r.Channel, r.CreatedAt)));
+        Assert.Equal([true, false], invoice.PullDomainEvents().OfType<InvoiceSent>().Select(e => e.IsFirstTime));
+    }
+
+    [Theory]
+    [InlineData(InvoiceStatus.Paid)]
+    [InlineData(InvoiceStatus.Cancelled)]
+    public void Send_NothingLeftToPay_ThrowsConflict(InvoiceStatus status)
+    {
+        var invoice = TestEntities.Set(Create(), new { Status = status });
+
+        var ex = Assert.Throws<DomainException>(() => invoice.Send([Guid.NewGuid()], BothChannels, ActorId, Now));
+
+        Assert.Equal((DomainErrorKind.Conflict, Invoice.NothingToSendMessage), (ex.Kind, ex.Message));
+        Assert.False(invoice.IsAwaitingSend);
+    }
+
+    [Fact]
+    public void Send_FullyDiscountedInvoice_ThrowsConflict()
+    {
+        var invoice = TestEntities.Set(Create(), new { TotalAmount = 0m });
+
+        var ex = Assert.Throws<DomainException>(() => invoice.Send([Guid.NewGuid()], BothChannels, ActorId, Now));
+
+        Assert.Equal((DomainErrorKind.Conflict, Invoice.NothingToSendMessage), (ex.Kind, ex.Message));
+        Assert.False(invoice.IsAwaitingSend);
+    }
+
+    [Fact]
+    public void Send_WithoutRecipient_ThrowsConflictAndStaysUnsent()
+    {
+        var invoice = Create();
+
+        var ex = Assert.Throws<DomainException>(() => invoice.Send([], BothChannels, ActorId, Now));
+
+        Assert.Equal((DomainErrorKind.Conflict, Invoice.NoRecipientMessage), (ex.Kind, ex.Message));
+        Assert.True(invoice.IsAwaitingSend);
+        Assert.Empty(invoice.Reminders);
+    }
+
+    [Fact]
+    public void RefreshStatus_RaisesTheOverdueEventOnlyWhenItBecomesOverdue()
+    {
+        var invoice = Create();
+
+        invoice.RefreshStatus(InvoiceDueDate, LateFeePolicy.None, changedBy: null, Later);
+        Assert.Empty(invoice.PullDomainEvents());
+
+        invoice.RefreshStatus(InvoiceDueDate.AddDays(1), LateFeePolicy.None, changedBy: null, Later);
+        invoice.RefreshStatus(InvoiceDueDate.AddDays(2), LateFeePolicy.None, changedBy: null, Later);
+        Assert.Equal(new InvoiceBecameOverdue(invoice.Id), Assert.Single(invoice.PullDomainEvents()));
+    }
+
+    [Fact]
+    public void ApplyPayment_RaisesItsEventWithThePayer()
+    {
+        var invoice = Create();
+        var payerId = Guid.NewGuid();
+
+        invoice.ApplyPayment(1_000_000, InvoiceDueDate, 0, InvoiceDueDate, LateFeePolicy.None, ActorId, Later, payerId);
+
+        Assert.Equal(new InvoicePaymentApplied(invoice.Id, 1_000_000, payerId), Assert.Single(invoice.PullDomainEvents()));
     }
 }

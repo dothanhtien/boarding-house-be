@@ -1,28 +1,21 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using BoardingHouse.IntegrationTests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using BoardingHouse.Api.Common;
 using BoardingHouse.Infrastructure.Persistence;
-using BoardingHouse.Infrastructure.Persistence.Seed;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
-using BoardingHouse.Application.Common;
+using BoardingHouse.Domain.Invoicing;
+using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Media;
+using BoardingHouse.Domain.Utilities;
 using BoardingHouse.Application.Common.Listing;
-using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Invoices;
 using BoardingHouse.Application.DTOs.Leases;
-using BoardingHouse.Application.DTOs.Organizations;
-using BoardingHouse.Application.DTOs.Properties;
-using BoardingHouse.Application.DTOs.Rooms;
-using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.DTOs.UtilityReadings;
 using BoardingHouse.Application.DTOs.UtilityServices;
+using static BoardingHouse.IntegrationTests.Fixtures.TestJson;
 
 namespace BoardingHouse.IntegrationTests.Controllers;
 
@@ -30,14 +23,6 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
     : IClassFixture<PostgresApiFactory>, IAsyncLifetime
 {
     private readonly HttpClient _client = factory.CreateClient();
-
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
-    {
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
-    };
-
-    private const string ActorEmail = "utility-reading-actor@test.com";
-    private const string Password = "password123";
 
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
     private static DateOnly CurrentMonth => BillingMonth.Of(Today).FirstDay;
@@ -50,67 +35,13 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
     public async Task InitializeAsync()
     {
         await factory.ResetAsync();
-        await AuthenticateAsync();
-        _organizationId = await CreateOrganizationAsync("Utility Reading Org");
-        _propertyId = await CreatePropertyAsync(_organizationId, "Utility Reading Property");
-        _roomId = await CreateRoomAsync(_propertyId, "101");
+        _actorId = await factory.LoginAsPlatformAdminAsync(_client);
+        _organizationId = await _client.CreateOrganizationAsync("Utility Reading Org", _actorId);
+        _propertyId = await _client.CreatePropertyAsync(_organizationId, "Utility Reading Property");
+        _roomId = await _client.CreateRoomAsync(_propertyId, "101");
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
-
-    private static string ExtractAccessTokenCookie(HttpResponseMessage response)
-    {
-        var setCookieHeader = response.Headers.GetValues("Set-Cookie")
-            .Single(h => h.StartsWith("accessToken=", StringComparison.Ordinal));
-
-        return setCookieHeader.Split(';')[0]["accessToken=".Length..];
-    }
-
-    private async Task AuthenticateAsync()
-    {
-        var registerResponse = await _client.PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = ActorEmail,
-            Phone = "0900000092",
-            Password = Password,
-            PasswordConfirmation = Password,
-            FullName = "Utility Reading Actor"
-        });
-        var actor = (await registerResponse.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())?.Data;
-
-        await factory.GrantPlatformAdminRoleAsync(actor!.Id);
-
-        var loginResponse = await _client.PostAsJsonAsync("/api/auth/login", new LoginRequest { Identifier = ActorEmail, Password = Password });
-        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
-        _actorId = actor.Id;
-    }
-
-    private async Task<Guid> CreateOrganizationAsync(string name)
-    {
-        var response = await _client.PostAsJsonAsync("/api/organizations", new CreateOrganizationRequest { Name = name, OwnerId = _actorId });
-        return (await response.Content.ReadFromJsonAsync<ApiResponse<OrganizationResponse>>())!.Data!.Id;
-    }
-
-    private async Task<Guid> CreatePropertyAsync(Guid organizationId, string name)
-    {
-        var response = await _client.PostAsJsonAsync("/api/properties", new CreatePropertyRequest { OrganizationId = organizationId, Name = name });
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<ApiResponse<PropertyResponse>>())!.Data!.Id;
-    }
-
-    private async Task<Guid> CreateRoomAsync(Guid propertyId, string roomNumber)
-    {
-        var response = await _client.PostAsJsonAsync("/api/rooms", new CreateRoomRequest
-        {
-            PropertyId = propertyId,
-            RoomNumber = roomNumber,
-            MonthlyRent = 3_000_000,
-            DepositAmount = 2_000_000,
-            Capacity = 3
-        }, JsonOptions);
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<ApiResponse<RoomResponse>>(JsonOptions))!.Data!.Id;
-    }
 
     private async Task<UtilityServiceResponse> CreateUtilityServiceAsync(
         string name, decimal defaultUnitPrice, UtilityBillingMethod billingMethod, string unit, Guid? propertyId = null)
@@ -129,27 +60,15 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
         return (await response.Content.ReadFromJsonAsync<ApiResponse<UtilityServiceResponse>>(JsonOptions))!.Data!;
     }
 
-    private async Task<Guid> CreateTenantUserAsync()
-    {
-        var response = await factory.CreateClient().PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = $"tenant-{Guid.NewGuid():N}@test.com",
-            Phone = $"09{Random.Shared.Next(10000000, 99999999)}",
-            Password = Password,
-            PasswordConfirmation = Password,
-            FullName = "Tenant"
-        });
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!.Id;
-    }
-
-    private async Task<LeaseResponse> CreateActiveLeaseAsync(List<CreateLeaseUtilityServiceRequest> utilityServices)
+    private async Task<LeaseResponse> CreateActiveLeaseAsync(
+        List<CreateLeaseUtilityServiceRequest> utilityServices, Guid? previousLeaseId = null, DateOnly? startDate = null)
     {
         var createResponse = await _client.PostAsJsonAsync("/api/leases", new CreateLeaseRequest
         {
             RoomId = _roomId,
-            StartDate = Today,
-            Tenants = [new CreateLeaseTenantRequest { UserId = await CreateTenantUserAsync(), IsRepresentative = true }],
+            PreviousLeaseId = previousLeaseId,
+            StartDate = startDate ?? Today,
+            Tenants = [new CreateLeaseTenantRequest { UserId = (await factory.RegisterUserAsync("Tenant")).UserId, IsRepresentative = true }],
             UtilityServices = utilityServices
         }, JsonOptions);
         Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
@@ -166,6 +85,7 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
     {
         var response = await _client.PostAsJsonAsync($"/api/rooms/{_roomId}/utility-readings", new RecordRoomUtilityReadingsRequest
         {
+            Type = UtilityReadingType.Periodic,
             ReadingMonth = readingMonth ?? CurrentMonth,
             ReadOn = readOn ?? CurrentMonth.AddMonths(-1),
             Items = [new RecordRoomUtilityReadingItemRequest { ServiceId = serviceId, CurrentValue = currentValue, PreviousValue = previousValue }]
@@ -215,6 +135,7 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
     // ReadOn left out = today, which fits CurrentMonth and the month after it
     private static RecordRoomUtilityReadingsRequest Readings(DateOnly readingMonth, params RecordRoomUtilityReadingItemRequest[] items) => new()
     {
+        Type = UtilityReadingType.Periodic,
         ReadingMonth = readingMonth,
         Items = items.ToList()
     };
@@ -229,12 +150,6 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
         return await ReadAsync(response);
     }
 
-    private static async Task<JsonElement> ReadErrorsAsync(HttpResponseMessage response)
-    {
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        return document.RootElement.GetProperty("errors").Clone();
-    }
-
     private static UtilityReadingRoomMeterResponse Meter(UtilityReadingRoomMetersResponse room, Guid serviceId) =>
         room.Meters.Single(m => m.ServiceId == serviceId);
 
@@ -243,6 +158,39 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
         var response = await GetRoomMetersAsync(_roomId, $"?readingMonth={readingMonth:yyyy-MM-dd}");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return await ReadAsync(response);
+    }
+
+    private static RecordRoomUtilityReadingsRequest ReadYesterday(DateOnly readingMonth, params RecordRoomUtilityReadingItemRequest[] items) =>
+        Readings(readingMonth, items) with { ReadOn = Today.AddDays(-1) };
+
+    private static RecordRoomUtilityReadingsRequest MoveOut(Guid leaseId, params RecordRoomUtilityReadingItemRequest[] items) => new()
+    {
+        Type = UtilityReadingType.MoveOut,
+        LeaseId = leaseId,
+        Items = items.ToList()
+    };
+
+    private static RecordRoomUtilityReadingsRequest MoveIn(params RecordRoomUtilityReadingItemRequest[] items) => new()
+    {
+        Type = UtilityReadingType.MoveIn,
+        Items = items.ToList()
+    };
+
+    private static async Task<string?> ReadItemErrorAsync(HttpResponseMessage response) =>
+        (await ReadErrorsAsync(response)).GetProperty("items[0]")[0].GetString();
+
+    private async Task<UtilityReadingRoomMetersResponse> GetMetersWithoutMonthOkAsync()
+    {
+        var response = await GetRoomMetersAsync(_roomId, "");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return await ReadAsync(response);
+    }
+
+    private async Task DeactivateServiceAsync(Guid serviceId)
+    {
+        var response = await _client.PatchAsJsonAsync(
+            $"/api/utility-services/{serviceId}", new UpdateUtilityServiceRequest { IsActive = false }, JsonOptions);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     private Task<HttpResponseMessage> GetRoomsAsync(string queryString, HttpClient? client = null) =>
@@ -268,9 +216,6 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
     private static async Task<UtilityReadingRoomMetersResponse> ReadAsync(HttpResponseMessage response) =>
         (await response.Content.ReadFromJsonAsync<ApiResponse<UtilityReadingRoomMetersResponse>>(JsonOptions))!.Data!;
 
-    private static async Task<T> ReadDataAsync<T>(HttpResponseMessage response) =>
-        (await response.Content.ReadFromJsonAsync<ApiResponse<T>>(JsonOptions))!.Data!;
-
     // Every reading of the room, newest first (no history endpoint yet)
     private async Task<List<UtilityReading>> GetHistoryAsync()
     {
@@ -281,38 +226,6 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
             .OrderByDescending(r => r.ReadOn)
             .ThenByDescending(r => r.CreatedAt)
             .ToListAsync();
-    }
-
-    private async Task<HttpClient> CreateOtherOrganizationMemberClientAsync()
-    {
-        using var scope = factory.Services.CreateScope();
-        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await RbacSeeder.SeedAsync(context);
-
-        var organization = TestEntities.New<Organization>(new { Name = $"Other Org {Guid.NewGuid()}", CreatedBy = SentinelActors.System });
-        context.Organizations.Add(organization);
-        await context.SaveChangesAsync();
-
-        var memberClient = factory.CreateClient();
-        var email = $"member-{Guid.NewGuid():N}@test.com";
-        var registerResponse = await memberClient.PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = email,
-            Phone = $"09{Random.Shared.Next(10000000, 99999999)}",
-            Password = Password,
-            PasswordConfirmation = Password,
-            FullName = "Other Org Member"
-        });
-        var member = (await registerResponse.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())?.Data;
-
-        var role = await context.Roles.SingleAsync(r => r.Slug == RoleSlugs.OrganizationAdmin);
-        context.OrganizationMembers.Add(OrganizationMember.Create(organization.Id, member!.Id, role, SentinelActors.System));
-        await context.SaveChangesAsync();
-
-        var loginResponse = await memberClient.PostAsJsonAsync("/api/auth/login", new LoginRequest { Identifier = email, Password = Password });
-        memberClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
-
-        return memberClient;
     }
 
     private Task<HttpResponseMessage> GetByLeaseAsync(Guid leaseId, string queryString = "", HttpClient? client = null) =>
@@ -353,12 +266,6 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
         await context.SaveChangesAsync();
     }
 
-    private static async Task<string?> ReadTitleAsync(HttpResponseMessage response)
-    {
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        return document.RootElement.GetProperty("title").GetString();
-    }
-
     private async Task<(Guid ElectricityId, InvoiceDetailResponse Invoice)> CreateInvoicedReadingAsync()
     {
         var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
@@ -376,17 +283,10 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
             new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id },
             new CreateLeaseUtilityServiceRequest { ServiceId = water.Id }
         ]);
-        await PostReadingsOkAsync(Readings(CurrentMonth, Item(electricity.Id, 150, 100), Item(water.Id, 20, 10)));
+        // Read on different days: the lease history lists by ReadOn
+        await PostReadingsOkAsync(ReadYesterday(CurrentMonth, Item(electricity.Id, 150, 100), Item(water.Id, 20, 10)));
         await PostReadingsOkAsync(Readings(CurrentMonth.AddMonths(1), Item(electricity.Id, 200), Item(water.Id, 30)));
         return (lease, electricity.Id, water.Id);
-    }
-
-    [Fact]
-    public async Task GetRoomMeters_WithoutReadingMonth_ReturnsBadRequest()
-    {
-        var response = await GetRoomMetersAsync(_roomId, "");
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
     [Fact]
@@ -408,7 +308,7 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
     [Fact]
     public async Task GetRoomMeters_RoomOfAnotherOrganization_ReturnsNotFound()
     {
-        var memberClient = await CreateOtherOrganizationMemberClientAsync();
+        var (memberClient, _) = await factory.CreateOtherOrganizationMemberClientAsync();
 
         var response = await GetRoomMetersAsync(_roomId, $"?readingMonth={CurrentMonth:yyyy-MM-dd}", memberClient);
 
@@ -499,30 +399,13 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
         Assert.Empty((await GetMetersOkAsync(CurrentMonth)).OtherCharges);
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     [Fact]
     public async Task GetRooms_ListsEveryRoomWithItsProgressInRoomNumberOrder()
     {
         var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
         await CreateUtilityServiceAsync("Water", 15_000, UtilityBillingMethod.Metered, "m3");
         var lease = await CreateActiveLeaseAsync([new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id }]);
-        var emptyRoomId = await CreateRoomAsync(_propertyId, "102");
+        var emptyRoomId = await _client.CreateRoomAsync(_propertyId, "102");
         await RecordAsync(electricity.Id, 150, previousValue: 100);
 
         var rooms = await GetRoomsOkAsync(CurrentMonth);
@@ -549,8 +432,8 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
     {
         var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
         var water = await CreateUtilityServiceAsync("Water", 15_000, UtilityBillingMethod.Metered, "m3");
-        var partialRoomId = await CreateRoomAsync(_propertyId, "102");
-        var pendingRoomId = await CreateRoomAsync(_propertyId, "103");
+        var partialRoomId = await _client.CreateRoomAsync(_propertyId, "102");
+        var pendingRoomId = await _client.CreateRoomAsync(_propertyId, "103");
         await PostReadingsOkAsync(Readings(CurrentMonth, Item(electricity.Id, 150, 100), Item(water.Id, 20, 10)));
         await PostReadingsOkAsync(Readings(CurrentMonth, Item(electricity.Id, 50, 40)), partialRoomId);
 
@@ -583,9 +466,9 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
     public async Task GetRooms_RecordedCountsOnlyThisPropertysReadings()
     {
         var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
-        var otherPropertyId = await CreatePropertyAsync(_organizationId, "Other Property");
+        var otherPropertyId = await _client.CreatePropertyAsync(_organizationId, "Other Property");
         var otherElectricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh", otherPropertyId);
-        var otherRoomId = await CreateRoomAsync(otherPropertyId, "101");
+        var otherRoomId = await _client.CreateRoomAsync(otherPropertyId, "101");
         await PostReadingsOkAsync(Readings(CurrentMonth, Item(otherElectricity.Id, 150, 100)), otherRoomId);
         await PostReadingsOkAsync(Readings(CurrentMonth, Item(electricity.Id, 50, 40)));
 
@@ -599,10 +482,10 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
     [Fact]
     public async Task GetRooms_PagesAndSearchesTheRoomsOfTheProperty()
     {
-        await CreateRoomAsync(_propertyId, "102");
-        await CreateRoomAsync(_propertyId, "201");
-        var otherPropertyId = await CreatePropertyAsync(_organizationId, "Other Property");
-        await CreateRoomAsync(otherPropertyId, "103");
+        await _client.CreateRoomAsync(_propertyId, "102");
+        await _client.CreateRoomAsync(_propertyId, "201");
+        var otherPropertyId = await _client.CreatePropertyAsync(_organizationId, "Other Property");
+        await _client.CreateRoomAsync(otherPropertyId, "103");
 
         var page = await GetRoomsOkAsync(CurrentMonth, "&pageSize=2");
 
@@ -636,7 +519,7 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
     [Fact]
     public async Task GetRooms_PropertyOfAnotherOrganization_ReturnsNotFound()
     {
-        var memberClient = await CreateOtherOrganizationMemberClientAsync();
+        var (memberClient, _) = await factory.CreateOtherOrganizationMemberClientAsync();
 
         var response = await GetRoomsAsync($"?readingMonth={CurrentMonth:yyyy-MM-dd}", memberClient);
 
@@ -685,13 +568,13 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
     {
         var garbage = await CreateUtilityServiceAsync("Garbage", 20_000, UtilityBillingMethod.PerTenant, "person");
         var lease = await CreateActiveLeaseAsync([new CreateLeaseUtilityServiceRequest { ServiceId = garbage.Id }]);
-        var leftTenantId = await CreateTenantUserAsync();
+        var leftTenantId = (await factory.RegisterUserAsync("Tenant")).UserId;
         using (var scope = factory.Services.CreateScope())
         {
             var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var leftUser = await context.Users.SingleAsync(u => u.Id == leftTenantId);
             var leftTenant = new LeaseTenant(
-                lease.Id, leftUser, isRepresentative: false, joinedDate: null, SentinelActors.System);
+                lease.Id, leftUser.Id, isRepresentative: false, joinedDate: null, SentinelActors.System);
             leftTenant.SetLeftDate(Today);
             context.LeaseTenants.Add(leftTenant);
             await context.SaveChangesAsync();
@@ -758,6 +641,95 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
     }
 
     [Fact]
+    public async Task GetRoomMeters_WithoutReadingMonth_ShowsTheLatestReadingsAndTheActiveLease()
+    {
+        var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
+        var internet = await CreateUtilityServiceAsync("Internet", 100_000, UtilityBillingMethod.Fixed, "month");
+        var lease = await CreateActiveLeaseAsync(
+        [
+            new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id },
+            new CreateLeaseUtilityServiceRequest { ServiceId = internet.Id }
+        ]);
+        await PostReadingsOkAsync(Readings(CurrentMonth, Item(electricity.Id, 150, 100)));
+
+        var room = await GetMetersWithoutMonthOkAsync();
+
+        Assert.Null(room.ReadingMonth);
+        Assert.Equal(lease.Id, room.Lease!.LeaseId);
+        Assert.Null(room.PendingMoveOutLease);
+        Assert.Empty(room.OtherCharges);
+        var meter = Meter(room, electricity.Id);
+        Assert.Null(meter.Reading);
+        Assert.Equal((UtilityReadingType.Periodic, 150m), (meter.Latest!.Type, meter.Latest.CurrentValue));
+        Assert.Equal(lease.Id, meter.BilledLeaseId);
+    }
+
+    [Fact]
+    public async Task GetRoomMeters_LeaseClosedAfterTheLatestReading_TakesTheNextReading()
+    {
+        var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
+        var lease = await CreateActiveLeaseAsync([new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id }]);
+        await PostReadingsOkAsync(ReadYesterday(CurrentMonth, Item(electricity.Id, 150, 100)));
+        await TerminateAsync(lease.Id);
+
+        var nextMonth = await GetMetersOkAsync(CurrentMonth.AddMonths(1));
+        var wizard = await GetMetersWithoutMonthOkAsync();
+
+        Assert.Equal(lease.Id, Meter(nextMonth, electricity.Id).BilledLeaseId);
+        Assert.Equal(lease.Id, Meter(wizard, electricity.Id).BilledLeaseId);
+        Assert.Equal((lease.Id, LeaseStatus.Terminated), (wizard.Lease!.LeaseId, wizard.Lease.Status));
+    }
+
+    [Fact]
+    public async Task GetRooms_NewLeaseBeforeTheOldOneMovedOut_IsBlocked()
+    {
+        var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
+        var first = await CreateActiveLeaseAsync([new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id }]);
+        await PostReadingsOkAsync(ReadYesterday(CurrentMonth, Item(electricity.Id, 150, 100)));
+        await TerminateAsync(first.Id);
+        var second = await CreateActiveLeaseAsync([new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id }]);
+
+        var listed = Assert.Single((await GetRoomsOkAsync(CurrentMonth.AddMonths(1))).Items);
+        var meter = Meter(await GetMetersOkAsync(CurrentMonth.AddMonths(1)), electricity.Id);
+
+        Assert.Equal(UtilityReadingRoomStatus.Blocked, listed.Status);
+        Assert.Equal((first.Id, first.LeaseCode), (listed.PendingMoveOutLease!.LeaseId, listed.PendingMoveOutLease.LeaseCode));
+        Assert.Equal(second.Id, listed.Lease!.LeaseId);
+        Assert.Equal(((Guid?)null, (Guid?)first.Id), (meter.BilledLeaseId, meter.PendingMoveOutLeaseId));
+        // Blocked rooms are not fully recorded
+        Assert.Single((await GetRoomsOkAsync(CurrentMonth.AddMonths(1), "&recorded=false")).Items);
+    }
+
+    [Fact]
+    public async Task GetRoomMeters_DeactivatedMeteredService_StaysWhileTheRoomsActiveLeasePaysForIt()
+    {
+        var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
+        var water = await CreateUtilityServiceAsync("Water", 15_000, UtilityBillingMethod.Metered, "m3");
+        var otherRoomId = await _client.CreateRoomAsync(_propertyId, "102");
+        var lease = await CreateActiveLeaseAsync(
+        [
+            new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id },
+            new CreateLeaseUtilityServiceRequest { ServiceId = water.Id }
+        ]);
+        await DeactivateServiceAsync(water.Id);
+
+        var otherRoom = await ReadAsync(await GetRoomMetersAsync(otherRoomId, $"?readingMonth={CurrentMonth:yyyy-MM-dd}"));
+
+        Assert.Equal([electricity.Id, water.Id], (await GetMetersOkAsync(CurrentMonth)).Meters.Select(m => m.ServiceId));
+        Assert.Equal([electricity.Id], otherRoom.Meters.Select(m => m.ServiceId));
+        Assert.Equal([2, 1], (await GetRoomsOkAsync(CurrentMonth)).Items.Select(r => r.MeterCount));
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().LeaseUtilityServices
+                .Where(s => s.LeaseId == lease.Id && s.ServiceId == water.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(u => u.IsActive, false));
+        }
+
+        Assert.Equal([electricity.Id], (await GetMetersOkAsync(CurrentMonth)).Meters.Select(m => m.ServiceId));
+    }
+
+    [Fact]
     public async Task GetRoomMeters_ReadingOfALeaseClosedSince_KeepsItsLeaseAndPrice()
     {
         var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
@@ -796,13 +768,17 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
         Assert.Equal(first.Id, room.Lease!.LeaseId);
         Assert.Equal(first.LeaseCode, room.Lease.LeaseCode);
         Assert.Equal(first.Id, Meter(room, electricity.Id).BilledLeaseId);
-        // Not recorded yet: recording it now bills the active lease, as the form says
-        Assert.Equal(second.Id, Meter(room, water.Id).BilledLeaseId);
+        // Not recorded yet: the first lease closed since and has no move-out reading, so recording it now would mix
+        // both leases
+        Assert.Null(Meter(room, water.Id).BilledLeaseId);
+        Assert.Equal(first.Id, Meter(room, water.Id).PendingMoveOutLeaseId);
+        Assert.Equal(first.Id, room.PendingMoveOutLease!.LeaseId);
         Assert.Equal([garbage.Id, internet.Id], room.OtherCharges.Select(c => c.ServiceId));
         Assert.Equal(1, room.OtherCharges.Single(c => c.ServiceId == garbage.Id).Quantity);
 
         var listed = Assert.Single((await GetRoomsOkAsync(CurrentMonth)).Items);
         Assert.Equal(first.Id, listed.Lease!.LeaseId);
+        Assert.Equal(UtilityReadingRoomStatus.Blocked, listed.Status);
         Assert.Equal(second.Id, Assert.Single((await GetRoomsOkAsync(CurrentMonth.AddMonths(1))).Items).Lease!.LeaseId);
     }
 
@@ -984,7 +960,6 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
         Assert.Null(Meter(recorded, electricity.Id).Reading!.BilledLeaseId);
     }
 
-
     [Fact]
     public async Task Record_ReadOnSentAsNull_RecordsItAsToday()
     {
@@ -994,6 +969,7 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
             $"/api/rooms/{_roomId}/utility-readings",
             JsonContent.Create(new
             {
+                type = "periodic",
                 readOn = (DateOnly?)null,
                 readingMonth = CurrentMonth,
                 items = new[] { new { serviceId = electricity.Id, currentValue = 150 } }
@@ -1089,7 +1065,7 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
     public async Task Record_OneRoomDoesNotTouchAnother()
     {
         var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
-        var secondRoomId = await CreateRoomAsync(_propertyId, "102");
+        var secondRoomId = await _client.CreateRoomAsync(_propertyId, "102");
 
         await PostReadingsOkAsync(Readings(CurrentMonth, Item(electricity.Id, 150, 100)), secondRoomId);
 
@@ -1117,7 +1093,7 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
     [Fact]
     public async Task Record_ServiceOfAnotherProperty_ReturnsBadRequest()
     {
-        var otherPropertyId = await CreatePropertyAsync(_organizationId, "Other Property");
+        var otherPropertyId = await _client.CreatePropertyAsync(_organizationId, "Other Property");
         var otherElectricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh", otherPropertyId);
 
         var response = await PostReadingsAsync(Readings(CurrentMonth, Item(otherElectricity.Id, 150, 100)));
@@ -1292,7 +1268,7 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
     public async Task Record_RoomOfAnotherOrganization_ReturnsNotFoundAndSavesNothing()
     {
         var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
-        var memberClient = await CreateOtherOrganizationMemberClientAsync();
+        var (memberClient, _) = await factory.CreateOtherOrganizationMemberClientAsync();
 
         var response = await memberClient.PostAsJsonAsync(
             $"/api/rooms/{_roomId}/utility-readings", Readings(CurrentMonth, Item(electricity.Id, 1)), JsonOptions);
@@ -1333,8 +1309,185 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
         Assert.Equal(second.Id, reading.BilledLeaseId);
         Assert.Equal(50, reading.Consumption);
         var history = await GetHistoryAsync();
-        Assert.Equal(first.Id, history.Single(r => r.ReadingMonth.FirstDay == CurrentMonth).BilledLeaseId);
-        Assert.Equal(second.Id, history.Single(r => r.ReadingMonth.FirstDay == CurrentMonth.AddMonths(1)).BilledLeaseId);
+        Assert.Equal(first.Id, history.Single(r => r.ReadingMonth!.Value.FirstDay == CurrentMonth).BilledLeaseId);
+        Assert.Equal(second.Id, history.Single(r => r.ReadingMonth!.Value.FirstDay == CurrentMonth.AddMonths(1)).BilledLeaseId);
+    }
+
+    [Fact]
+    public async Task MoveOutThenMoveIn_SplitsTheMeterBetweenTheLeases()
+    {
+        var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
+        var first = await CreateActiveLeaseAsync([new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id }]);
+        await PostReadingsOkAsync(ReadYesterday(CurrentMonth, Item(electricity.Id, 150, 100)));
+        await TerminateAsync(first.Id);
+
+        var movedOut = Meter(await PostReadingsOkAsync(MoveOut(first.Id, Item(electricity.Id, 170))), electricity.Id);
+        var second = await CreateActiveLeaseAsync([new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id }]);
+        await PostReadingsOkAsync(MoveIn(Item(electricity.Id, 172)));
+        await PostReadingsOkAsync(Readings(CurrentMonth.AddMonths(1), Item(electricity.Id, 200)));
+
+        Assert.Null(movedOut.Reading);
+        Assert.Equal((UtilityReadingType.MoveOut, (DateOnly?)null, 170m),
+            (movedOut.Latest!.Type, movedOut.Latest.ReadingMonth, movedOut.Latest.CurrentValue));
+        // Newest first; the three readings of today are ordered by created_at
+        Assert.Equal(
+            new (UtilityReadingType, decimal?, Guid?)[]
+            {
+                (UtilityReadingType.Periodic, 28, second.Id),
+                (UtilityReadingType.MoveIn, 2, null),
+                (UtilityReadingType.MoveOut, 20, first.Id),
+                (UtilityReadingType.Periodic, 50, first.Id)
+            },
+            (await GetHistoryAsync()).Select(r => (r.Type, r.Consumption, r.BilledLeaseId)));
+        Assert.Equal(
+            [UtilityReadingType.Periodic, UtilityReadingType.MoveOut],
+            (await GetByLeaseOkAsync(first.Id)).Items.Select(r => r.Type).Order());
+    }
+
+    [Fact]
+    public async Task Record_NewLeaseBeforeTheOldOneMovedOut_IsRefusedUntilTheMoveOut()
+    {
+        var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
+        var first = await CreateActiveLeaseAsync([new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id }]);
+        await PostReadingsOkAsync(ReadYesterday(CurrentMonth, Item(electricity.Id, 150, 100)));
+        await TerminateAsync(first.Id);
+        var second = await CreateActiveLeaseAsync([new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id }]);
+
+        var refused = await PostReadingsAsync(Readings(CurrentMonth.AddMonths(1), Item(electricity.Id, 200)));
+        var refusedMoveIn = await PostReadingsAsync(MoveIn(Item(electricity.Id, 180)));
+
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Equal(UtilityReading.MoveOutMissingMessage(first.LeaseCode), await ReadItemErrorAsync(refused));
+        Assert.Equal(HttpStatusCode.BadRequest, refusedMoveIn.StatusCode);
+        Assert.Single(await GetHistoryAsync());
+
+        var movedOut = await PostReadingsOkAsync(MoveOut(first.Id, Item(electricity.Id, 180)));
+        var reading = Meter(await PostReadingsOkAsync(Readings(CurrentMonth.AddMonths(1), Item(electricity.Id, 200))), electricity.Id).Reading!;
+
+        Assert.Null(movedOut.PendingMoveOutLease);
+        Assert.Equal((second.Id, 20m), (reading.BilledLeaseId, reading.Consumption!.Value));
+    }
+
+    [Fact]
+    public async Task Record_RenewalOfTheClosedLease_BillsTheRenewalWithoutAMoveOut()
+    {
+        var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
+        var first = await CreateActiveLeaseAsync([new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id }]);
+        await PostReadingsOkAsync(ReadYesterday(CurrentMonth, Item(electricity.Id, 150, 100)));
+        await TerminateAsync(first.Id);
+        var renewal = await CreateActiveLeaseAsync(
+            [new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id }],
+            previousLeaseId: first.Id,
+            startDate: Today.AddDays(1));
+
+        var reading = Meter(await PostReadingsOkAsync(Readings(CurrentMonth.AddMonths(1), Item(electricity.Id, 200))), electricity.Id).Reading!;
+        var refusedMoveOut = await PostReadingsAsync(MoveOut(first.Id, Item(electricity.Id, 210)));
+
+        Assert.Equal((renewal.Id, 50m), (reading.BilledLeaseId, reading.Consumption!.Value));
+        Assert.Equal(HttpStatusCode.BadRequest, refusedMoveOut.StatusCode);
+        Assert.Equal(UtilityReading.LeaseNotOpenOnMeterMessage, await ReadItemErrorAsync(refusedMoveOut));
+    }
+
+    [Fact]
+    public async Task MoveOut_ReadAfterTheMonthAfterTheLeaseClosed_ReturnsBadRequest()
+    {
+        var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
+        var readOn = CurrentMonth.AddMonths(-3);
+        var lease = await CreateActiveLeaseAsync(
+            [new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id }], startDate: readOn.AddMonths(-1));
+        await PostReadingsOkAsync(Readings(CurrentMonth.AddMonths(-2), Item(electricity.Id, 150, 100)) with { ReadOn = readOn });
+        await TerminateAsync(lease.Id);
+        // Closed (and left) the day after that reading, and nothing read since
+        using (var scope = factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var closed = await context.Leases.SingleAsync(l => l.Id == lease.Id);
+            TestEntities.Set(closed, new { TerminatedAt = (DateTimeOffset?)new DateTimeOffset(readOn.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero) });
+            foreach (var tenant in await context.LeaseTenants.Where(t => t.LeaseId == lease.Id).ToListAsync())
+            {
+                TestEntities.Set(tenant, new { LeftDate = (DateOnly?)readOn.AddDays(1) });
+            }
+            await context.SaveChangesAsync();
+        }
+
+        var response = await PostReadingsAsync(MoveOut(lease.Id, Item(electricity.Id, 170)));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(
+            UtilityReading.MoveOutTooLateMessage(lease.LeaseCode, BillingMonth.Of(readOn).AddMonths(1).LastDay),
+            await ReadItemErrorAsync(response));
+    }
+
+    [Fact]
+    public async Task Record_AfterTerminationOnALaterDay_IsTheFinalReadingOfTheLease()
+    {
+        var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
+        var lease = await CreateActiveLeaseAsync([new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id }]);
+        await PostReadingsOkAsync(ReadYesterday(CurrentMonth, Item(electricity.Id, 150, 100)));
+        await TerminateAsync(lease.Id);
+
+        var reading = Meter(await PostReadingsOkAsync(Readings(CurrentMonth.AddMonths(1), Item(electricity.Id, 170))), electricity.Id).Reading!;
+
+        Assert.Equal((lease.Id, 20m), (reading.BilledLeaseId, reading.Consumption!.Value));
+        // Closed today and the latest reading (today) billed it: it is not billed again
+        Assert.Null(Meter(await GetMetersWithoutMonthOkAsync(), electricity.Id).BilledLeaseId);
+    }
+
+    [Fact]
+    public async Task MoveOut_ActiveLease_ReturnsBadRequest()
+    {
+        var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
+        var lease = await CreateActiveLeaseAsync([new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id }]);
+
+        var response = await PostReadingsAsync(MoveOut(lease.Id, Item(electricity.Id, 150, 100)));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(UtilityReading.LeaseNotOpenOnMeterMessage, await ReadItemErrorAsync(response));
+        Assert.Empty(await GetHistoryAsync());
+    }
+
+    [Fact]
+    public async Task MoveIn_ActiveLeaseAlreadyBilled_ReturnsBadRequest()
+    {
+        var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
+        await CreateActiveLeaseAsync([new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id }]);
+        await PostReadingsOkAsync(Readings(CurrentMonth, Item(electricity.Id, 150, 100)));
+
+        var response = await PostReadingsAsync(MoveIn(Item(electricity.Id, 160)));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(UtilityReading.AlreadyMovedInMessage, await ReadItemErrorAsync(response));
+    }
+
+    [Fact]
+    public async Task Record_WithoutType_ReturnsBadRequest()
+    {
+        var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
+
+        var response = await _client.PostAsJsonAsync($"/api/rooms/{_roomId}/utility-readings", new
+        {
+            readingMonth = CurrentMonth,
+            items = new[] { new { serviceId = electricity.Id, currentValue = 150, previousValue = 100 } }
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(await GetHistoryAsync());
+    }
+
+    [Fact]
+    public async Task Record_DeactivatedServiceTheActiveLeaseStillPaysFor_IsAMeterOfThatRoomOnly()
+    {
+        var water = await CreateUtilityServiceAsync("Water", 15_000, UtilityBillingMethod.Metered, "m3");
+        var otherRoomId = await _client.CreateRoomAsync(_propertyId, "102");
+        var lease = await CreateActiveLeaseAsync([new CreateLeaseUtilityServiceRequest { ServiceId = water.Id }]);
+        await DeactivateServiceAsync(water.Id);
+
+        var reading = Meter(await PostReadingsOkAsync(Readings(CurrentMonth, Item(water.Id, 20, 10))), water.Id).Reading!;
+        var otherRoom = await PostReadingsAsync(Readings(CurrentMonth, Item(water.Id, 20, 10)), otherRoomId);
+
+        Assert.Equal(lease.Id, reading.BilledLeaseId);
+        Assert.Equal(HttpStatusCode.BadRequest, otherRoom.StatusCode);
+        Assert.Equal("The room has no metered utility service with this id", await ReadItemErrorAsync(otherRoom));
     }
 
     [Fact]
@@ -1482,7 +1635,7 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
         var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
         await RecordAsync(electricity.Id, 100);
         var reading = Assert.Single(await GetHistoryAsync());
-        var otherRoomId = await CreateRoomAsync(_propertyId, "102");
+        var otherRoomId = await _client.CreateRoomAsync(_propertyId, "102");
 
         var response = await _client.DeleteAsync($"/api/rooms/{otherRoomId}/utility-readings/{reading.Id}");
 
@@ -1496,7 +1649,7 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
         var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
         await RecordAsync(electricity.Id, 100);
         var reading = Assert.Single(await GetHistoryAsync());
-        var memberClient = await CreateOtherOrganizationMemberClientAsync();
+        var (memberClient, _) = await factory.CreateOtherOrganizationMemberClientAsync();
 
         var response = await DeleteReadingAsync(reading.Id, memberClient);
 
@@ -1736,7 +1889,7 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
         var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
         var lease = await CreateActiveLeaseAsync([new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id }]);
         await PostReadingsOkAsync(Readings(CurrentMonth, Item(electricity.Id, 150, 100)));
-        var otherMemberClient = await CreateOtherOrganizationMemberClientAsync();
+        var (otherMemberClient, _) = await factory.CreateOtherOrganizationMemberClientAsync();
 
         var response = await GetByLeaseAsync(lease.Id, client: otherMemberClient);
 
@@ -1749,5 +1902,26 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
         var response = await GetByLeaseAsync(Guid.NewGuid(), client: factory.CreateClient());
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetByLease_MoveOutReading_IsListedAndFilteredByItsReadOn()
+    {
+        var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
+        var lease = await CreateActiveLeaseAsync([new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id }]);
+        await PostReadingsOkAsync(ReadYesterday(CurrentMonth, Item(electricity.Id, 150, 100)));
+        await TerminateAsync(lease.Id);
+        await PostReadingsOkAsync(MoveOut(lease.Id, Item(electricity.Id, 170)));
+        var month = $"{CurrentMonth:yyyy-MM-dd}";
+
+        var all = await GetByLeaseOkAsync(lease.Id);
+        var thisMonth = await GetByLeaseOkAsync(lease.Id, $"?from={month}&to={month}");
+        var nextMonth = await GetByLeaseOkAsync(lease.Id, $"?from={CurrentMonth.AddMonths(1):yyyy-MM-dd}");
+
+        // Newest read first
+        Assert.Equal([UtilityReadingType.MoveOut, UtilityReadingType.Periodic], all.Items.Select(r => r.Type));
+        Assert.Equal([null, CurrentMonth], all.Items.Select(r => r.ReadingMonth));
+        Assert.Equal(2, thisMonth.TotalItems);
+        Assert.Empty(nextMonth.Items);
     }
 }

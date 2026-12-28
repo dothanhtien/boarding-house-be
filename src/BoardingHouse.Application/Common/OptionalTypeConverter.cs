@@ -5,7 +5,7 @@ namespace BoardingHouse.Application.Common;
 
 /// <summary>
 /// String → <see cref="Optional{T}"/> converter, attached to <see cref="Optional{T}"/> via
-/// <c>[TypeConverter]</c> and used by <see cref="OptionalModelBinder{T}"/> for form/query/route values.
+/// <c>[TypeConverter]</c> and used by <c>OptionalModelBinder</c> (Api) for form/query/route values.
 /// Any string it is given counts as "sent", so the result is always set: an empty string becomes
 /// <c>Optional&lt;T&gt;(null)</c>, anything else is parsed by <c>T</c>'s own converter.
 /// TypeDescriptor passes the closed <c>Optional&lt;T&gt;</c> type to the constructor, which is how one
@@ -17,7 +17,7 @@ public sealed class OptionalTypeConverter(Type optionalType) : TypeConverter
 
     /// <summary>
     /// Whether a value of <paramref name="innerType"/> can be parsed from a string. Also used by
-    /// <see cref="OptionalModelBinderProvider"/> to skip <c>Optional&lt;T&gt;</c> types it couldn't bind.
+    /// <c>OptionalModelBinderProvider</c> (Api) to skip <c>Optional&lt;T&gt;</c> types it couldn't bind.
     /// </summary>
     public static bool SupportsString(Type innerType) =>
         innerType == typeof(string) || TypeDescriptor.GetConverter(innerType).CanConvertFrom(typeof(string));
@@ -49,7 +49,6 @@ public sealed class OptionalTypeConverter(Type optionalType) : TypeConverter
             inner = TypeDescriptor.GetConverter(_innerType).ConvertFrom(context, culture, text);
         }
 
-        // Goes through the Optional<T>(T? value) constructor, so IsSet is true even when inner is null.
         return Activator.CreateInstance(typeof(Optional<>).MakeGenericType(_innerType), inner);
     }
 }

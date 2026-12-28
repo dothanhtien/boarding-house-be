@@ -1,5 +1,5 @@
 using FluentValidation;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Payments;
 
 namespace BoardingHouse.Application.DTOs.Payments;
 

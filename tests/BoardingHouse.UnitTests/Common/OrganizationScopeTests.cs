@@ -1,4 +1,5 @@
 using BoardingHouse.Application.Common;
+using BoardingHouse.Application.Exceptions;
 
 namespace BoardingHouse.UnitTests.Common;
 
@@ -27,6 +28,33 @@ public class OrganizationScopeTests
         var scope = new OrganizationScope { IsUnrestricted = false, OrganizationIds = new HashSet<Guid> { Guid.NewGuid() } };
 
         Assert.False(scope.Allows(Guid.NewGuid()));
+    }
+
+    [Fact]
+    public void EnsureAllows_MemberWithoutPermission_ThrowsForbidden()
+    {
+        var organizationId = Guid.NewGuid();
+        var scope = new OrganizationScope
+        {
+            IsUnrestricted = false,
+            OrganizationIds = new HashSet<Guid>(),
+            MemberOrganizationIds = new HashSet<Guid> { organizationId }
+        };
+
+        Assert.Throws<AppForbiddenException>(() => scope.EnsureAllows(organizationId));
+    }
+
+    [Fact]
+    public void EnsureAllows_NotMember_ThrowsNotFound()
+    {
+        var scope = new OrganizationScope
+        {
+            IsUnrestricted = false,
+            OrganizationIds = new HashSet<Guid>(),
+            MemberOrganizationIds = new HashSet<Guid> { Guid.NewGuid() }
+        };
+
+        Assert.Throws<AppNotFoundException>(() => scope.EnsureAllows(Guid.NewGuid()));
     }
 
     [Fact]

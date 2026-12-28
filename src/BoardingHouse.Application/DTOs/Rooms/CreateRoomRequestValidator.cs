@@ -1,5 +1,5 @@
 using FluentValidation;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Properties;
 
 namespace BoardingHouse.Application.DTOs.Rooms;
 

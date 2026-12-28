@@ -1,8 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Payments;
 using BoardingHouse.IntegrationTests.Fixtures;
 
 namespace BoardingHouse.IntegrationTests.Persistence;
@@ -195,7 +194,7 @@ public class PaymentPersistenceTests(PostgresContainerFixture fixture)
     public async Task DepositRefundPayment_WithoutInvoice_IsAllowed()
     {
         var seed = await SeedAsync();
-        var depositReturnId = Guid.NewGuid();
+        var depositReturnId = await AddDepositReturnAsync(seed.InvoiceId, seed.StaffId);
         var payment = NewPayment(invoiceId: null, new { DepositReturnId = (Guid?)depositReturnId, CreatedBy = seed.StaffId });
         await InsertAsync(payment);
 
@@ -383,7 +382,7 @@ public class PaymentPersistenceTests(PostgresContainerFixture fixture)
         AssertViolates(exception, PostgresErrorCodes.ForeignKeyViolation, "fk_payments_invoices_invoice_id");
     }
 
-    // Step 1 has no factory yet (Invoice.RecordPayment comes in step 3): build the row the way EF does.
+    // Built the way EF does: these tests need states RecordPayment refuses.
     // overrides: an anonymous object whose properties replace the defaults below
     private static Payment NewPayment(Guid? invoiceId, object overrides)
     {
@@ -395,6 +394,22 @@ public class PaymentPersistenceTests(PostgresContainerFixture fixture)
             PaymentDate = PaidAt
         });
         return TestEntities.Set(payment, overrides);
+    }
+
+    private async Task<Guid> AddDepositReturnAsync(Guid invoiceId, Guid staffId)
+    {
+        await using var context = fixture.CreateContext();
+        var invoice = await context.Invoices.SingleAsync(i => i.Id == invoiceId);
+        var depositReturn = TestEntities.New<DepositReturn>(new
+        {
+            invoice.OrganizationId,
+            invoice.LeaseId,
+            DepositOriginal = 1_000_000m,
+            CreatedBy = staffId
+        });
+        context.DepositReturns.Add(depositReturn);
+        await context.SaveChangesAsync();
+        return depositReturn.Id;
     }
 
     private async Task InsertAsync(Payment payment)

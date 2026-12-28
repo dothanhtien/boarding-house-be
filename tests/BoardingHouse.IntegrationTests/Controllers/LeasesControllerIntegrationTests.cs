@@ -1,28 +1,24 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using BoardingHouse.IntegrationTests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using BoardingHouse.Api.Common;
 using BoardingHouse.Infrastructure.Persistence;
-using BoardingHouse.Infrastructure.Persistence.Seed;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Payments;
+using BoardingHouse.Domain.Properties;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Leases;
-using BoardingHouse.Application.DTOs.Organizations;
-using BoardingHouse.Application.DTOs.Properties;
 using BoardingHouse.Application.DTOs.Rooms;
 using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Services.Caching;
 using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.Jobs;
+using static BoardingHouse.IntegrationTests.Fixtures.TestJson;
 
 namespace BoardingHouse.IntegrationTests.Controllers;
 
@@ -31,13 +27,7 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
 {
     private readonly HttpClient _client = factory.CreateClient();
 
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
-    {
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
-    };
-
-    private const string ActorEmail = "lease-actor@test.com";
-    private const string Password = "password123";
+    private const string Password = TestAuth.Password;
     private const string GeneratedLeaseCodePattern = @"^HD-\d{18}$";
 
     private static readonly DateOnly StartDate = new(2026, 11, 1);
@@ -50,54 +40,13 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
     public async Task InitializeAsync()
     {
         await factory.ResetAsync();
-        await AuthenticateAsync();
-        _organizationId = await CreateOrganizationAsync("Lease Org");
-        _propertyId = await CreatePropertyAsync(_client, _organizationId, "Lease Property");
+        _actorId = await factory.LoginAsPlatformAdminAsync(_client);
+        _organizationId = await _client.CreateOrganizationAsync("Lease Org", _actorId);
+        _propertyId = await _client.CreatePropertyAsync(_organizationId, "Lease Property");
         _roomId = await CreateRoomAsync(_client, _propertyId, "101", monthlyRent: 3_000_000, depositAmount: 2_000_000, capacity: 3);
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
-
-    private static string ExtractAccessTokenCookie(HttpResponseMessage response)
-    {
-        var setCookieHeader = response.Headers.GetValues("Set-Cookie")
-            .Single(h => h.StartsWith("accessToken=", StringComparison.Ordinal));
-
-        return setCookieHeader.Split(';')[0]["accessToken=".Length..];
-    }
-
-    private async Task AuthenticateAsync()
-    {
-        var registerResponse = await _client.PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = ActorEmail,
-            Phone = "0900000094",
-            Password = Password,
-            PasswordConfirmation = Password,
-            FullName = "Lease Actor"
-        });
-        var actor = (await registerResponse.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())?.Data;
-
-        await factory.GrantPlatformAdminRoleAsync(actor!.Id);
-
-        var loginResponse = await _client.PostAsJsonAsync("/api/auth/login", new LoginRequest { Identifier = ActorEmail, Password = Password });
-        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
-        _actorId = actor.Id;
-    }
-
-    private async Task<Guid> CreateOrganizationAsync(string name)
-    {
-        var response = await _client.PostAsJsonAsync("/api/organizations", new CreateOrganizationRequest { Name = name, OwnerId = _actorId });
-        var organization = (await response.Content.ReadFromJsonAsync<ApiResponse<OrganizationResponse>>())?.Data;
-        return organization!.Id;
-    }
-
-    private static async Task<Guid> CreatePropertyAsync(HttpClient client, Guid organizationId, string name)
-    {
-        var response = await client.PostAsJsonAsync("/api/properties", new CreatePropertyRequest { OrganizationId = organizationId, Name = name });
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<ApiResponse<PropertyResponse>>())!.Data!.Id;
-    }
 
     private static async Task<Guid> CreateRoomAsync(
         HttpClient client, Guid propertyId, string roomNumber,
@@ -116,11 +65,14 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     // Tenants are plain self-registered users (no role); returns their id.
-    private async Task<Guid> CreateTenantUserAsync(string fullName = "Tenant")
+    private Task<Guid> CreateTenantUserAsync(string fullName = "Tenant") =>
+        CreateTenantUserAsync(fullName, $"tenant-{Guid.NewGuid():N}@test.com");
+
+    private async Task<Guid> CreateTenantUserAsync(string fullName, string? email)
     {
         var response = await factory.CreateClient().PostAsJsonAsync("/api/auth/register", new RegisterRequest
         {
-            Email = $"tenant-{Guid.NewGuid():N}@test.com",
+            Email = email,
             Phone = $"09{Random.Shared.Next(10000000, 99999999)}",
             Password = Password,
             PasswordConfirmation = Password,
@@ -163,38 +115,6 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
             .Where(l => l.Id == leaseId)
             .ExecuteUpdateAsync(s => s.SetProperty(l => l.Status, status)));
 
-    private async Task<(HttpClient Client, Guid OrganizationId)> CreateOrganizationScopedMemberAsync(string roleSlug)
-    {
-        using var scope = factory.Services.CreateScope();
-        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await RbacSeeder.SeedAsync(context);
-
-        var organization = TestEntities.New<Organization>(new { Name = $"Member Org {Guid.NewGuid()}", CreatedBy = SentinelActors.System });
-        context.Organizations.Add(organization);
-        await context.SaveChangesAsync();
-
-        var memberClient = factory.CreateClient();
-        var email = $"member-{Guid.NewGuid():N}@test.com";
-        var registerResponse = await memberClient.PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = email,
-            Phone = $"09{Random.Shared.Next(10000000, 99999999)}",
-            Password = Password,
-            PasswordConfirmation = Password,
-            FullName = "Org Member"
-        });
-        var member = (await registerResponse.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())?.Data;
-
-        var role = await context.Roles.SingleAsync(r => r.Slug == roleSlug);
-        context.OrganizationMembers.Add(OrganizationMember.Create(organization.Id, member!.Id, role, SentinelActors.System));
-        await context.SaveChangesAsync();
-
-        var loginResponse = await memberClient.PostAsJsonAsync("/api/auth/login", new LoginRequest { Identifier = email, Password = Password });
-        memberClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
-
-        return (memberClient, organization.Id);
-    }
-
     [Fact]
     public async Task GetAll_Unauthenticated_Returns401()
     {
@@ -206,18 +126,7 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Create_UserWithoutAnyRole_Returns403()
     {
-        var client = factory.CreateClient();
-        var email = $"norole-{Guid.NewGuid():N}@test.com";
-        await client.PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = email,
-            Phone = "0900000093",
-            Password = Password,
-            PasswordConfirmation = Password,
-            FullName = "No Role"
-        });
-        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest { Identifier = email, Password = Password });
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
+        var (client, _) = await factory.RegisterAndLoginAsync("No Role");
 
         var response = await client.PostAsJsonAsync("/api/leases", ValidCreateRequest(), JsonOptions);
 
@@ -291,8 +200,8 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
         var sameOrg = await _client.PostAsJsonAsync("/api/leases", ValidCreateRequest() with { LeaseCode = "HD-001" }, JsonOptions);
         Assert.Equal(HttpStatusCode.Conflict, sameOrg.StatusCode);
 
-        var otherOrganizationId = await CreateOrganizationAsync("Other Org");
-        var otherPropertyId = await CreatePropertyAsync(_client, otherOrganizationId, "Other Property");
+        var otherOrganizationId = await _client.CreateOrganizationAsync("Other Org", _actorId);
+        var otherPropertyId = await _client.CreatePropertyAsync(otherOrganizationId, "Other Property");
         var otherRoomId = await CreateRoomAsync(_client, otherPropertyId, "201", monthlyRent: 1_000_000, depositAmount: 500_000);
         var otherOrg = await _client.PostAsJsonAsync("/api/leases", ValidCreateRequest() with { RoomId = otherRoomId, LeaseCode = "HD-001" }, JsonOptions);
         Assert.Equal(HttpStatusCode.Created, otherOrg.StatusCode);
@@ -300,6 +209,51 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
         Assert.Equal(HttpStatusCode.NoContent, (await _client.DeleteAsync($"/api/leases/{first.Id}")).StatusCode);
         var afterDelete = await _client.PostAsJsonAsync("/api/leases", ValidCreateRequest() with { LeaseCode = "HD-001" }, JsonOptions);
         Assert.Equal(HttpStatusCode.Created, afterDelete.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetAll_ByOrganization_FromTheQueryOrTheHeader()
+    {
+        var otherOrganizationId = await _client.CreateOrganizationAsync("Other Org", _actorId);
+        var otherPropertyId = await _client.CreatePropertyAsync(otherOrganizationId, "Other Property");
+        var otherRoomId = await CreateRoomAsync(_client, otherPropertyId, "201", monthlyRent: 1_000_000, depositAmount: 500_000);
+        var lease = await CreateLeaseAsync(ValidCreateRequest());
+        var otherLease = await CreateLeaseAsync(ValidCreateRequest() with { RoomId = otherRoomId });
+
+        var byQuery = await GetLeasesAsync(_client, $"/api/leases?organizationId={_organizationId}");
+        Assert.Equal([lease.Id], byQuery.Items.Select(l => l.Id));
+
+        _client.DefaultRequestHeaders.Add("X-Organization-Id", otherOrganizationId.ToString());
+        var byHeader = await GetLeasesAsync(_client, "/api/leases");
+        Assert.Equal([otherLease.Id], byHeader.Items.Select(l => l.Id));
+
+        var queryOverHeader = await GetLeasesAsync(_client, $"/api/leases?organizationId={_organizationId}");
+        Assert.Equal([lease.Id], queryOverHeader.Items.Select(l => l.Id));
+    }
+
+    [Fact]
+    public async Task GetAll_AnotherOrganization_FromTheQueryOrTheHeader_Returns404()
+    {
+        await CreateLeaseAsync(ValidCreateRequest());
+        var (outsider, _) = await factory.CreateOtherOrganizationMemberClientAsync();
+
+        var byQuery = await outsider.GetAsync($"/api/leases?organizationId={_organizationId}");
+        Assert.Equal(HttpStatusCode.NotFound, byQuery.StatusCode);
+
+        outsider.DefaultRequestHeaders.Add("X-Organization-Id", _organizationId.ToString());
+        Assert.Equal(HttpStatusCode.NotFound, (await outsider.GetAsync("/api/leases")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Update_LeaseCodeOfAnotherLease_Returns409()
+    {
+        await CreateLeaseAsync(ValidCreateRequest() with { LeaseCode = "HD-001" });
+        var lease = await CreateLeaseAsync(ValidCreateRequest() with { LeaseCode = "HD-002" });
+
+        var response = await PatchLeaseAsync(lease.Id, new UpdateLeaseRequest { LeaseCode = "HD-001" });
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("A lease with this code already exists in the organization", await ReadTitleAsync(response));
     }
 
     [Fact]
@@ -313,8 +267,8 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Create_PreviousLeaseOfAnotherOrganization_Returns404()
     {
-        var otherOrganizationId = await CreateOrganizationAsync("Other Org");
-        var otherPropertyId = await CreatePropertyAsync(_client, otherOrganizationId, "Other Property");
+        var otherOrganizationId = await _client.CreateOrganizationAsync("Other Org", _actorId);
+        var otherPropertyId = await _client.CreatePropertyAsync(otherOrganizationId, "Other Property");
         var otherRoomId = await CreateRoomAsync(_client, otherPropertyId, "201", monthlyRent: 1_000_000, depositAmount: 500_000);
         var otherLease = await CreateLeaseAsync(ValidCreateRequest() with { RoomId = otherRoomId });
 
@@ -335,10 +289,11 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
-    public async Task Create_WithTenants_ReturnsRepresentativeFirstWithNameAndPhone()
+    public async Task Create_WithTenants_ReturnsRepresentativeFirstWithNameAndContact()
     {
-        var memberId = await CreateTenantUserAsync("Member Tenant");
-        var representativeId = await CreateTenantUserAsync("Representative Tenant");
+        var representativeEmail = $"representative-{Guid.NewGuid():N}@test.com";
+        var memberId = await CreateTenantUserAsync("Member Tenant", email: null);
+        var representativeId = await CreateTenantUserAsync("Representative Tenant", representativeEmail);
 
         var created = await CreateLeaseAsync(ValidCreateRequest() with
         {
@@ -354,11 +309,14 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
         Assert.True(created.Tenants[0].IsRepresentative);
         Assert.Equal("Representative Tenant", created.Tenants[0].FullName);
         Assert.NotNull(created.Tenants[0].Phone);
+        Assert.Equal(representativeEmail, created.Tenants[0].Email);
         Assert.Equal(StartDate.AddDays(3), created.Tenants[0].JoinedDate);
         Assert.Equal(memberId, created.Tenants[1].UserId);
+        Assert.Null(created.Tenants[1].Email);
 
         var fetched = await ReadLeaseAsync(await _client.GetAsync($"/api/leases/{created.Id}"));
         Assert.Equal(created.Tenants.Select(t => t.Id), fetched.Tenants.Select(t => t.Id));
+        Assert.Equal([representativeEmail, null], fetched.Tenants.Select(t => t.Email));
     }
 
     [Fact]
@@ -492,7 +450,10 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
         Assert.Equal([keptId, addedId], updated.Tenants.Select(t => t.UserId));
         Assert.Equal(StartDate.AddDays(2), updated.Tenants[0].JoinedDate);
         Assert.True(updated.Tenants[0].IsRepresentative);
+        // The aggregate no longer loads users: the response still names the tenants it kept
+        Assert.Equal("Kept", updated.Tenants[0].FullName);
         Assert.Equal("Added", updated.Tenants[1].FullName);
+        Assert.Equal("101", updated.RoomNumber);
 
         await WithContextAsync(async context =>
         {
@@ -705,11 +666,128 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
         Assert.Equal([early.Id], page.Items.Select(l => l.Id));
     }
 
+    private async Task<LeaseResponse> CreateLeaseWithStatusAsync(
+        string leaseCode, LeaseStatus status, Guid? previousLeaseId = null, int startMonthOffset = 0, HttpClient? client = null, Guid? roomId = null)
+    {
+        var lease = await CreateLeaseAsync(ValidCreateRequest() with
+        {
+            RoomId = roomId ?? _roomId,
+            LeaseCode = leaseCode,
+            PreviousLeaseId = previousLeaseId,
+            StartDate = StartDate.AddMonths(startMonthOffset)
+        }, client);
+        if (status != LeaseStatus.Draft)
+        {
+            await SetLeaseStatusAsync(lease.Id, status);
+        }
+
+        return lease;
+    }
+
+    private Task AddDepositReturnAsync(LeaseResponse lease, DepositReturnStatus status) =>
+        WithContextAsync(async context =>
+        {
+            var completed = status == DepositReturnStatus.Completed;
+            context.DepositReturns.Add(TestEntities.New<DepositReturn>(new
+            {
+                lease.OrganizationId,
+                LeaseId = lease.Id,
+                Status = status,
+                DepositOriginal = 2_000_000m,
+                ReturnedAmount = completed ? 2_000_000m : (decimal?)null,
+                ReturnedAt = completed ? Today : (DateOnly?)null,
+                ProcessedBy = completed ? _actorId : (Guid?)null,
+                CreatedBy = _actorId
+            }));
+            await context.SaveChangesAsync();
+        });
+
+    [Fact]
+    public async Task GetAll_AwaitingDepositReturn_ListsEndedLeasesWithoutRenewalOrLiveReturn()
+    {
+        var expired = await CreateLeaseWithStatusAsync("HD-EXPIRED", LeaseStatus.Expired);
+        var onlyCancelledReturn = await CreateLeaseWithStatusAsync("HD-CANCELLED-RETURN", LeaseStatus.Terminated, startMonthOffset: 1);
+        await AddDepositReturnAsync(onlyCancelledReturn, DepositReturnStatus.Cancelled);
+        var activeRoomId = await CreateRoomAsync(_client, _propertyId, "102", monthlyRent: 1_000_000, depositAmount: 500_000);
+        await CreateLeaseWithStatusAsync("HD-ACTIVE", LeaseStatus.Active, startMonthOffset: 2, roomId: activeRoomId);
+        await CreateLeaseWithStatusAsync("HD-DRAFT", LeaseStatus.Draft, startMonthOffset: 3);
+
+        var renewalRoomId = await CreateRoomAsync(_client, _propertyId, "103", monthlyRent: 1_000_000, depositAmount: 500_000);
+        var renewed = await CreateLeaseWithStatusAsync("HD-RENEWED", LeaseStatus.Expired, startMonthOffset: 4, roomId: renewalRoomId);
+        await CreateLeaseWithStatusAsync("HD-RENEWAL-ACTIVE", LeaseStatus.Active, renewed.Id, startMonthOffset: 5, roomId: renewalRoomId);
+        var chainFirst = await CreateLeaseWithStatusAsync("HD-CHAIN-FIRST", LeaseStatus.Expired, startMonthOffset: 6);
+        var chainLast = await CreateLeaseWithStatusAsync("HD-CHAIN-LAST", LeaseStatus.Expired, chainFirst.Id, startMonthOffset: 7);
+        var draftRenewed = await CreateLeaseWithStatusAsync("HD-DRAFT-RENEWED", LeaseStatus.Terminated, startMonthOffset: 8);
+        await CreateLeaseWithStatusAsync("HD-RENEWAL-DRAFT", LeaseStatus.Draft, draftRenewed.Id, startMonthOffset: 9);
+
+        var pendingReturn = await CreateLeaseWithStatusAsync("HD-PENDING-RETURN", LeaseStatus.Terminated, startMonthOffset: 10);
+        await AddDepositReturnAsync(pendingReturn, DepositReturnStatus.Pending);
+        var completedReturn = await CreateLeaseWithStatusAsync("HD-COMPLETED-RETURN", LeaseStatus.Expired, startMonthOffset: 11);
+        await AddDepositReturnAsync(completedReturn, DepositReturnStatus.Completed);
+
+        var awaiting = await GetLeasesAsync(_client, "/api/leases?awaitingDepositReturn=true");
+
+        Assert.Equal([chainLast.Id, onlyCancelledReturn.Id, expired.Id], awaiting.Items.Select(l => l.Id));
+        Assert.Equal(3, awaiting.TotalItems);
+    }
+
+    [Fact]
+    public async Task GetAll_AwaitingDepositReturn_RenewalSoftDeleted_ListsPreviousLeaseAgain()
+    {
+        var previous = await CreateLeaseWithStatusAsync("HD-PREVIOUS", LeaseStatus.Expired);
+        var renewal = await CreateLeaseWithStatusAsync("HD-RENEWAL", LeaseStatus.Draft, previous.Id, startMonthOffset: 1);
+        Assert.Empty((await GetLeasesAsync(_client, "/api/leases?awaitingDepositReturn=true")).Items);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.DeleteAsync($"/api/leases/{renewal.Id}")).StatusCode);
+
+        var awaiting = await GetLeasesAsync(_client, "/api/leases?awaitingDepositReturn=true");
+        Assert.Equal([previous.Id], awaiting.Items.Select(l => l.Id));
+    }
+
+    [Fact]
+    public async Task GetAll_AwaitingDepositReturn_CombinesWithOtherFilters()
+    {
+        var otherPropertyId = await _client.CreatePropertyAsync(_organizationId, "Other Property");
+        var otherRoomId = await CreateRoomAsync(_client, otherPropertyId, "201", monthlyRent: 1_000_000, depositAmount: 500_000);
+        var here = await CreateLeaseWithStatusAsync("HD-HERE", LeaseStatus.Expired);
+        var hereAgain = await CreateLeaseWithStatusAsync("HD-HERE-AGAIN", LeaseStatus.Terminated, startMonthOffset: 1);
+        var elsewhere = await CreateLeaseWithStatusAsync("HD-ELSEWHERE", LeaseStatus.Expired, roomId: otherRoomId);
+        var active = await CreateLeaseWithStatusAsync("HD-ACTIVE", LeaseStatus.Active, startMonthOffset: 2);
+
+        var byProperty = await GetLeasesAsync(_client, $"/api/leases?awaitingDepositReturn=true&propertyId={_propertyId}");
+        Assert.Equal([hereAgain.Id, here.Id], byProperty.Items.Select(l => l.Id));
+
+        var bySearch = await GetLeasesAsync(_client, "/api/leases?awaitingDepositReturn=true&search=again");
+        Assert.Equal([hereAgain.Id], bySearch.Items.Select(l => l.Id));
+
+        var withActiveStatus = await GetLeasesAsync(_client, "/api/leases?awaitingDepositReturn=true&status=active");
+        Assert.Empty(withActiveStatus.Items);
+
+        var notFiltered = await GetLeasesAsync(_client, "/api/leases?awaitingDepositReturn=false");
+        Assert.Equal(
+            new[] { here.Id, hereAgain.Id, elsewhere.Id, active.Id }.Order(),
+            notFiltered.Items.Select(l => l.Id).Order());
+    }
+
+    [Fact]
+    public async Task GetAll_AwaitingDepositReturn_OrganizationStaffOnlySeesOwnOrganization()
+    {
+        var (memberClient, memberOrganizationId) = await factory.CreateOtherOrganizationMemberClientAsync(RoleSlugs.OrganizationStaff);
+        var memberPropertyId = await _client.CreatePropertyAsync(memberOrganizationId, "Member Property");
+        var memberRoomId = await CreateRoomAsync(_client, memberPropertyId, "301", monthlyRent: 2_000_000, depositAmount: 500_000);
+        await CreateLeaseWithStatusAsync("HD-OTHER-ORG", LeaseStatus.Expired);
+        var own = await CreateLeaseWithStatusAsync("HD-OWN", LeaseStatus.Expired, client: memberClient, roomId: memberRoomId);
+
+        var awaiting = await GetLeasesAsync(memberClient, "/api/leases?awaitingDepositReturn=true");
+
+        Assert.Equal([own.Id], awaiting.Items.Select(l => l.Id));
+    }
+
     [Fact]
     public async Task OrganizationStaff_OnlySeesAndManagesOwnOrganizationLeases()
     {
-        var (memberClient, memberOrganizationId) = await CreateOrganizationScopedMemberAsync(RoleSlugs.OrganizationStaff);
-        var memberPropertyId = await CreatePropertyAsync(_client, memberOrganizationId, "Member Property");
+        var (memberClient, memberOrganizationId) = await factory.CreateOtherOrganizationMemberClientAsync(RoleSlugs.OrganizationStaff);
+        var memberPropertyId = await _client.CreatePropertyAsync(memberOrganizationId, "Member Property");
         var memberRoomId = await CreateRoomAsync(_client, memberPropertyId, "301", monthlyRent: 2_000_000, depositAmount: 500_000);
         var otherLease = await CreateLeaseAsync(ValidCreateRequest());
 
@@ -963,6 +1041,8 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
         Assert.Equal(LeaseStatus.Active, lease.Status);
         Assert.NotNull(lease.SignedAt);
         Assert.All(lease.Tenants, t => Assert.Equal(lease.StartDate, t.JoinedDate));
+        Assert.All(lease.Tenants, t => Assert.False(string.IsNullOrEmpty(t.FullName)));
+        Assert.Equal("101", lease.RoomNumber);
         Assert.Equal(RoomStatus.Occupied, await GetRoomStatusAsync(_roomId));
 
         var histories = await GetStatusHistoriesAsync(draft.Id);
@@ -1035,6 +1115,51 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
+    public async Task Activate_StartDateInsideTheStayOfAClosedLease_Returns409UntilItIsMoved()
+    {
+        var closed = await CreateActiveLeaseAsync();
+        Assert.Equal(
+            HttpStatusCode.OK, (await TerminateAsync(closed.Id, new TerminateLeaseRequest { Reason = "Moved out" })).StatusCode);
+        var lastDay = (await GetLeaseLeftDateAsync(closed.Id))!.Value;
+        var next = await CreateActivatableLeaseAsync();
+        await PatchLeaseAsync(next.Id, new UpdateLeaseRequest { StartDate = lastDay.AddDays(-1) });
+
+        Assert.Equal(HttpStatusCode.Conflict, (await ActivateAsync(next.Id)).StatusCode);
+        Assert.Equal(RoomStatus.Available, await GetRoomStatusAsync(_roomId));
+
+        await PatchLeaseAsync(next.Id, new UpdateLeaseRequest { StartDate = lastDay });
+        Assert.Equal(HttpStatusCode.OK, (await ActivateAsync(next.Id)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Activate_RenewalAfterACancelledRenewal_CannotStartOnTheLastDayOfTheFirstLease()
+    {
+        var first = await CreateActiveLeaseAsync();
+        await TerminateAsync(first.Id, new TerminateLeaseRequest { Reason = "Renewed" });
+        var lastDay = (await GetLeaseLeftDateAsync(first.Id))!.Value;
+        var cancelled = await CreateActivatableLeaseAsync();
+        await PatchLeaseAsync(cancelled.Id, new UpdateLeaseRequest { PreviousLeaseId = first.Id, StartDate = lastDay.AddDays(2) });
+        Assert.Equal(HttpStatusCode.OK, (await ActivateAsync(cancelled.Id)).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.OK, (await TerminateAsync(cancelled.Id, new TerminateLeaseRequest { Reason = "Wrong terms" })).StatusCode);
+
+        var renewal = await CreateActivatableLeaseAsync();
+        await PatchLeaseAsync(renewal.Id, new UpdateLeaseRequest { PreviousLeaseId = cancelled.Id, StartDate = lastDay });
+        Assert.Equal(HttpStatusCode.Conflict, (await ActivateAsync(renewal.Id)).StatusCode);
+
+        await PatchLeaseAsync(renewal.Id, new UpdateLeaseRequest { StartDate = lastDay.AddDays(1) });
+        Assert.Equal(HttpStatusCode.OK, (await ActivateAsync(renewal.Id)).StatusCode);
+    }
+
+    private async Task<DateOnly?> GetLeaseLeftDateAsync(Guid leaseId)
+    {
+        DateOnly? leftDate = null;
+        await WithContextAsync(async context =>
+            leftDate = await context.LeaseTenants.Where(t => t.LeaseId == leaseId).MaxAsync(t => t.LeftDate));
+        return leftDate;
+    }
+
+    [Fact]
     public async Task Activate_AlreadyActiveLease_Returns409()
     {
         var active = await CreateActiveLeaseAsync();
@@ -1079,6 +1204,8 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
         Assert.NotNull(lease.TerminatedAt);
         Assert.Equal("Contract broken", lease.TerminationReason);
         Assert.All(lease.Tenants, t => Assert.Equal(Today, t.LeftDate));
+        Assert.All(lease.Tenants, t => Assert.False(string.IsNullOrEmpty(t.FullName)));
+        Assert.Equal("101", lease.RoomNumber);
         Assert.Equal(RoomStatus.Available, await GetRoomStatusAsync(_roomId));
 
         var last = (await GetStatusHistoriesAsync(active.Id)).Last();
@@ -1245,6 +1372,26 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
+    public async Task Update_ReopensAStayWhileTheUserIsDeleted_Returns404AndKeepsTheMoveOut()
+    {
+        var active = await CreateActiveLeaseAsync(tenantCount: 2);
+        var roommate = active.Tenants.Single(t => !t.IsRepresentative);
+        var leftDate = Today.AddDays(-1);
+        await WithContextAsync(context => context.LeaseTenants.Where(t => t.Id == roommate.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.JoinedDate, leftDate).SetProperty(t => t.LeftDate, leftDate)));
+
+        var response = await factory.SendWhileUserIsDeletedAsync(roommate.UserId, () => PatchLeaseAsync(active.Id, new UpdateLeaseRequest
+        {
+            Tenants = new List<UpdateLeaseTenantRequest> { new UpdateLeaseTenantRequest { Id = roommate.Id, LeftDate = null } }
+        }));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        await WithContextAsync(async context => Assert.Equal(
+            leftDate,
+            await context.LeaseTenants.IgnoreQueryFilters().Where(t => t.Id == roommate.Id).Select(t => t.LeftDate).SingleAsync()));
+    }
+
+    [Fact]
     public async Task Update_ActiveLeaseTenantMovesOut_Returns200()
     {
         var active = await CreateActiveLeaseAsync(tenantCount: 2);
@@ -1363,7 +1510,7 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task OrganizationStaffOfAnotherOrganization_CannotActivateTerminateOrReadHistories()
     {
-        var (memberClient, _) = await CreateOrganizationScopedMemberAsync(RoleSlugs.OrganizationStaff);
+        var (memberClient, _) = await factory.CreateOtherOrganizationMemberClientAsync(RoleSlugs.OrganizationStaff);
         var draft = await CreateActivatableLeaseAsync();
         var active = await CreateLeaseAsync(ValidCreateRequest() with { StartDate = Today });
         await SetLeaseStatusAsync(active.Id, LeaseStatus.Active);
@@ -1377,8 +1524,8 @@ public class LeasesControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task MemberWithoutActivatePermission_Activate_Returns403()
     {
-        var (memberClient, memberOrganizationId) = await CreateOrganizationScopedMemberAsync(RoleSlugs.OrganizationStaff);
-        var memberPropertyId = await CreatePropertyAsync(_client, memberOrganizationId, "Member Property");
+        var (memberClient, memberOrganizationId) = await factory.CreateOtherOrganizationMemberClientAsync(RoleSlugs.OrganizationStaff);
+        var memberPropertyId = await _client.CreatePropertyAsync(memberOrganizationId, "Member Property");
         var memberRoomId = await CreateRoomAsync(_client, memberPropertyId, "301", monthlyRent: 2_000_000, depositAmount: 500_000);
         var draft = await CreateLeaseAsync(ValidCreateRequest() with
         {

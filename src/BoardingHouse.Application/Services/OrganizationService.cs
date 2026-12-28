@@ -1,5 +1,3 @@
-using System.Linq.Expressions;
-using Mapster;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.CurrentUser;
 using BoardingHouse.Application.Common.Listing;
@@ -8,83 +6,71 @@ using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Mappings;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
+using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Services.Caching;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Common;
+using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Organizations;
 
 namespace BoardingHouse.Application.Services;
 
 public class OrganizationService(
     IOrganizationRepository organizationRepository,
+    IPropertyRepository propertyRepository,
+    IDepositReturnRepository depositReturnRepository,
     IUserRepository userRepository,
     IRoleRepository roleRepository,
+    IOrganizationQueries organizationQueries,
     IUnitOfWork unitOfWork,
     ICurrentUserAccessor currentUserAccessor,
     IOrganizationScopeAccessor organizationScopeAccessor,
     IOrganizationMembershipCache organizationMembershipCache,
     ILogger<OrganizationService> logger) : IOrganizationService
 {
-    private static readonly Dictionary<string, Expression<Func<Organization, object>>> SortableFields = new(StringComparer.OrdinalIgnoreCase)
-    {
-        [""] = o => o.Name,
-        ["name"] = o => o.Name,
-        ["createdAt"] = o => o.CreatedAt,
-        ["isActive"] = o => o.IsActive
-    };
-
-    public async Task<PagedResult<OrganizationResponse>> GetAllAsync(OrganizationListQuery query, CancellationToken cancellationToken = default)
-    {
-        var sortField = SortableFields.GetValueOrDefault(query.SortBy ?? "", SortableFields[""]);
-        var paged = await organizationRepository.SearchAsync(query.IsActive, query.Search, query, sortField, query.SortOrder, cancellationToken);
-
-        return new PagedResult<OrganizationResponse>
-        {
-            Items = paged.Items.Adapt<List<OrganizationResponse>>().Select(o => o with { Members = null }).ToList(),
-            Page = paged.Page,
-            PageSize = paged.PageSize,
-            TotalItems = paged.TotalItems
-        };
-    }
+    public Task<PagedResult<OrganizationResponse>> GetAllAsync(OrganizationListQuery query, CancellationToken cancellationToken = default) =>
+        organizationQueries.SearchAsync(query, cancellationToken);
 
     public async Task<OrganizationResponse> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         await organizationScopeAccessor.EnsureScopeAsync(id, PermissionResources.Organization, PermissionActions.Read, cancellationToken: cancellationToken);
 
-        var organization = await organizationRepository.GetByIdWithMembersAsync(id, cancellationToken)
+        return await organizationQueries.GetAsync(id, cancellationToken)
             ?? throw new AppNotFoundException(NotFoundMessages.Organization(id));
-
-        return organization.Adapt<OrganizationResponse>();
     }
 
     public async Task<OrganizationResponse> CreateAsync(CreateOrganizationRequest request, CancellationToken cancellationToken = default)
     {
-        var owner = await userRepository.GetByIdAsync(request.OwnerId, cancellationToken)
-            ?? throw new AppNotFoundException(NotFoundMessages.User(request.OwnerId));
+        var (organization, owner, ownerRole) = await unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            var owner = await userRepository.GetByIdForShareAsync(request.OwnerId, ct)
+                ?? throw new AppNotFoundException(NotFoundMessages.User(request.OwnerId));
 
-        var ownerRole = await GetOrganizationRoleAsync(RoleSlugs.OrganizationAdmin, cancellationToken);
+            var ownerRole = await GetOrganizationRoleAsync(RoleSlugs.OrganizationAdmin, ct);
 
-        var organization = Organization.Create(
-            new OrganizationDetails(
-                request.Name,
-                request.TaxCode,
-                request.Phone,
-                request.Email,
-                request.Province,
-                request.District,
-                request.Ward,
-                request.Address,
-                IsActive: true),
-            request.OwnerId,
-            ownerRole,
-            currentUserAccessor.RequiredUser.Id);
+            var organization = Organization.Create(
+                new OrganizationDetails(
+                    request.Name,
+                    request.TaxCode,
+                    PhoneNumber.CreateOptional(request.Phone),
+                    EmailAddress.CreateOptional(request.Email),
+                    request.Province,
+                    request.District,
+                    request.Ward,
+                    request.Address,
+                    IsActive: true),
+                request.OwnerId,
+                ownerRole,
+                currentUserAccessor.RequiredUser.Id);
 
-        await organizationRepository.AddAsync(organization, cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+            await organizationRepository.AddAsync(organization, ct);
+            return (organization, owner, ownerRole);
+        }, cancellationToken);
 
-        await organizationMembershipCache.InvalidateAsync(request.OwnerId, cancellationToken);
+        await organizationMembershipCache.InvalidateAsync(request.OwnerId, CancellationToken.None);
 
         logger.LogInformation("Organization created ({OrganizationId}) with owner ({OwnerId})", organization.Id, request.OwnerId);
 
-        return organization.Adapt<OrganizationResponse>() with
+        return organization.ToResponse() with
         {
             Members = [organization.Members.Single().ToResponse(owner, ownerRole)]
         };
@@ -92,7 +78,7 @@ public class OrganizationService(
 
     public async Task<OrganizationResponse> UpdateAsync(Guid id, UpdateOrganizationRequest request, CancellationToken cancellationToken = default)
     {
-        await organizationScopeAccessor.EnsureScopeAsync(id, PermissionResources.Organization, PermissionActions.Update, cancellationToken: cancellationToken);
+        var scope = await organizationScopeAccessor.EnsureScopeAsync(id, PermissionResources.Organization, PermissionActions.Update, cancellationToken: cancellationToken);
 
         var affectedMemberUserIds = await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
@@ -101,23 +87,34 @@ public class OrganizationService(
                 ?? throw new AppNotFoundException(NotFoundMessages.Organization(id));
 
             var current = organization.Details;
+            var isActive = request.IsActive.OrKeep(current.IsActive);
+            var activeChanged = isActive != current.IsActive;
+
+            // Deactivating cuts off every member, the owner included: only the platform could undo it
+            if (activeChanged && !scope.IsUnrestricted)
+            {
+                throw new AppForbiddenException("Only a platform administrator can activate or deactivate an organization");
+            }
+
             organization.Update(new OrganizationDetails(
                 request.Name.OrKeep(current.Name)!,
                 request.TaxCode.OrKeep(current.TaxCode),
-                request.Phone.OrKeep(current.Phone),
-                request.Email.OrKeep(current.Email),
+                request.Phone.IsSet ? PhoneNumber.CreateOptional(request.Phone.Value) : current.Phone,
+                request.Email.IsSet ? EmailAddress.CreateOptional(request.Email.Value) : current.Email,
                 request.Province.OrKeep(current.Province),
                 request.District.OrKeep(current.District),
                 request.Ward.OrKeep(current.Ward),
                 request.Address.OrKeep(current.Address),
-                request.IsActive.OrKeep(current.IsActive)));
+                isActive));
+
+            var memberUserIds = activeChanged ? organization.Members.Select(m => m.UserId).ToList() : [];
 
             if (request.OwnerId is not { } ownerId)
             {
-                return [];
+                return memberUserIds;
             }
 
-            _ = await userRepository.GetByIdAsync(ownerId, ct)
+            _ = await userRepository.GetByIdForShareAsync(ownerId, ct)
                 ?? throw new AppNotFoundException(NotFoundMessages.User(ownerId));
 
             var ownerRole = await GetOrganizationRoleAsync(RoleSlugs.OrganizationAdmin, ct);
@@ -131,28 +128,50 @@ public class OrganizationService(
                 "Organization ownership transferred ({OrganizationId}, {OwnerId}, previous owners kept as staff: {KeepAsStaff})",
                 id, ownerId, staffRole is not null);
 
-            return affected;
+            return memberUserIds.Union(affected).ToList();
         }, cancellationToken);
 
-        await Task.WhenAll(affectedMemberUserIds.Select(userId => organizationMembershipCache.InvalidateAsync(userId, cancellationToken)));
+        // Committed: a caller that hangs up must not leave the members their old access until the cache expires
+        await Task.WhenAll(affectedMemberUserIds.Select(userId => organizationMembershipCache.InvalidateAsync(userId, CancellationToken.None)));
 
         logger.LogInformation("Organization updated ({OrganizationId})", id);
 
-        var updated = await organizationRepository.GetByIdWithMembersAsync(id, cancellationToken)
+        return await organizationQueries.GetAsync(id, cancellationToken)
             ?? throw new AppNotFoundException(NotFoundMessages.Organization(id));
-
-        return updated.Adapt<OrganizationResponse>();
     }
 
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        var organization = await organizationRepository.GetByIdAsync(id, cancellationToken)
-            ?? throw new AppNotFoundException(NotFoundMessages.Organization(id));
+        var memberUserIds = await unitOfWork.ExecuteInTransactionAsync(async ct =>
+        {
+            // FOR UPDATE waits for a PropertyService.CreateAsync in progress, which holds the row FOR SHARE
+            var organization = await organizationRepository.GetAggregateForUpdateAsync(id, ct)
+                ?? throw new AppNotFoundException(NotFoundMessages.Organization(id));
 
-        organizationRepository.SoftDelete(organization);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+            if (await propertyRepository.ExistsByOrganizationIdAsync(id, ct))
+            {
+                logger.LogWarning("Delete organization failed: it still has properties ({OrganizationId})", id);
+                throw new AppConflictException(
+                    "Cannot delete an organization that still has properties — delete its properties first, or deactivate it");
+            }
 
-        logger.LogInformation("Organization soft-deleted ({OrganizationId})", organization.Id);
+            // A deposit is often returned after its room and property are deleted, and no member could do it after this delete
+            if (await depositReturnRepository.ExistsUnsettledDepositByOrganizationIdAsync(id, ct))
+            {
+                logger.LogWarning("Delete organization failed: it still has unsettled deposits ({OrganizationId})", id);
+                throw new AppConflictException(
+                    "Cannot delete an organization with unsettled deposits — complete their deposit returns, "
+                    + "or cancel the deposit invoices that were never paid, first");
+            }
+
+            var userIds = organization.Members.Select(m => m.UserId).ToList();
+            organizationRepository.SoftDelete(organization);
+            return userIds;
+        }, cancellationToken);
+
+        await Task.WhenAll(memberUserIds.Select(userId => organizationMembershipCache.InvalidateAsync(userId, CancellationToken.None)));
+
+        logger.LogInformation("Organization soft-deleted ({OrganizationId})", id);
     }
 
     private async Task<Role> GetOrganizationRoleAsync(string slug, CancellationToken cancellationToken) =>

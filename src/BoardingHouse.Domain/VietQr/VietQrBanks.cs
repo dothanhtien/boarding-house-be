@@ -4,7 +4,8 @@ public static class VietQrBanks
 {
     public const string UnknownBinMessage = "Bank BIN is not a supported VietQR bank";
 
-    // Source: https://api.vietqr.io/v2/banks, banks with transferSupported = 1 (e-wallets MoMo, ZaloPay, MVAS left out), in the order the API returns them. Fetched 2026-11-21
+    // Source: https://api.vietqr.io/v2/banks, banks with transferSupported = 1 (e-wallets MoMo, ZaloPay, MVAS left
+    // out), in the order the API returns them. Fetched 2026-11-21
     public static readonly IReadOnlyList<VietQrBank> All =
     [
         new("970415", "ICB", "VietinBank"),

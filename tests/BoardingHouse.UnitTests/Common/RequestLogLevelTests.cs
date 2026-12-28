@@ -23,7 +23,14 @@ public class RequestLogLevelTests
         Assert.Equal(LogEventLevel.Verbose, RequestLogLevel.For(Request(path, 200), 1, null));
     }
 
+    [Fact]
+    public void For_ClosedWebSocket_IsVerbose()
+    {
+        Assert.Equal(LogEventLevel.Verbose, RequestLogLevel.For(Request("/hubs/notifications", 101), 900_000, null));
+    }
+
     [Theory]
+    [InlineData("/hubs/notifications", 401)]
     [InlineData("/api/auth/me", 200)]
     [InlineData("/api/auth/me", 401)]
     [InlineData("/api/invoices/1", 404)]

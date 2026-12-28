@@ -3,8 +3,7 @@ using Microsoft.Extensions.Options;
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using BoardingHouse.Application.Services.PaymentGateways;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Payments;
 using BoardingHouse.Infrastructure.Services.PaymentGateways;
 using BoardingHouse.Infrastructure.Services.PaymentGateways.VnPay;
 
@@ -55,17 +54,17 @@ public class VnPayGatewayTests
 
     private static Dictionary<string, string> IpnFields(
         string responseCode = "00", string transactionStatus = "00", string amount = "300000000") => new()
-    {
-        ["vnp_Amount"] = amount,
-        ["vnp_BankCode"] = "NCB",
-        ["vnp_OrderInfo"] = "Invoice INV-202611-0001",
-        ["vnp_PayDate"] = "20261127103500",
-        ["vnp_ResponseCode"] = responseCode,
-        ["vnp_TmnCode"] = MerchantCode,
-        ["vnp_TransactionNo"] = "14123456",
-        ["vnp_TransactionStatus"] = transactionStatus,
-        ["vnp_TxnRef"] = PaymentId.ToString("N")
-    };
+        {
+            ["vnp_Amount"] = amount,
+            ["vnp_BankCode"] = "NCB",
+            ["vnp_OrderInfo"] = "Invoice INV-202611-0001",
+            ["vnp_PayDate"] = "20261127103500",
+            ["vnp_ResponseCode"] = responseCode,
+            ["vnp_TmnCode"] = MerchantCode,
+            ["vnp_TransactionNo"] = "14123456",
+            ["vnp_TransactionStatus"] = transactionStatus,
+            ["vnp_TxnRef"] = PaymentId.ToString("N")
+        };
 
     private static Dictionary<string, string> Signed(Dictionary<string, string> fields, string secret = Secret)
     {
@@ -187,6 +186,20 @@ public class VnPayGatewayTests
         Assert.Equal(3_000_000m, data.Amount);
         Assert.True(data.IsSuccess);
         Assert.Equal("14123456", data.GatewayTransactionId);
+        Assert.Equal(new DateTimeOffset(2026, 11, 27, 3, 35, 0, TimeSpan.Zero), data.PaidAt);
+        Assert.Equal(TimeSpan.Zero, data.PaidAt!.Value.Offset);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("not-a-date")]
+    [InlineData("00010101000000")]
+    public void ParseCallback_UnreadablePayDate_HasNoPaidAt(string payDate)
+    {
+        var fields = IpnFields();
+        fields["vnp_PayDate"] = payDate;
+
+        Assert.Null(_gateway.ParseCallback(Callback(fields)).PaidAt);
     }
 
     [Theory]

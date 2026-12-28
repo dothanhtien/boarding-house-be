@@ -1,82 +1,18 @@
-using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
-using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Invoicing;
+using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Utilities;
 using BoardingHouse.Infrastructure.Persistence;
-using BoardingHouse.Infrastructure.Persistence.Listing;
 
 namespace BoardingHouse.Infrastructure.Repositories;
 
 public class LeaseRepository(AppDbContext context) : Repository<Lease>(context), ILeaseRepository
 {
-    public async Task<PagedResult<Lease>> SearchAsync(
-        Guid? organizationId,
-        IReadOnlySet<Guid>? allowedOrganizationIds,
-        Guid? propertyId,
-        Guid? roomId,
-        LeaseStatus? status,
-        Guid? tenantUserId,
-        string? search,
-        PageRequest pageRequest,
-        Expression<Func<Lease, object>> sortField,
-        SortOrder sortOrder,
-        CancellationToken cancellationToken = default)
-    {
-        var leases = Context.Leases
-            .IgnoreQueryFilters()
-            .Where(l => l.DeletedAt == null)
-            .Include(l => l.Room)
-            .Include(l => l.Tenants.Where(t => t.DeletedAt == null)).ThenInclude(t => t.User)
-            .AsSplitQuery();
-
-        if (organizationId is not null)
-        {
-            leases = leases.Where(l => l.OrganizationId == organizationId);
-        }
-        else if (allowedOrganizationIds is not null)
-        {
-            leases = leases.Where(l => allowedOrganizationIds.Contains(l.OrganizationId));
-        }
-
-        if (propertyId is not null)
-        {
-            leases = leases.Where(l => l.Room!.PropertyId == propertyId);
-        }
-
-        if (roomId is not null)
-        {
-            leases = leases.Where(l => l.RoomId == roomId);
-        }
-
-        if (status is not null)
-        {
-            leases = leases.Where(l => l.Status == status);
-        }
-
-        if (tenantUserId is not null)
-        {
-            leases = leases.Where(l => l.Tenants.Any(t => t.UserId == tenantUserId && t.DeletedAt == null));
-        }
-
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var pattern = LikePattern.Contains(search.Trim());
-            leases = leases.Where(l => EF.Functions.ILike(l.LeaseCode, pattern, LikePattern.EscapeCharacter));
-        }
-
-        return await leases.ToPagedResultAsync(pageRequest, sortField, sortOrder, cancellationToken);
-    }
-
     public Task<Lease?> GetActiveOfMonthByRoomIdAsync(
         Guid roomId, BillingMonth month, CancellationToken cancellationToken = default) =>
         ActiveOfMonth(month).FirstOrDefaultAsync(l => l.RoomId == roomId, cancellationToken);
-
-    public Task<List<Lease>> ListActiveOfMonthByRoomIdsAsync(
-        IReadOnlyCollection<Guid> roomIds, BillingMonth month, CancellationToken cancellationToken = default) =>
-        ActiveOfMonth(month).Where(l => roomIds.Contains(l.RoomId)).ToListAsync(cancellationToken);
 
     private IQueryable<Lease> ActiveOfMonth(BillingMonth month)
     {
@@ -87,21 +23,19 @@ public class LeaseRepository(AppDbContext context) : Repository<Lease>(context),
                 && (l.EndDate == null || l.EndDate >= month.FirstDay));
     }
 
-    public Task<Lease?> GetByIdWithDetailsAsync(Guid id, CancellationToken cancellationToken = default) =>
+    public Task<Lease?> GetActiveByRoomIdAsync(Guid roomId, CancellationToken cancellationToken = default) =>
         Context.Leases
             .AsNoTracking()
-            .IgnoreQueryFilters()
-            .Where(l => l.DeletedAt == null)
-            .Include(l => l.Room)
-            .Include(l => l.Tenants.Where(t => t.DeletedAt == null)).ThenInclude(t => t.User)
-            .AsSplitQuery()
-            .FirstOrDefaultAsync(l => l.Id == id, cancellationToken);
+            .FirstOrDefaultAsync(l => l.RoomId == roomId && l.Status == LeaseStatus.Active, cancellationToken);
+
+    public Task<List<Lease>> ListClosedByRoomIdSinceAsync(
+        Guid roomId, DateOnly since, CancellationToken cancellationToken = default) =>
+        ClosedLeaseQueries.Since(Context, since).Where(l => l.RoomId == roomId).ToListAsync(cancellationToken);
 
     public async Task<Lease?> GetAggregateForUpdateAsync(Guid id, CancellationToken cancellationToken = default)
     {
         var lease = await Context.Leases
             .FromSql($"SELECT * FROM leases WHERE id = {id} FOR UPDATE")
-            .Include(l => l.Room)
             .FirstOrDefaultAsync(cancellationToken);
 
         if (lease is null)
@@ -112,7 +46,6 @@ public class LeaseRepository(AppDbContext context) : Repository<Lease>(context),
         await Context.Entry(lease).Collection(l => l.Tenants).Query()
             .IgnoreQueryFilters()
             .Where(t => t.DeletedAt == null)
-            .Include(t => t.User)
             .LoadAsync(cancellationToken);
 
         await Context.Entry(lease).Collection(l => l.UtilityServices).Query()
@@ -139,6 +72,7 @@ public class LeaseRepository(AppDbContext context) : Repository<Lease>(context),
             .FirstOrDefaultAsync(cancellationToken);
     }
 
+    // Without the utility services: they have no soft delete, so once loaded they would be hard-deleted with the lease
     public async Task<Lease?> GetByIdWithTenantsForDeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
         var lease = await Context.Leases
@@ -158,6 +92,12 @@ public class LeaseRepository(AppDbContext context) : Repository<Lease>(context),
     public Task<Lease?> GetByIdForShareAsync(Guid id, CancellationToken cancellationToken = default) =>
         Context.Leases
             .FromSql($"SELECT * FROM leases WHERE id = {id} FOR SHARE")
+            .AsNoTracking()
+            .FirstOrDefaultAsync(cancellationToken);
+
+    public Task<Lease?> GetByIdForUpdateAsync(Guid id, CancellationToken cancellationToken = default) =>
+        Context.Leases
+            .FromSql($"SELECT * FROM leases WHERE id = {id} FOR UPDATE")
             .AsNoTracking()
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -182,14 +122,16 @@ public class LeaseRepository(AppDbContext context) : Repository<Lease>(context),
             t => t.Lease!.RoomId == roomId && t.Lease.Status == LeaseStatus.Active && t.LeftDate == null,
             cancellationToken);
 
-    public Task<int> CountTenantsInMonthAsync(Guid leaseId, BillingMonth month, CancellationToken cancellationToken = default)
-    {
-        return Context.LeaseTenants.CountAsync(
-            t => t.LeaseId == leaseId
-                && (t.JoinedDate ?? t.Lease!.StartDate) <= month.LastDay
-                && (t.LeftDate == null || t.LeftDate >= month.FirstDay),
-            cancellationToken);
-    }
+    // A soft-deleted room or organization must not hide a lease the user is still on
+    public Task<bool> ExistsOpenStayByUserIdAsync(Guid userId, DateOnly today, CancellationToken cancellationToken = default) =>
+        Context.LeaseTenants
+            .IgnoreQueryFilters()
+            .AnyAsync(t => t.UserId == userId
+                && t.DeletedAt == null
+                && t.Lease!.DeletedAt == null
+                && (t.Lease.Status == LeaseStatus.Draft || t.Lease.Status == LeaseStatus.Active)
+                && (t.LeftDate == null || t.LeftDate >= today),
+                cancellationToken);
 
     public Task<bool> ExistsOpenByRoomIdAsync(Guid roomId, CancellationToken cancellationToken = default) =>
         Context.Leases.AnyAsync(
@@ -207,6 +149,15 @@ public class LeaseRepository(AppDbContext context) : Repository<Lease>(context),
     public Task<bool> ExistsByPreviousLeaseIdAsync(
         Guid previousLeaseId, Guid? excludingLeaseId = null, CancellationToken cancellationToken = default) =>
         Context.Leases.AnyAsync(l => l.PreviousLeaseId == previousLeaseId && l.Id != excludingLeaseId, cancellationToken);
+
+    public Task<LeaseStatus?> GetRenewalStatusAsync(Guid leaseId, CancellationToken cancellationToken = default) =>
+        Context.Leases
+            .Where(l => l.PreviousLeaseId == leaseId)
+            .Select(l => (LeaseStatus?)l.Status)
+            .FirstOrDefaultAsync(cancellationToken);
+
+    public Task<List<Guid>> ListRenewalChainIdsAsync(Guid leaseId, CancellationToken cancellationToken = default) =>
+        RenewalChainQueries.ListIdsUpToAsync(Context, leaseId, cancellationToken);
 
     public Task<bool> IsInRenewalChainAsync(Guid leaseId, Guid chainStartId, CancellationToken cancellationToken = default) =>
         Context.Database
@@ -230,34 +181,6 @@ public class LeaseRepository(AppDbContext context) : Repository<Lease>(context),
                 && organizationIds.Contains(t.Lease.OrganizationId),
                 cancellationToken);
 
-    public Task<List<Lease>> ListByTenantUserIdAsync(
-        Guid userId, IReadOnlySet<Guid>? allowedOrganizationIds, CancellationToken cancellationToken = default)
-    {
-        var leases = Context.Leases
-            .AsNoTracking()
-            .IgnoreQueryFilters()
-            .Where(l => l.DeletedAt == null && l.Tenants.Any(t => t.UserId == userId && t.DeletedAt == null));
-
-        if (allowedOrganizationIds is not null)
-        {
-            leases = leases.Where(l => allowedOrganizationIds.Contains(l.OrganizationId));
-        }
-
-        return leases
-            .Include(l => l.Room)
-            .OrderByDescending(l => l.StartDate)
-            .ThenBy(l => l.Id)
-            .ToListAsync(cancellationToken);
-    }
-
-    public Task<List<LeaseStatusHistory>> ListStatusHistoriesAsync(Guid leaseId, CancellationToken cancellationToken = default) =>
-        Context.LeaseStatusHistories
-            .AsNoTracking()
-            .Where(h => h.LeaseId == leaseId)
-            .OrderBy(h => h.ChangedAt)
-            .ThenBy(h => h.Id)
-            .ToListAsync(cancellationToken);
-
     public Task<List<LeaseTenant>> ListTenantsAsync(Guid leaseId, CancellationToken cancellationToken = default) =>
         Context.LeaseTenants
             .AsNoTracking()
@@ -272,15 +195,6 @@ public class LeaseRepository(AppDbContext context) : Repository<Lease>(context),
             .Where(s => s.LeaseId == leaseId)
             .OrderBy(s => s.Service!.Name)
             .ThenBy(s => s.ServiceId)
-            .ToListAsync(cancellationToken);
-
-    public Task<List<LeaseUtilityService>> ListUtilityServicesIncludingInactiveAsync(IReadOnlyCollection<Guid> leaseIds, CancellationToken cancellationToken = default) =>
-        Context.LeaseUtilityServices
-            .AsNoTracking()
-            .IgnoreQueryFilters()
-            .Include(l => l.Service)
-            .Where(l => leaseIds.Contains(l.LeaseId))
-            .OrderBy(s => s.Service!.Name)
             .ToListAsync(cancellationToken);
 
     public Task<bool> ExistsUtilityServiceUsageAsync(Guid serviceId, CancellationToken cancellationToken = default) =>
@@ -332,18 +246,36 @@ public class LeaseRepository(AppDbContext context) : Repository<Lease>(context),
         var firstDay = month.FirstDay;
         var lastDay = month.LastDay;
         var firstMoment = new DateTimeOffset(firstDay.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var previousFirstDay = month.AddMonths(-1).FirstDay;
+        var previousLastDay = month.AddMonths(-1).LastDay;
+        var previousFirstMoment = new DateTimeOffset(previousFirstDay.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var liveUtilityItems = InvoiceItemQueries.Live(Context).Where(i => i.SourceType == InvoiceItemSourceType.Utility);
 
         return Context.Leases
             .AsNoTracking()
             .Include(l => l.Room)
             .Where(l => l.Status != LeaseStatus.Draft
-                && l.StartDate <= lastDay
-                && (l.EndDate == null || l.EndDate >= firstDay)
-                && (l.Status != LeaseStatus.Terminated
-                    || (l.Tenants.Any(t => t.LeftDate != null)
-                        ? l.Tenants.Any(t => t.LeftDate >= firstDay)
-                        : l.TerminatedAt >= firstMoment))
                 && !Context.Invoices.Any(i =>
-                    i.LeaseId == l.Id && i.BillingMonth == month && i.Status != InvoiceStatus.Cancelled));
+                    i.LeaseId == l.Id && i.BillingMonth == month && i.Status != InvoiceStatus.Cancelled)
+                && ((l.StartDate <= lastDay
+                        && (l.EndDate == null || l.EndDate >= firstDay)
+                        // Lease.EndedBeforeStart
+                        && (l.Status != LeaseStatus.Terminated
+                            || DateOnly.FromDateTime(l.TerminatedAt!.Value.UtcDateTime) >= l.StartDate)
+                        && (l.Status != LeaseStatus.Terminated
+                            || (l.Tenants.Any(t => t.LeftDate != null)
+                                ? l.Tenants.Any(t => t.LeftDate >= firstDay)
+                                : l.TerminatedAt >= firstMoment)))
+                    || ((l.Status == LeaseStatus.Expired || l.Status == LeaseStatus.Terminated)
+                        && l.StartDate <= previousLastDay
+                        && (l.EndDate == null || l.EndDate >= previousFirstDay)
+                        && (l.Status != LeaseStatus.Terminated
+                            || (l.Tenants.Any(t => t.LeftDate != null)
+                                ? l.Tenants.Any(t => t.LeftDate >= previousFirstDay)
+                                : l.TerminatedAt >= previousFirstMoment))
+                        && Context.UtilityReadings.Any(r => r.BilledLeaseId == l.Id
+                            && (r.Type == UtilityReadingType.MoveOut
+                                || (r.Type == UtilityReadingType.Periodic && r.ReadingMonth <= month))
+                            && !liveUtilityItems.Any(i => i.SourceId == r.Id)))));
     }
 }

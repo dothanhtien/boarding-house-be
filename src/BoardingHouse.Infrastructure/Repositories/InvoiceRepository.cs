@@ -1,12 +1,10 @@
 using Microsoft.EntityFrameworkCore;
-using System.Linq.Expressions;
-using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Invoicing;
 using BoardingHouse.Infrastructure.Persistence;
-using BoardingHouse.Infrastructure.Persistence.Listing;
+using BoardingHouse.Infrastructure.Queries;
+using BoardingHouse.Domain.Payments;
 
 namespace BoardingHouse.Infrastructure.Repositories;
 
@@ -18,10 +16,38 @@ public class InvoiceRepository(AppDbContext context) : Repository<Invoice>(conte
             i => i.LeaseId == leaseId && i.BillingMonth == billingMonth && i.Status != InvoiceStatus.Cancelled,
             cancellationToken);
 
-    public Task<bool> ExistsLiveDepositItemAsync(Guid leaseId, CancellationToken cancellationToken = default) =>
-        InvoiceItemQueries.Live(Context).AnyAsync(
-            i => i.SourceType == InvoiceItemSourceType.Deposit && i.SourceId == leaseId,
-            cancellationToken);
+    public Task<decimal> SumLiveDepositItemsAsync(
+        IReadOnlyCollection<Guid> leaseIds, CancellationToken cancellationToken = default) =>
+        InvoiceItemQueries.Live(Context)
+            .Where(i => i.SourceType == InvoiceItemSourceType.Deposit && leaseIds.Contains(i.SourceId!.Value))
+            .SumAsync(i => i.Amount, cancellationToken);
+
+    // FOR SHARE: voiding a payment locks its invoice FOR UPDATE, so it waits for the deposit return to commit and then
+    // sees it (PaymentService.VoidAsync), or the deposit is read after the void
+    public async Task<DepositCollection> GetDepositCollectionForShareAsync(
+        IReadOnlyCollection<Guid> leaseIds, CancellationToken cancellationToken = default)
+    {
+        var ids = leaseIds.ToArray();
+        await Context.Database
+            .SqlQuery<Guid>($"""
+                SELECT id AS "Value" FROM invoices
+                WHERE id IN (SELECT invoice_id FROM invoice_items WHERE source_type = 'DEPOSIT' AND source_id = ANY({ids}))
+                ORDER BY id
+                FOR SHARE
+                """)
+            .ToListAsync(cancellationToken);
+
+        var lines = await InvoiceItemQueries.Live(Context)
+            .Where(i => i.SourceType == InvoiceItemSourceType.Deposit && leaseIds.Contains(i.SourceId!.Value))
+            .OrderBy(i => i.Invoice!.BillingMonth)
+            .Select(i => new { i.Amount, i.Invoice!.Status, i.Invoice.DiscountAmount, i.Invoice.InvoiceNumber })
+            .ToListAsync(cancellationToken);
+
+        // An invoice discount is not tied to a line: taking it off the deposit first never refunds more than was paid
+        return new DepositCollection(
+            lines.Where(l => l.Status == InvoiceStatus.Paid).Sum(l => Math.Max(0, l.Amount - l.DiscountAmount)),
+            lines.FirstOrDefault(l => l.Status != InvoiceStatus.Paid)?.InvoiceNumber);
+    }
 
     public async Task<Invoice?> GetAggregateForUpdateAsync(Guid id, CancellationToken cancellationToken = default)
     {
@@ -52,6 +78,17 @@ public class InvoiceRepository(AppDbContext context) : Repository<Invoice>(conte
             .Select(i => (Guid?)i.OrganizationId)
             .FirstOrDefaultAsync(cancellationToken);
 
+    public async Task<(Guid OrganizationId, Guid RoomId)?> GetOrganizationAndRoomIdAsync(
+        Guid id, CancellationToken cancellationToken = default)
+    {
+        var row = await Context.Invoices
+            .Where(i => i.Id == id)
+            .Select(i => new { i.OrganizationId, i.Lease!.RoomId })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return row is null ? null : (row.OrganizationId, row.RoomId);
+    }
+
     public Task<List<Guid>> ListIdsToMarkOverdueAsync(DateOnly today, CancellationToken cancellationToken = default) =>
         Context.Invoices
             .Where(i => (i.Status == InvoiceStatus.Pending || i.Status == InvoiceStatus.Partial) && i.DueDate < today)
@@ -60,20 +97,48 @@ public class InvoiceRepository(AppDbContext context) : Repository<Invoice>(conte
             .Select(i => i.Id)
             .ToListAsync(cancellationToken);
 
-    public Task<List<InvoiceStatusHistory>> ListStatusHistoriesAsync(Guid invoiceId, CancellationToken cancellationToken = default) =>
-        Context.InvoiceStatusHistories
-            .AsNoTracking()
-            .Where(h => h.InvoiceId == invoiceId)
-            .OrderBy(h => h.ChangedAt)
-            .ThenBy(h => h.Id)
+    public Task<List<Guid>> ListIdsAwaitingSendAsync(
+        Guid propertyId, BillingMonth billingMonth, CancellationToken cancellationToken = default) =>
+        Context.Invoices
+            // A deleted room does not cancel its invoices
+            .IgnoreQueryFilters()
+            .Where(i => i.DeletedAt == null
+                && i.Lease!.Room!.PropertyId == propertyId
+                && i.BillingMonth == billingMonth)
+            .Where(InvoiceFilters.AwaitingSend)
+            .OrderBy(i => i.InvoiceNumber)
+            .ThenBy(i => i.Id)
+            .Select(i => i.Id)
             .ToListAsync(cancellationToken);
 
-    public Task<Invoice?> GetByIdWithDetailsAsync(Guid id, CancellationToken cancellationToken = default) =>
-        WithLeaseDetails(Context.Invoices.IgnoreQueryFilters().Where(i => i.DeletedAt == null))
-            .AsNoTracking()
-            .Include(i => i.Items)
-            .AsSingleQuery()
-            .FirstOrDefaultAsync(i => i.Id == id, cancellationToken);
+    public Task<List<Guid>> ListIdsToRemindAsync(DateOnly today, CancellationToken cancellationToken = default) =>
+        ToRemind(today)
+            .OrderBy(i => i.DueDate)
+            .ThenBy(i => i.Id)
+            .Select(i => i.Id)
+            .ToListAsync(cancellationToken);
+
+    public Task<bool> IsToRemindAsync(Guid id, DateOnly today, CancellationToken cancellationToken = default) =>
+        ToRemind(today).AnyAsync(i => i.Id == id, cancellationToken);
+
+    private IQueryable<Invoice> ToRemind(DateOnly today) =>
+        Context.Invoices
+            .Where(i => i.SentAt != null
+                && (i.Status == InvoiceStatus.Pending || i.Status == InvoiceStatus.Partial)
+                && i.DueDate >= today
+                && i.Organization!.IsActive)
+            .Join(
+                Context.OrganizationSettings.Where(s => s.InvoiceReminderDaysBefore != null),
+                invoice => invoice.OrganizationId,
+                settings => settings.OrganizationId,
+                (invoice, settings) => new
+                {
+                    Invoice = invoice,
+                    WindowStart = invoice.DueDate.AddDays(-settings.InvoiceReminderDaysBefore!.Value)
+                })
+            .Where(x => x.WindowStart <= today
+                && !x.Invoice.Reminders.Any(r => DateOnly.FromDateTime(r.CreatedAt.UtcDateTime) >= x.WindowStart))
+            .Select(x => x.Invoice);
 
     public async Task<int> NextNumberAsync(
         Guid organizationId, BillingMonth billingMonth, CancellationToken cancellationToken = default)
@@ -92,75 +157,10 @@ public class InvoiceRepository(AppDbContext context) : Repository<Invoice>(conte
         return numbers.Single();
     }
 
-    public async Task<PagedResult<Invoice>> SearchAsync(
-        Guid? organizationId,
-        IReadOnlySet<Guid>? allowedOrganizationIds,
-        Guid? propertyId,
-        Guid? roomId,
-        Guid? leaseId,
-        InvoiceStatus? status,
-        BillingMonth? billingMonth,
-        string? search,
-        PageRequest pageRequest,
-        Expression<Func<Invoice, object>> sortField,
-        SortOrder sortOrder,
-        CancellationToken cancellationToken = default)
-    {
-        var invoices = WithLeaseDetails(Context.Invoices.IgnoreQueryFilters().Where(i => i.DeletedAt == null))
-            .AsNoTracking();
-
-        if (organizationId is not null)
-        {
-            invoices = invoices.Where(i => i.OrganizationId == organizationId);
-        }
-        else if (allowedOrganizationIds is not null)
-        {
-            invoices = invoices.Where(i => allowedOrganizationIds.Contains(i.OrganizationId));
-        }
-
-        if (propertyId is not null)
-        {
-            invoices = invoices.Where(i => i.Lease!.Room!.PropertyId == propertyId);
-        }
-
-        if (roomId is not null)
-        {
-            invoices = invoices.Where(i => i.Lease!.RoomId == roomId);
-        }
-
-        if (leaseId is not null)
-        {
-            invoices = invoices.Where(i => i.LeaseId == leaseId);
-        }
-
-        if (status is not null)
-        {
-            invoices = invoices.Where(i => i.Status == status);
-        }
-
-        if (billingMonth is { } month)
-        {
-            invoices = invoices.Where(i => i.BillingMonth == month);
-        }
-
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var pattern = LikePattern.Contains(search.Trim());
-            invoices = invoices.Where(i =>
-                EF.Functions.ILike(i.InvoiceNumber, pattern, LikePattern.EscapeCharacter)
-                || EF.Functions.ILike(i.Lease!.LeaseCode, pattern, LikePattern.EscapeCharacter));
-        }
-
-        return await invoices.ToPagedResultAsync(pageRequest, sortField, sortOrder, cancellationToken);
-    }
-
     public Task<string?> FindLiveInvoiceNumberBySourceAsync(
         InvoiceItemSourceType sourceType, Guid sourceId, CancellationToken cancellationToken = default) =>
         InvoiceItemQueries.Live(Context)
             .Where(i => i.SourceType == sourceType && i.SourceId == sourceId)
             .Select(i => i.Invoice!.InvoiceNumber)
             .FirstOrDefaultAsync(cancellationToken);
-
-    private static IQueryable<Invoice> WithLeaseDetails(IQueryable<Invoice> invoices) =>
-        invoices.Include(i => i.Lease!).ThenInclude(l => l.Room!).ThenInclude(r => r.Property);
 }

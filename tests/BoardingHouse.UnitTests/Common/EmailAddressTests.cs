@@ -22,4 +22,43 @@ public class EmailAddressTests
     {
         Assert.Equal(expected, EmailAddress.Mask(input));
     }
+
+    [Fact]
+    public void Create_NormalizesTheValue()
+    {
+        Assert.Equal("user@test.com", EmailAddress.Create(" User@Test.COM ").Value);
+    }
+
+    [Theory]
+    [InlineData(" ", "Email is required")]
+    [InlineData("user.test.com", "Email is invalid")]
+    [InlineData("@test.com", "Email is invalid")]
+    [InlineData("user@", "Email is invalid")]
+    [InlineData("a@b@test.com", "Email is invalid")]
+    public void Create_InvalidEmail_Throws(string input, string message)
+    {
+        Assert.Equal(message, Assert.Throws<DomainException>(() => EmailAddress.Create(input)).Message);
+    }
+
+    [Fact]
+    public void Create_TooLong_Throws()
+    {
+        var email = new string('a', EmailAddress.MaxLength) + "@test.com";
+
+        Assert.Throws<DomainException>(() => EmailAddress.Create(email));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("  ")]
+    public void CreateOptional_Blank_ReturnsNull(string? input)
+    {
+        Assert.Null(EmailAddress.CreateOptional(input));
+    }
+
+    [Fact]
+    public void Create_SameAddressInAnotherCase_IsEqual()
+    {
+        Assert.Equal(EmailAddress.Create("User@Test.com"), EmailAddress.Create("user@test.COM"));
+    }
 }

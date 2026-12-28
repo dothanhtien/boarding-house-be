@@ -1,7 +1,7 @@
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Domain.VietQr;
-using BoardingHouse.UnitTests.Common;
+using BoardingHouse.UnitTests.Fixtures;
 
 namespace BoardingHouse.UnitTests.Entities;
 
@@ -17,6 +17,30 @@ public class OrganizationSettingsTests
         var settings = NewSettings();
         Update(settings, settings.Details with { BankBin = "970436", BankAccountNumber = "0011001234567" });
         return settings;
+    }
+
+    [Fact]
+    public void Defaults_NeitherSendNorRemind()
+    {
+        var settings = NewSettings();
+
+        Assert.False(settings.AutoSendInvoices);
+        Assert.Null(settings.InvoiceReminderDaysBefore);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(16)]
+    public void Update_ReminderDaysOutOfRange_ThrowsAndKeepsTheOldValue(int days)
+    {
+        var settings = NewSettings();
+        Update(settings, settings.Details with { InvoiceReminderDaysBefore = 15 });
+
+        var ex = Assert.Throws<DomainException>(
+            () => Update(settings, settings.Details with { InvoiceReminderDaysBefore = days }));
+
+        Assert.Equal(OrganizationSettings.ReminderDaysBeforeMessage, ex.Message);
+        Assert.Equal(15, settings.InvoiceReminderDaysBefore);
     }
 
     [Fact]

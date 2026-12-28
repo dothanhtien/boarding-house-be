@@ -6,8 +6,9 @@ using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.UnitTests.Common;
+using BoardingHouse.Domain.Invoicing;
+using BoardingHouse.Domain.Leasing;
+using BoardingHouse.UnitTests.Fixtures;
 
 namespace BoardingHouse.UnitTests.Jobs;
 

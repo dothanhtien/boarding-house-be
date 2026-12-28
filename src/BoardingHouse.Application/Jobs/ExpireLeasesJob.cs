@@ -5,9 +5,8 @@ using BoardingHouse.Application.Repositories;
 namespace BoardingHouse.Application.Jobs;
 
 /// <summary>
-/// Moves every <c>ACTIVE</c> lease whose <c>EndDate</c> is before today (UTC) to <c>EXPIRED</c>. Scheduled daily by
-/// <c>RecurringJobRegistry</c> (Infrastructure); safe to re-run — each lease is re-checked under its lock and handled
-/// in its own transaction, so one failure doesn't stop the batch.
+/// Moves every <c>ACTIVE</c> lease whose <c>EndDate</c> is before today (UTC) to <c>EXPIRED</c>. Safe to re-run: each
+/// lease is re-checked under its lock and handled in its own transaction, so one failure doesn't stop the batch.
 /// </summary>
 public class ExpireLeasesJob(
     ILeaseRepository leaseRepository,

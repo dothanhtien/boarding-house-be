@@ -20,18 +20,20 @@ internal static class SharedTestInfrastructure
     public const string TruncateAllTablesSql =
         """
         TRUNCATE TABLE
-            users, refresh_tokens,
+            users, refresh_tokens, email_verification_tokens, password_reset_tokens,
             roles, permissions, user_roles, role_permissions,
             organizations, organization_settings,
             properties, rooms, room_amenities, room_assets, room_asset_condition_histories,
             room_asset_condition_history_media,
             utility_services, utility_readings,
-            leases, lease_tenants, lease_status_histories, lease_utility_services,
-            invoices, invoice_items, invoice_status_histories, invoice_number_sequences,
+            leases, lease_tenants, lease_status_histories, lease_utility_services, lease_expiry_notices,
+            invoices, invoice_items, invoice_status_histories, invoice_number_sequences, invoice_reminders,
             invoice_generation_runs,
             payments, payment_transactions, organization_payment_gateways, organization_payment_gateway_credential_histories,
             media_assets,
-            tenant_profiles
+            tenant_profiles,
+            tasks, task_status_histories, task_notices,
+            message_deliveries, notifications
         CASCADE
         """;
 

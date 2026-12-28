@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Domain.Properties;
 using BoardingHouse.Domain.Invoicing;
 using BoardingHouse.IntegrationTests.Fixtures;
 
@@ -245,7 +247,6 @@ public class InvoiceGenerationRunPersistenceTests(PostgresContainerFixture fixtu
         Assert.True(saved.AutoGenerateInvoices);
     }
 
-    // Step 1 has no factory yet (InvoiceGenerationRun.Record comes with IInvoiceGenerator): build the row the way EF does
     private static InvoiceGenerationRun NewRun(
         Guid organizationId,
         Guid? propertyId = null,

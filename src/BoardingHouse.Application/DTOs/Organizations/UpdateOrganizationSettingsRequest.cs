@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 using BoardingHouse.Application.Common;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Organizations;
 
 namespace BoardingHouse.Application.DTOs.Organizations;
 
@@ -35,4 +35,10 @@ public record UpdateOrganizationSettingsRequest
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<bool> AutoGenerateInvoices { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<bool> AutoSendInvoices { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<int?> InvoiceReminderDaysBefore { get; init; }
 }

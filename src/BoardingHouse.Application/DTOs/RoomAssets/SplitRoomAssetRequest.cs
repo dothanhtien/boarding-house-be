@@ -1,4 +1,4 @@
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Properties;
 
 namespace BoardingHouse.Application.DTOs.RoomAssets;
 

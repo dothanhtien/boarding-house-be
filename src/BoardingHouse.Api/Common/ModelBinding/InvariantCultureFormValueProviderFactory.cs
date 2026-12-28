@@ -4,11 +4,8 @@ using Microsoft.AspNetCore.Mvc.ModelBinding;
 namespace BoardingHouse.Api.Common.ModelBinding;
 
 /// <summary>
-/// Replaces the built-in <see cref="FormValueProviderFactory"/> (swapped in by <c>AddApiControllers</c>) so form
-/// fields are parsed with <see cref="CultureInfo.InvariantCulture"/> instead of the server's current culture.
-/// The built-in factory uses <see cref="CultureInfo.CurrentCulture"/>, so a multipart value like <c>"1.5"</c> could
-/// bind differently depending on where the API runs (e.g. <c>vi-VN</c> uses <c>,</c> as the decimal separator) —
-/// and JSON bodies are always culture-invariant, so form bodies should be too.
+/// Parses form fields with the invariant culture, like JSON bodies: the built-in
+/// <see cref="FormValueProviderFactory"/> uses the server's, where <c>"1.5"</c> may not mean 1.5 (<c>vi-VN</c>).
 /// </summary>
 public sealed class InvariantCultureFormValueProviderFactory : IValueProviderFactory
 {

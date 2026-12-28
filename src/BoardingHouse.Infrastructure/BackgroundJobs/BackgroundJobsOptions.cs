@@ -6,6 +6,7 @@ public class BackgroundJobsOptions
 {
     public const string SectionName = "BackgroundJobs";
     public const string SchemaName = "hangfire";
+    public static readonly TimeSpan QueuePollInterval = TimeSpan.FromSeconds(5);
 
     public bool Enabled { get; set; } = true;
 

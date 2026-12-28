@@ -1,23 +1,22 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using BoardingHouse.IntegrationTests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using BoardingHouse.Api.Common;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Media;
+using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Leases;
-using BoardingHouse.Application.DTOs.Properties;
-using BoardingHouse.Application.DTOs.Rooms;
 using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.Listing;
+using BoardingHouse.Application.Services.EmailVerification;
+using static BoardingHouse.IntegrationTests.Fixtures.TestJson;
 
 namespace BoardingHouse.IntegrationTests.Controllers;
 
@@ -26,57 +25,17 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
 {
     private readonly HttpClient _client = factory.CreateClient();
 
-    private const string ActorEmail = "actor@test.com";
-    private const string ActorPassword = "password123";
-
     private static readonly byte[] PngBytes = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52];
-
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
-    {
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
-    };
 
     private Guid _actorId;
 
     public async Task InitializeAsync()
     {
         await factory.ResetAsync();
-        await AuthenticateAsync();
+        _actorId = await factory.LoginAsPlatformAdminAsync(_client);
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
-
-    private static string ExtractAccessTokenCookie(HttpResponseMessage response)
-    {
-        var setCookieHeader = response.Headers.GetValues("Set-Cookie")
-            .Single(h => h.StartsWith("accessToken=", StringComparison.Ordinal));
-
-        return setCookieHeader.Split(';')[0]["accessToken=".Length..];
-    }
-
-    private async Task AuthenticateAsync()
-    {
-        var registerResponse = await _client.PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = ActorEmail,
-            Phone = "0900000099",
-            Password = ActorPassword,
-            PasswordConfirmation = ActorPassword,
-            FullName = "Actor User"
-        });
-        var actor = (await registerResponse.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())?.Data;
-        _actorId = actor!.Id;
-
-        await factory.GrantPlatformAdminRoleAsync(actor.Id);
-
-        var loginResponse = await _client.PostAsJsonAsync("/api/auth/login", new LoginRequest
-        {
-            Identifier = ActorEmail,
-            Password = ActorPassword
-        });
-
-        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
-    }
 
     private static CreateUserRequest ValidCreateRequest(string email = "user@test.com") => new()
     {
@@ -99,6 +58,40 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
         Assert.NotNull(body);
         Assert.Equal("user@test.com", body!.Email);
         Assert.True(body.IsActive);
+    }
+
+    [Fact]
+    public async Task Create_WithEmail_SendsConfirmationLink_AndUserCanLogInAtOnce()
+    {
+        var created = await CreateUserAsync(ValidCreateRequest());
+
+        Assert.Null(created.EmailVerifiedAt);
+        Assert.False(created.AwaitingEmailVerification);
+        await factory.RunBackgroundJobsAsync();
+        var mail = Assert.Single(factory.Email.Sent);
+        Assert.Equal("user@test.com", mail.To);
+        Assert.Equal(EmailVerificationTemplates.ConfirmationSubject, mail.Subject);
+
+        var login = await factory.CreateClient().PostAsJsonAsync("/api/auth/login",
+            new LoginRequest { Identifier = "user@test.com", Password = "password123" });
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+
+        var verify = await _client.PostAsJsonAsync("/api/auth/verify-email",
+            new VerifyEmailRequest { Token = EmailVerificationApiFactory.TokenIn(mail) });
+        Assert.Equal(HttpStatusCode.NoContent, verify.StatusCode);
+
+        var user = (await (await _client.GetAsync($"/api/users/{created.Id}")).Content
+            .ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!;
+        Assert.NotNull(user.EmailVerifiedAt);
+    }
+
+    [Fact]
+    public async Task Create_WithoutEmail_SendsNothing()
+    {
+        await CreateUserAsync(ValidCreateRequest() with { Email = null });
+        await factory.RunBackgroundJobsAsync();
+
+        Assert.Empty(factory.Email.Sent);
     }
 
     [Fact]
@@ -176,23 +169,8 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
 
     private async Task<Guid> CreateRoomAsync(Guid organizationId)
     {
-        var property = await _client.PostAsJsonAsync("/api/properties", new CreatePropertyRequest
-        {
-            OrganizationId = organizationId,
-            Name = $"Property {Guid.NewGuid():N}"
-        });
-        Assert.Equal(HttpStatusCode.Created, property.StatusCode);
-        var propertyId = (await property.Content.ReadFromJsonAsync<ApiResponse<PropertyResponse>>())!.Data!.Id;
-
-        var room = await _client.PostAsJsonAsync("/api/rooms", new CreateRoomRequest
-        {
-            PropertyId = propertyId,
-            RoomNumber = "101",
-            MonthlyRent = 3_000_000,
-            DepositAmount = 2_000_000
-        }, JsonOptions);
-        Assert.Equal(HttpStatusCode.Created, room.StatusCode);
-        return (await room.Content.ReadFromJsonAsync<ApiResponse<RoomResponse>>(JsonOptions))!.Data!.Id;
+        var propertyId = await _client.CreatePropertyAsync(organizationId, $"Property {Guid.NewGuid():N}");
+        return await _client.CreateRoomAsync(propertyId, "101");
     }
 
     private async Task<Guid> CreateLeaseAsync(Guid roomId, Guid tenantUserId)
@@ -241,7 +219,7 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task Create_WithInactivePlatformRole_Returns400()
     {
-        var role = new Role { Name = "Retired", Slug = "retired", Scope = RoleScope.Platform, IsActive = false, CreatedBy = SentinelActors.System };
+        var role = TestEntities.New<Role>(new { Name = "Retired", Slug = "retired", Scope = RoleScope.Platform, IsActive = false, CreatedBy = SentinelActors.System });
         using (var scope = factory.Services.CreateScope())
         {
             var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -302,7 +280,7 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
         var body = (await response.Content.ReadFromJsonAsync<ApiResponse<PagedResult<UserResponse>>>())?.Data;
         Assert.NotNull(body);
         Assert.Single(body!.Items);
-        Assert.Equal(ActorEmail, body.Items[0].Email);
+        Assert.Equal(TestAuth.AdminEmail, body.Items[0].Email);
     }
 
     [Fact]
@@ -568,6 +546,28 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
+    public async Task Update_EmailOfAVerifiedUser_DropsTheVerificationAndMailsTheNewAddress()
+    {
+        using (var scope = factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var actor = await context.Users.SingleAsync(u => u.Id == _actorId);
+            actor.VerifyEmail(DateTimeOffset.UtcNow);
+            await context.SaveChangesAsync();
+        }
+
+        var response = await _client.PatchAsJsonAsync($"/api/users/{_actorId}", new UpdateUserRequest { Email = "changed@test.com" });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = (await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())?.Data;
+        Assert.Equal("changed@test.com", updated!.Email);
+        Assert.Null(updated.EmailVerifiedAt);
+        await factory.RunBackgroundJobsAsync();
+        var mail = Assert.Single(factory.Email.Sent, m => m.To == "changed@test.com");
+        Assert.Equal(EmailVerificationTemplates.ConfirmationSubject, mail.Subject);
+    }
+
+    [Fact]
     public async Task Update_EmailAlreadyUsedByAnotherUser_Returns409()
     {
         var firstResponse = await _client.PostAsJsonAsync("/api/users", ValidCreateRequest("first@test.com") with { Phone = "0911111117" });
@@ -635,6 +635,7 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
         var updated = (await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())?.Data;
         Assert.Equal("Only Name Changed", updated!.FullName);
         Assert.Equal(created.Email, updated.Email);
+        Assert.Equal(created.Phone, updated.Phone);
         Assert.Equal(created.IsActive, updated.IsActive);
     }
 
@@ -644,6 +645,75 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
         var response = await _client.DeleteAsync($"/api/users/{Guid.NewGuid()}");
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task DeleteOrDeactivate_OwnAccount_Returns409()
+    {
+        var delete = await _client.DeleteAsync($"/api/users/{_actorId}");
+        var deactivate = await _client.PatchAsJsonAsync($"/api/users/{_actorId}", new { isActive = false });
+
+        Assert.Equal(HttpStatusCode.Conflict, delete.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, deactivate.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await _client.GetAsync("/api/auth/me")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Deactivate_EndsTheSessionsForGood_EvenAfterReactivation()
+    {
+        var user = await CreateUserAsync(ValidCreateRequest());
+        var client = factory.CreateClient();
+        var login = await client.PostAsJsonAsync("/api/auth/login",
+            new LoginRequest { Identifier = user.Email!, Password = "password123" });
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+
+        foreach (var isActive in new[] { false, true })
+        {
+            var update = await _client.PatchAsJsonAsync($"/api/users/{user.Id}", new { isActive });
+            Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+        }
+
+        var refresh = await client.PostAsync("/api/auth/refresh-token", null);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, refresh.StatusCode);
+        using var scope = factory.Services.CreateScope();
+        var token = await scope.ServiceProvider.GetRequiredService<AppDbContext>().RefreshTokens.SingleAsync(t => t.UserId == user.Id);
+        Assert.Equal(RevokedReason.AccountDeactivated, token.RevokedReason);
+    }
+
+    [Fact]
+    public async Task Delete_OrganizationOwner_Returns409()
+    {
+        var owner = await CreateUserAsync(ValidCreateRequest("owner@test.com"));
+        var organization = await _client.PostAsJsonAsync("/api/organizations", new { name = "Owned", ownerId = owner.Id });
+        Assert.Equal(HttpStatusCode.Created, organization.StatusCode);
+
+        var response = await _client.DeleteAsync($"/api/users/{owner.Id}");
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Delete_TenantOfOpenLease_Returns409UntilTheLeaseIsGone()
+    {
+        var tenant = await CreateUserAsync(ValidCreateRequest("tenant@test.com"));
+        var leaseId = await CreateLeaseAsync(await CreateRoomAsync(await CreateOrganizationAsync("Alpha")), tenant.Id);
+
+        Assert.Equal(HttpStatusCode.Conflict, (await _client.DeleteAsync($"/api/users/{tenant.Id}")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.DeleteAsync($"/api/leases/{leaseId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _client.DeleteAsync($"/api/users/{tenant.Id}")).StatusCode);
+    }
+
+    private async Task<HttpClient> CreateClientOfSecondAdminAsync()
+    {
+        var admin = await CreateUserAsync(ValidCreateRequest("admin-2@test.com") with
+        {
+            PlatformRoleId = await GetRoleIdAsync(RoleSlugs.PlatformAdmin)
+        });
+        var client = factory.CreateClient();
+        await client.LoginAsync(admin.Email!);
+        return client;
     }
 
     [Fact]
@@ -704,6 +774,7 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
         var updated = (await updateResponse.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())?.Data;
 
         Assert.Equal("Updated Name", updated!.FullName);
+        Assert.Equal("0911111111", updated.Phone);
         Assert.False(updated.IsActive);
 
         var deleteResponse = await _client.DeleteAsync($"/api/users/{created.Id}");
@@ -757,8 +828,9 @@ public class UsersControllerIntegrationTests(PostgresApiFactory factory)
     public async Task Delete_UserWithAvatar_KeepsAvatarAndItsFileForRestore()
     {
         await UpdateActorAvatarAsync();
+        var otherAdmin = await CreateClientOfSecondAdminAsync();
 
-        var response = await _client.DeleteAsync($"/api/users/{_actorId}");
+        var response = await otherAdmin.DeleteAsync($"/api/users/{_actorId}");
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         var row = Assert.Single(await GetAvatarRowsAsync(_actorId));

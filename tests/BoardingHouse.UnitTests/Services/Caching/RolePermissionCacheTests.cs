@@ -106,6 +106,33 @@ public class RolePermissionCacheTests
     }
 
     [Fact]
+    public async Task GetAsync_EntryWithoutAnAction_ReturnsNullAndEvictsEntry()
+    {
+        var roleId = Guid.NewGuid();
+        _cache.Setup(c => c.GetAsync($"role-permissions:{roleId}", It.IsAny<CancellationToken>()))
+            .ReturnsAsync("""[["user"]]"""u8.ToArray());
+
+        Assert.Null(await CreateSut().GetAsync(roleId));
+        _cache.Verify(c => c.RemoveAsync($"role-permissions:{roleId}", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task RedisUnavailable_NothingThrows()
+    {
+        var unavailable = new InvalidOperationException("redis unavailable");
+        _cache.Setup(c => c.GetAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ThrowsAsync(unavailable);
+        _cache.Setup(c => c.RemoveAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ThrowsAsync(unavailable);
+        _cache.Setup(c => c.SetAsync(
+                It.IsAny<string>(), It.IsAny<byte[]>(), It.IsAny<DistributedCacheEntryOptions>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(unavailable);
+        var sut = CreateSut();
+
+        await sut.SetAsync(Guid.NewGuid(), [("user", "read")]);
+        Assert.Null(await sut.GetAsync(Guid.NewGuid()));
+        await sut.InvalidateAsync(Guid.NewGuid());
+    }
+
+    [Fact]
     public async Task SetAsync_UsesConfiguredTtl()
     {
         DistributedCacheEntryOptions? capturedOptions = null;

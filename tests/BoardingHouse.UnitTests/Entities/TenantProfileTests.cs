@@ -1,6 +1,5 @@
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Identity;
 
 namespace BoardingHouse.UnitTests.Entities;
 
@@ -74,7 +73,7 @@ public class TenantProfileTests
     {
         var details = new TenantProfileDetails(
             IdentityType.Passport, "P123", new DateOnly(2020, 1, 1), "Hanoi", new DateOnly(2030, 1, 1),
-            new DateOnly(1995, 5, 5), Gender.Female, "Address", "Contact", "0900000000");
+            new DateOnly(1995, 5, 5), Gender.Female, "Address", "Contact", PhoneNumber.Create("0900000000"));
 
         Assert.Equal(details, TenantProfile.Create(Guid.NewGuid(), details, Guid.NewGuid()).Details);
     }

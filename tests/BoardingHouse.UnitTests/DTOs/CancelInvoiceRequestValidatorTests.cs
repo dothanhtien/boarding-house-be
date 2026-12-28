@@ -1,6 +1,6 @@
 using FluentValidation.TestHelper;
 using BoardingHouse.Application.DTOs.Invoices;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Invoicing;
 
 namespace BoardingHouse.UnitTests.DTOs;
 

@@ -1,7 +1,7 @@
 using BoardingHouse.Application.DTOs.RoomAssetConditionHistories;
 using BoardingHouse.Application.DTOs.Rooms;
 using BoardingHouse.Application.Services.Storage;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Properties;
 
 namespace BoardingHouse.Application.Mappings;
 

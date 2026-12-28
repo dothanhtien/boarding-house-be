@@ -5,8 +5,10 @@ using BoardingHouse.Application.DTOs.TenantPortal;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Services.Storage;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Invoicing;
+using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Media;
+using BoardingHouse.Domain.Utilities;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Infrastructure.Persistence.Listing;
 
@@ -14,15 +16,6 @@ namespace BoardingHouse.Infrastructure.Queries;
 
 public class TenantPortalQueries(AppDbContext context, IStorageProvider storageProvider) : ITenantPortalQueries
 {
-
-    private sealed class Stay
-    {
-        public Guid LeaseId { get; init; }
-        public LeaseStatus LeaseStatus { get; init; }
-        public DateOnly From { get; init; }
-        public DateOnly? To { get; init; }
-    }
-
     public async Task<TenancyResponse> GetTenancyAsync(Guid userId, DateOnly today, CancellationToken cancellationToken = default)
     {
         var stays = StaysOf(userId);
@@ -92,7 +85,7 @@ public class TenantPortalQueries(AppDbContext context, IStorageProvider storageP
         {
             Tenants = tenants,
             UtilityServices = services
-                .Where(s => s.IsBillable)
+                .Where(s => s.IsBillable(s.Service!))
                 .Select(s => new MyLeaseUtilityServiceResponse
                 {
                     ServiceId = s.ServiceId,
@@ -100,7 +93,7 @@ public class TenantPortalQueries(AppDbContext context, IStorageProvider storageP
                     Type = s.Service.Type,
                     BillingMethod = s.Service.BillingMethod,
                     Unit = s.Service.Unit,
-                    UnitPrice = s.EffectiveUnitPrice,
+                    UnitPrice = s.EffectiveUnitPrice(s.Service),
                     Quantity = s.Quantity
                 })
                 .ToList()
@@ -176,8 +169,11 @@ public class TenantPortalQueries(AppDbContext context, IStorageProvider storageP
             .IgnoreQueryFilters()
             .Where(r => r.BilledLeaseId == leaseId
                 && r.DeletedAt == null
-                && stays.Any(s => s.From < EF.Property<DateOnly>(r, nameof(UtilityReading.ReadingMonth)).AddMonths(1)
-                    && (s.To == null || s.To >= EF.Property<DateOnly>(r, nameof(UtilityReading.ReadingMonth)))));
+                && (r.Type == UtilityReadingType.Periodic
+                    ? stays.Any(s => s.From < EF.Property<DateOnly>(r, nameof(UtilityReading.ReadingMonth)).AddMonths(1)
+                        && (s.BilledTo == null || s.BilledTo >= EF.Property<DateOnly>(r, nameof(UtilityReading.ReadingMonth))))
+                    : stays.Any(s => s.From < r.ReadOn.AddDays(1 - r.ReadOn.Day).AddMonths(1)
+                        && (s.BilledTo == null || s.BilledTo >= r.ReadOn.AddDays(1 - r.ReadOn.Day)))));
 
         if (query.ServiceId is not null)
         {
@@ -187,18 +183,19 @@ public class TenantPortalQueries(AppDbContext context, IStorageProvider storageP
         if (query.From is { } from)
         {
             var fromMonth = BillingMonth.FromFirstDay(from);
-            readings = readings.Where(r => r.ReadingMonth >= fromMonth);
+            readings = readings.Where(r => r.Type == UtilityReadingType.Periodic ? r.ReadingMonth >= fromMonth : r.ReadOn >= from);
         }
 
         if (query.To is { } to)
         {
             var toMonth = BillingMonth.FromFirstDay(to);
-            readings = readings.Where(r => r.ReadingMonth <= toMonth);
+            var lastDay = toMonth.LastDay;
+            readings = readings.Where(r => r.Type == UtilityReadingType.Periodic ? r.ReadingMonth <= toMonth : r.ReadOn <= lastDay);
         }
 
         var page = await readings.ToPagedResultAsync(
             query,
-            r => r.ReadingMonth,
+            r => r.ReadOn,
             SortOrder.Desc,
             q => q
                 .LeftJoin(images, r => r.Id, m => m.EntityId, (r, m) => new { Reading = r, Media = m })
@@ -211,7 +208,8 @@ public class TenantPortalQueries(AppDbContext context, IStorageProvider storageP
                         ServiceName = x.Reading.Service!.Name,
                         Unit = x.Reading.Service.Unit,
                         ReadOn = x.Reading.ReadOn,
-                        ReadingMonth = x.Reading.ReadingMonth.FirstDay,
+                        Type = x.Reading.Type,
+                        ReadingMonth = x.Reading.ReadingMonth == null ? null : x.Reading.ReadingMonth.Value.FirstDay,
                         PreviousValue = x.Reading.PreviousValue,
                         CurrentValue = x.Reading.CurrentValue,
                         Consumption = x.Reading.Consumption,
@@ -283,20 +281,8 @@ public class TenantPortalQueries(AppDbContext context, IStorageProvider storageP
             cancellationToken);
     }
 
-    private IQueryable<Stay> StaysOf(Guid userId) =>
-        context.LeaseTenants
-            .IgnoreQueryFilters()
-            .Where(t => t.UserId == userId
-                && t.DeletedAt == null
-                && t.Lease!.DeletedAt == null
-                && t.Lease.Status != LeaseStatus.Draft)
-            .Select(t => new Stay
-            {
-                LeaseId = t.LeaseId,
-                LeaseStatus = t.Lease!.Status,
-                From = t.JoinedDate ?? t.Lease.StartDate,
-                To = t.LeftDate
-            });
+    private IQueryable<TenantStays.Stay> StaysOf(Guid userId) =>
+        TenantStays.Stays(context).Where(s => s.UserId == userId);
 
     private IQueryable<Lease> VisibleLeases(Guid userId)
     {
@@ -331,16 +317,7 @@ public class TenantPortalQueries(AppDbContext context, IStorageProvider storageP
             .ToList()
     };
 
-    private IQueryable<Invoice> VisibleInvoices(Guid userId)
-    {
-        var stays = StaysOf(userId);
-        return context.Invoices
-            .IgnoreQueryFilters()
-            .Where(i => i.DeletedAt == null
-                && stays.Any(s => s.LeaseId == i.LeaseId
-                    && s.From < EF.Property<DateOnly>(i, nameof(Invoice.BillingMonth)).AddMonths(1)
-                    && (s.To == null || s.To >= EF.Property<DateOnly>(i, nameof(Invoice.BillingMonth)))));
-    }
+    private IQueryable<Invoice> VisibleInvoices(Guid userId) => TenantStays.InvoicesVisibleTo(context, userId);
 
     private static readonly Expression<Func<Invoice, MyInvoiceResponse>> ToMyInvoice = i => new MyInvoiceResponse
     {

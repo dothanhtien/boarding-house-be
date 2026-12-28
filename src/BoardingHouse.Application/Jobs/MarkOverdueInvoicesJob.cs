@@ -2,15 +2,14 @@ using BoardingHouse.Application.Common.CurrentUser;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Invoicing;
 
 namespace BoardingHouse.Application.Jobs;
 
 /// <summary>
 /// Moves every <c>PENDING</c> / <c>PARTIAL</c> invoice whose <c>DueDate</c> is before today (UTC) to <c>OVERDUE</c>
-/// and adds its late fee once (<c>Invoice.RefreshStatus</c>). Scheduled daily by <c>RecurringJobRegistry</c>
-/// (Infrastructure); safe to re-run — each invoice is re-checked under its lock and handled in its own transaction,
-/// so one failure doesn't stop the batch.
+/// and adds its late fee once (<c>Invoice.RefreshStatus</c>). Safe to re-run: each invoice is re-checked under its lock
+/// and handled in its own transaction, so one failure doesn't stop the batch.
 /// </summary>
 public class MarkOverdueInvoicesJob(
     IInvoiceRepository invoiceRepository,

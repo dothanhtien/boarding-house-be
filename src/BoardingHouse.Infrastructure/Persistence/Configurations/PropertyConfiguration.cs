@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Infrastructure.Persistence.Converters;
+using BoardingHouse.Domain.Properties;
 
 namespace BoardingHouse.Infrastructure.Persistence.Configurations;
 
@@ -24,11 +23,7 @@ public class PropertyConfiguration : IEntityTypeConfiguration<Property>
 
         builder.Property(p => p.Ward).HasMaxLength(100);
 
-        builder.Property(p => p.LateFeeType)
-            .HasConversion(LateFeeTypeDbValueConverter.Instance)
-            .HasMaxLength(20);
-
-        builder.Property(p => p.LateFeeValue).HasColumnType("decimal(18,2)");
+        LateFeePolicyMapping.Configure(builder);
 
         builder.HasOne(p => p.Organization)
             .WithMany()

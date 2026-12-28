@@ -1,27 +1,21 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using BoardingHouse.Api.Common;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.Listing;
-using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Invoices;
 using BoardingHouse.Application.DTOs.Leases;
 using BoardingHouse.Application.DTOs.Organizations;
 using BoardingHouse.Application.DTOs.Payments;
-using BoardingHouse.Application.DTOs.Properties;
-using BoardingHouse.Application.DTOs.Rooms;
-using BoardingHouse.Application.DTOs.Users;
+using BoardingHouse.Application.Jobs;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Invoicing;
+using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Domain.Payments;
 using BoardingHouse.Infrastructure.Persistence;
-using BoardingHouse.Infrastructure.Persistence.Seed;
 using BoardingHouse.IntegrationTests.Fixtures;
+using static BoardingHouse.IntegrationTests.Fixtures.TestJson;
 
 namespace BoardingHouse.IntegrationTests.Controllers;
 
@@ -29,14 +23,6 @@ public class PaymentsControllerIntegrationTests(PostgresApiFactory factory)
     : IClassFixture<PostgresApiFactory>, IAsyncLifetime
 {
     private readonly HttpClient _client = factory.CreateClient();
-
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
-    {
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
-    };
-
-    private const string ActorEmail = "payment-actor@test.com";
-    private const string Password = "password123";
 
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
     private static DateOnly CurrentMonth => BillingMonth.Of(Today).FirstDay;
@@ -50,97 +36,19 @@ public class PaymentsControllerIntegrationTests(PostgresApiFactory factory)
     public async Task InitializeAsync()
     {
         await factory.ResetAsync();
-        await AuthenticateAsync();
-        _organizationId = await CreateOrganizationAsync("Payment Org");
-        _propertyId = await CreatePropertyAsync(_organizationId, "Payment Property");
+        _actorId = await factory.LoginAsPlatformAdminAsync(_client);
+        _organizationId = await _client.CreateOrganizationAsync("Payment Org", _actorId);
+        _propertyId = await _client.CreatePropertyAsync(_organizationId, "Payment Property");
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
-
-    private static string ExtractAccessTokenCookie(HttpResponseMessage response)
-    {
-        var setCookieHeader = response.Headers.GetValues("Set-Cookie")
-            .Single(h => h.StartsWith("accessToken=", StringComparison.Ordinal));
-
-        return setCookieHeader.Split(';')[0]["accessToken=".Length..];
-    }
-
-    private async Task AuthenticateAsync()
-    {
-        var registerResponse = await _client.PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = ActorEmail,
-            Phone = "0900000094",
-            Password = Password,
-            PasswordConfirmation = Password,
-            FullName = "Payment Actor"
-        });
-        var actor = (await registerResponse.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!;
-
-        await factory.GrantPlatformAdminRoleAsync(actor.Id);
-
-        var loginResponse = await _client.PostAsJsonAsync("/api/auth/login", new LoginRequest { Identifier = ActorEmail, Password = Password });
-        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
-        _actorId = actor.Id;
-    }
-
-    private async Task<HttpClient> LoginAsync(string email)
-    {
-        var client = factory.CreateClient();
-        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest { Identifier = email, Password = Password });
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
-        return client;
-    }
-
-    private async Task<(Guid UserId, string Email)> RegisterUserAsync(string fullName)
-    {
-        var email = $"user-{Guid.NewGuid():N}@test.com";
-        var response = await factory.CreateClient().PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = email,
-            Phone = $"09{Random.Shared.Next(10000000, 99999999)}",
-            Password = Password,
-            PasswordConfirmation = Password,
-            FullName = fullName
-        });
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var user = (await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())!.Data!;
-        return (user.Id, email);
-    }
-
-    private async Task<Guid> CreateOrganizationAsync(string name)
-    {
-        var response = await _client.PostAsJsonAsync("/api/organizations", new CreateOrganizationRequest { Name = name, OwnerId = _actorId });
-        return (await response.Content.ReadFromJsonAsync<ApiResponse<OrganizationResponse>>())!.Data!.Id;
-    }
-
-    private async Task<Guid> CreatePropertyAsync(Guid organizationId, string name)
-    {
-        var response = await _client.PostAsJsonAsync("/api/properties", new CreatePropertyRequest { OrganizationId = organizationId, Name = name });
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<ApiResponse<PropertyResponse>>())!.Data!.Id;
-    }
-
-    private async Task<Guid> CreateRoomAsync(Guid propertyId, string roomNumber)
-    {
-        var response = await _client.PostAsJsonAsync("/api/rooms", new CreateRoomRequest
-        {
-            PropertyId = propertyId,
-            RoomNumber = roomNumber,
-            MonthlyRent = 3_000_000,
-            DepositAmount = 2_000_000,
-            Capacity = 3
-        }, JsonOptions);
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<ApiResponse<RoomResponse>>(JsonOptions))!.Data!.Id;
-    }
 
     // Rent 3,000,000 for the current month, no deposit, no VAT: PENDING. A new room + active lease each time.
     // Created due today, then moved 30 days ahead so a run across UTC midnight cannot make the refresh mark it OVERDUE.
     private async Task<(InvoiceDetailResponse Invoice, Guid TenantId)> CreateInvoiceAsync(Guid? propertyId = null)
     {
-        var roomId = await CreateRoomAsync(propertyId ?? _propertyId, $"{101 + _roomCount++}");
-        var (tenantId, _) = await RegisterUserAsync("Payment Tenant");
+        var roomId = await _client.CreateRoomAsync(propertyId ?? _propertyId, $"{101 + _roomCount++}");
+        var (tenantId, _) = await factory.RegisterUserAsync("Payment Tenant");
 
         var leaseResponse = await _client.PostAsJsonAsync("/api/leases", new CreateLeaseRequest
         {
@@ -168,77 +76,7 @@ public class PaymentsControllerIntegrationTests(PostgresApiFactory factory)
         return (invoice with { DueDate = dueDate }, tenantId);
     }
 
-    private async Task<HttpClient> CreateOrganizationMemberClientAsync(Guid organizationId, string roleSlug = RoleSlugs.OrganizationStaff)
-    {
-        var (memberId, email) = await RegisterUserAsync("Organization Member");
-
-        using (var scope = factory.Services.CreateScope())
-        {
-            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await RbacSeeder.SeedAsync(context);
-
-            var role = await context.Roles.SingleAsync(r => r.Slug == roleSlug);
-            context.OrganizationMembers.Add(OrganizationMember.Create(organizationId, memberId, role, SentinelActors.System));
-            await context.SaveChangesAsync();
-        }
-
-        return await LoginAsync(email);
-    }
-
     // Admin of a brand-new organization: holds every payment permission, but not in _organizationId
-    private async Task<HttpClient> CreateOtherOrganizationMemberClientAsync()
-    {
-        var (memberId, email) = await RegisterUserAsync("Other Org Member");
-
-        using (var scope = factory.Services.CreateScope())
-        {
-            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await RbacSeeder.SeedAsync(context);
-
-            var organization = TestEntities.New<Organization>(new { Name = $"Other Org {Guid.NewGuid()}", CreatedBy = SentinelActors.System });
-            context.Organizations.Add(organization);
-            await context.SaveChangesAsync();
-
-            var role = await context.Roles.SingleAsync(r => r.Slug == RoleSlugs.OrganizationAdmin);
-            context.OrganizationMembers.Add(OrganizationMember.Create(organization.Id, memberId, role, SentinelActors.System));
-            await context.SaveChangesAsync();
-        }
-
-        return await LoginAsync(email);
-    }
-
-    private async Task<HttpClient> CreatePlatformStaffClientAsync()
-    {
-        var (userId, email) = await RegisterUserAsync("Platform Staff");
-
-        using (var scope = factory.Services.CreateScope())
-        {
-            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await RbacSeeder.SeedAsync(context);
-
-            var role = await context.Roles.SingleAsync(r => r.Slug == RoleSlugs.PlatformStaff);
-            context.UserRoles.Add(UserRole.Create(userId, role, SentinelActors.System));
-            await context.SaveChangesAsync();
-        }
-
-        return await LoginAsync(email);
-    }
-
-    private static async Task<T> ReadDataAsync<T>(HttpResponseMessage response) =>
-        (await response.Content.ReadFromJsonAsync<ApiResponse<T>>(JsonOptions))!.Data!;
-
-    private static async Task<string?> ReadTitleAsync(HttpResponseMessage response)
-    {
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        return document.RootElement.GetProperty("title").GetString();
-    }
-
-    private static async Task<JsonElement> ReadErrorsAsync(HttpResponseMessage response)
-    {
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        return document.RootElement.GetProperty("errors").Clone();
-    }
-
     private static RecordPaymentRequest Cash(decimal amount, bool confirm = false) => new()
     {
         Amount = amount,
@@ -477,7 +315,7 @@ public class PaymentsControllerIntegrationTests(PostgresApiFactory factory)
     public async Task Record_PayerWhoIsNotATenantOfTheLease_ReturnsBadRequest()
     {
         var (invoice, _) = await CreateInvoiceAsync();
-        var (strangerId, _) = await RegisterUserAsync("Stranger");
+        var (strangerId, _) = await factory.RegisterUserAsync("Stranger");
 
         var response = await RecordAsync(invoice.Id, Cash(1_000_000) with { PayerUserId = strangerId });
 
@@ -511,18 +349,19 @@ public class PaymentsControllerIntegrationTests(PostgresApiFactory factory)
     public async Task Record_InvoiceOfAnotherOrganization_ReturnsNotFound()
     {
         var (invoice, _) = await CreateInvoiceAsync();
-        var otherClient = await CreateOtherOrganizationMemberClientAsync();
+        var (otherClient, _) = await factory.CreateOtherOrganizationMemberClientAsync();
 
         var response = await RecordAsync(invoice.Id, Cash(1_000_000), otherClient);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Empty(await GetByInvoiceOkAsync(invoice.Id));
     }
 
     [Fact]
     public async Task Record_PlatformStaff_ReturnsForbidden()
     {
         var (invoice, _) = await CreateInvoiceAsync();
-        var staffClient = await CreatePlatformStaffClientAsync();
+        var staffClient = await factory.CreatePlatformStaffClientAsync();
 
         var response = await RecordAsync(invoice.Id, Cash(1_000_000), staffClient);
 
@@ -535,7 +374,7 @@ public class PaymentsControllerIntegrationTests(PostgresApiFactory factory)
     {
         var (invoice, _) = await CreateInvoiceAsync();
         var payment = await RecordOkAsync(invoice.Id, Cash(1_000_000));
-        var staffClient = await CreatePlatformStaffClientAsync();
+        var staffClient = await factory.CreatePlatformStaffClientAsync();
 
         var response = await ConfirmAsync(payment.Id, staffClient);
 
@@ -548,7 +387,7 @@ public class PaymentsControllerIntegrationTests(PostgresApiFactory factory)
     public async Task Record_OrganizationStaffWithConfirm_ConfirmsThePayment()
     {
         var (invoice, _) = await CreateInvoiceAsync();
-        var staffClient = await CreateOrganizationMemberClientAsync(_organizationId);
+        var staffClient = await factory.CreateOrganizationMemberClientAsync(_organizationId);
 
         var payment = await RecordOkAsync(invoice.Id, Cash(1_000_000, confirm: true), staffClient);
 
@@ -582,7 +421,7 @@ public class PaymentsControllerIntegrationTests(PostgresApiFactory factory)
     {
         var (invoice, _) = await CreateInvoiceAsync();
         var payment = await RecordOkAsync(invoice.Id, Cash(1_000_000));
-        var otherClient = await CreateOtherOrganizationMemberClientAsync();
+        var (otherClient, _) = await factory.CreateOtherOrganizationMemberClientAsync();
 
         var response = await GetPaymentAsync(payment.Id, otherClient);
 
@@ -594,7 +433,7 @@ public class PaymentsControllerIntegrationTests(PostgresApiFactory factory)
     {
         var (invoice, _) = await CreateInvoiceAsync();
         var payment = await RecordOkAsync(invoice.Id, Cash(1_000_000));
-        var staffClient = await CreatePlatformStaffClientAsync();
+        var staffClient = await factory.CreatePlatformStaffClientAsync();
 
         var response = await GetPaymentAsync(payment.Id, staffClient);
 
@@ -727,7 +566,7 @@ public class PaymentsControllerIntegrationTests(PostgresApiFactory factory)
     {
         var (invoice, _) = await CreateInvoiceAsync();
         var payment = await RecordOkAsync(invoice.Id, Cash(1_000_000));
-        var otherClient = await CreateOtherOrganizationMemberClientAsync();
+        var (otherClient, _) = await factory.CreateOtherOrganizationMemberClientAsync();
 
         var response = await ConfirmAsync(payment.Id, otherClient);
 
@@ -740,7 +579,7 @@ public class PaymentsControllerIntegrationTests(PostgresApiFactory factory)
     {
         var (invoice, _) = await CreateInvoiceAsync();
         var payment = await RecordOkAsync(invoice.Id, Cash(1_000_000));
-        var staffClient = await CreateOrganizationMemberClientAsync(_organizationId);
+        var staffClient = await factory.CreateOrganizationMemberClientAsync(_organizationId);
 
         var response = await ConfirmAsync(payment.Id, staffClient);
 
@@ -782,6 +621,60 @@ public class PaymentsControllerIntegrationTests(PostgresApiFactory factory)
         var after = await GetInvoiceOkAsync(invoice.Id);
         Assert.Equal(0, after.PaidAmount);
         Assert.Equal(InvoiceStatus.Overdue, after.Status);
+    }
+
+    [Fact]
+    public async Task Confirm_PaidOnTheDueDateAfterTheLateFeeWasCharged_SettlesTheInvoiceWithoutTheFee()
+    {
+        var (invoice, _) = await CreateInvoiceAsync();
+        await SetLateFeeAsync(10);
+        var dueDate = Today.AddDays(-2);
+        var paidAt = new DateTimeOffset(dueDate.ToDateTime(new TimeOnly(9, 0)), TimeSpan.Zero);
+        var payment = await RecordOkAsync(invoice.Id, Cash(3_000_000) with { PaymentDate = paidAt });
+        await SetDueDateAsync(invoice.Id, dueDate);
+        using (var scope = factory.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<MarkOverdueInvoicesJob>().RunAsync();
+        }
+        Assert.Equal(300_000, (await GetInvoiceOkAsync(invoice.Id)).LateFeeAmount);
+
+        var response = await _client.PostAsync($"/api/payments/{payment.Id}/confirm", null);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var after = await GetInvoiceOkAsync(invoice.Id);
+        Assert.Equal((InvoiceStatus.Paid, 0m, 3_000_000m), (after.Status, after.LateFeeAmount, after.TotalAmount));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ConfirmAndVoid_OnTimeAndLatePayments_KeepTheFeeOnWhatWasUnpaidAfterTheDueDate(bool lateFirst)
+    {
+        var (invoice, _) = await CreateInvoiceAsync();
+        await SetLateFeeAsync(10);
+        var dueDate = Today.AddDays(-2);
+        // The last moment of the due date still counts as on time
+        var paidAt = new DateTimeOffset(dueDate.ToDateTime(new TimeOnly(23, 59, 59)), TimeSpan.Zero);
+        var onTime = await RecordOkAsync(invoice.Id, Cash(1_000_000) with { PaymentDate = paidAt });
+        var late = await RecordOkAsync(invoice.Id, Cash(1_500_000));
+        await SetDueDateAsync(invoice.Id, dueDate);
+
+        await ConfirmOkAsync(lateFirst ? late.Id : onTime.Id);
+        await ConfirmOkAsync(lateFirst ? onTime.Id : late.Id);
+        Assert.Equal(200_000, (await GetInvoiceOkAsync(invoice.Id)).LateFeeAmount);
+
+        await VoidOkAsync(onTime.Id);
+        var after = await GetInvoiceOkAsync(invoice.Id);
+        Assert.Equal((InvoiceStatus.Overdue, 300_000m, 1_500_000m), (after.Status, after.LateFeeAmount, after.PaidAmount));
+    }
+
+    private async Task SetLateFeeAsync(decimal percent)
+    {
+        var response = await _client.PatchAsJsonAsync(
+            $"/api/organizations/{_organizationId}/settings",
+            new UpdateOrganizationSettingsRequest { LateFeeType = LateFeeType.Percent, LateFeeValue = percent },
+            JsonOptions);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     [Fact]
@@ -843,7 +736,7 @@ public class PaymentsControllerIntegrationTests(PostgresApiFactory factory)
     {
         var (invoice, _) = await CreateInvoiceAsync();
         var payment = await RecordOkAsync(invoice.Id, Cash(1_000_000, confirm: true));
-        var staffClient = await CreateOrganizationMemberClientAsync(_organizationId);
+        var staffClient = await factory.CreateOrganizationMemberClientAsync(_organizationId);
 
         var response = await VoidAsync(payment.Id, client: staffClient);
 
@@ -856,7 +749,7 @@ public class PaymentsControllerIntegrationTests(PostgresApiFactory factory)
     {
         var (invoice, _) = await CreateInvoiceAsync();
         var payment = await RecordOkAsync(invoice.Id, Cash(1_000_000, confirm: true));
-        var adminClient = await CreateOrganizationMemberClientAsync(_organizationId, RoleSlugs.OrganizationAdmin);
+        var adminClient = await factory.CreateOrganizationMemberClientAsync(_organizationId, RoleSlugs.OrganizationAdmin);
 
         var response = await VoidAsync(payment.Id, client: adminClient);
 
@@ -868,11 +761,12 @@ public class PaymentsControllerIntegrationTests(PostgresApiFactory factory)
     {
         var (invoice, _) = await CreateInvoiceAsync();
         var payment = await RecordOkAsync(invoice.Id, Cash(1_000_000, confirm: true));
-        var otherClient = await CreateOtherOrganizationMemberClientAsync();
+        var (otherClient, _) = await factory.CreateOtherOrganizationMemberClientAsync();
 
         var response = await VoidAsync(payment.Id, client: otherClient);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(PaymentStatus.Confirmed, (await GetPaymentOkAsync(payment.Id)).Status);
     }
 
     // A wrong payment is voided and recorded again: the voided amount is free for the new one
@@ -907,7 +801,7 @@ public class PaymentsControllerIntegrationTests(PostgresApiFactory factory)
     {
         var (invoice, _) = await CreateInvoiceAsync();
         var payment = await RecordOkAsync(invoice.Id, Cash(1_000_000, confirm: true));
-        var staffClient = await CreatePlatformStaffClientAsync();
+        var staffClient = await factory.CreatePlatformStaffClientAsync();
 
         var response = await VoidAsync(payment.Id, client: staffClient);
 
@@ -1004,7 +898,7 @@ public class PaymentsControllerIntegrationTests(PostgresApiFactory factory)
     {
         var (invoice, _) = await CreateInvoiceAsync();
         await RecordOkAsync(invoice.Id, Cash(1_000_000));
-        var otherClient = await CreateOtherOrganizationMemberClientAsync();
+        var (otherClient, _) = await factory.CreateOtherOrganizationMemberClientAsync();
 
         var response = await GetByInvoiceAsync(invoice.Id, otherClient);
 
@@ -1016,7 +910,7 @@ public class PaymentsControllerIntegrationTests(PostgresApiFactory factory)
     {
         var (invoice, _) = await CreateInvoiceAsync();
         var payment = await RecordOkAsync(invoice.Id, Cash(1_000_000));
-        var staffClient = await CreatePlatformStaffClientAsync();
+        var staffClient = await factory.CreatePlatformStaffClientAsync();
 
         var response = await GetByInvoiceAsync(invoice.Id, staffClient);
 
@@ -1054,7 +948,8 @@ public class PaymentsControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetAll_FiltersByStatusMethodAndDates()
     {
-        // One "today" for the payment dates and the filter bounds: a run across UTC midnight cannot shift one but not the other
+        // One "today" for the payment dates and the filter bounds: a run across UTC midnight cannot shift one but not
+        // the other
         var today = Today;
         var (invoice, _) = await CreateInvoiceAsync();
         var cash = await RecordOkAsync(invoice.Id, Cash(500_000, confirm: true) with { PaymentDate = NoonUtc(today.AddDays(-10)) });
@@ -1075,7 +970,7 @@ public class PaymentsControllerIntegrationTests(PostgresApiFactory factory)
     public async Task GetAll_FiltersByPropertyAndSearch()
     {
         var (invoice, _) = await CreateInvoiceAsync();
-        var secondPropertyId = await CreatePropertyAsync(_organizationId, "Second Payment Property");
+        var secondPropertyId = await _client.CreatePropertyAsync(_organizationId, "Second Payment Property");
         var (secondInvoice, _) = await CreateInvoiceAsync(secondPropertyId);
         var first = await RecordOkAsync(invoice.Id, Cash(500_000) with { TransactionReference = "FT-ALPHA-01" });
         var second = await RecordOkAsync(secondInvoice.Id, Cash(700_000));
@@ -1092,11 +987,11 @@ public class PaymentsControllerIntegrationTests(PostgresApiFactory factory)
     {
         var (invoice, _) = await CreateInvoiceAsync();
         var own = await RecordOkAsync(invoice.Id, Cash(1_000));
-        var otherOrganizationId = await CreateOrganizationAsync("Other Payment Org");
-        var otherPropertyId = await CreatePropertyAsync(otherOrganizationId, "Other Payment Property");
+        var otherOrganizationId = await _client.CreateOrganizationAsync("Other Payment Org", _actorId);
+        var otherPropertyId = await _client.CreatePropertyAsync(otherOrganizationId, "Other Payment Property");
         var (otherInvoice, _) = await CreateInvoiceAsync(otherPropertyId);
         await RecordOkAsync(otherInvoice.Id, Cash(2_000));
-        var memberClient = await CreateOrganizationMemberClientAsync(_organizationId);
+        var memberClient = await factory.CreateOrganizationMemberClientAsync(_organizationId);
 
         var result = await ListOkAsync(client: memberClient);
 
@@ -1132,8 +1027,8 @@ public class PaymentsControllerIntegrationTests(PostgresApiFactory factory)
     {
         var (invoice, _) = await CreateInvoiceAsync();
         await RecordOkAsync(invoice.Id, Cash(1_000));
-        var otherOrganizationId = await CreateOrganizationAsync("Header Payment Org");
-        var otherPropertyId = await CreatePropertyAsync(otherOrganizationId, "Header Payment Property");
+        var otherOrganizationId = await _client.CreateOrganizationAsync("Header Payment Org", _actorId);
+        var otherPropertyId = await _client.CreatePropertyAsync(otherOrganizationId, "Header Payment Property");
         var (otherInvoice, _) = await CreateInvoiceAsync(otherPropertyId);
         var other = await RecordOkAsync(otherInvoice.Id, Cash(2_000));
         using var request = new HttpRequestMessage(HttpMethod.Get, "/api/payments");

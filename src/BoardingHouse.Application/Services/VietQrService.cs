@@ -4,7 +4,8 @@ using BoardingHouse.Application.DTOs.VietQr;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Invoicing;
+using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Domain.VietQr;
 
 namespace BoardingHouse.Application.Services;

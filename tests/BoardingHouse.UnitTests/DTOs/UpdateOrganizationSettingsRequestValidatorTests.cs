@@ -1,6 +1,6 @@
 using FluentValidation.TestHelper;
 using BoardingHouse.Application.Common;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Organizations;
 using BoardingHouse.Application.DTOs.Organizations;
 using BoardingHouse.Domain.VietQr;
 
@@ -136,5 +136,18 @@ public class UpdateOrganizationSettingsRequestValidatorTests
         var result = _validator.TestValidate(new UpdateOrganizationSettingsRequest { BankBin = "970436" });
 
         result.ShouldNotHaveAnyValidationErrors();
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(15, true)]
+    [InlineData(null, true)]
+    [InlineData(0, false)]
+    [InlineData(16, false)]
+    public void Validate_InvoiceReminderDaysBefore_AcceptsOneToFifteenOrNull(int? days, bool isValid)
+    {
+        var result = _validator.TestValidate(ValidRequest() with { InvoiceReminderDaysBefore = days });
+
+        Assert.Equal(isValid, result.IsValid);
     }
 }

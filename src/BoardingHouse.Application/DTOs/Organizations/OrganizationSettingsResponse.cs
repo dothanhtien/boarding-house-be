@@ -1,4 +1,4 @@
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Organizations;
 
 namespace BoardingHouse.Application.DTOs.Organizations;
 
@@ -16,5 +16,7 @@ public record OrganizationSettingsResponse
     public string? BankAccountName { get; init; }
     public string? BankBin { get; init; }
     public bool AutoGenerateInvoices { get; init; }
+    public bool AutoSendInvoices { get; init; }
+    public int? InvoiceReminderDaysBefore { get; init; }
     public DateTimeOffset? UpdatedAt { get; init; }
 }

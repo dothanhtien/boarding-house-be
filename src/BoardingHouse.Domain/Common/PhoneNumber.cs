@@ -1,8 +1,24 @@
 namespace BoardingHouse.Domain.Common;
 
-public static class PhoneNumber
+// Only built through Create, so a stored phone is always in its normalized domestic form and checked.
+public sealed record PhoneNumber
 {
     public const int MaxLength = 20;
+
+    public string Value { get; }
+
+    private PhoneNumber(string value) => Value = value;
+
+    public static PhoneNumber Create(string phone) =>
+        IsValid(phone)
+            ? new PhoneNumber(Normalize(phone)!)
+            : throw new DomainException("Phone must contain only digits, optionally starting with +");
+
+    public static PhoneNumber? CreateOptional(string? phone) => string.IsNullOrWhiteSpace(phone) ? null : Create(phone);
+
+    public string Masked => Mask(Value);
+
+    public override string ToString() => Value;
 
     // Vietnamese numbers are stored in their domestic form: separators stripped, +84 → 0.
     public static string? Normalize(string? phone)

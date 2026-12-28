@@ -1,7 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using BoardingHouse.Application.Persistence;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Domain.Payments;
 using BoardingHouse.Infrastructure.Persistence.Converters;
 
 namespace BoardingHouse.Infrastructure.Persistence.Configurations;

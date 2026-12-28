@@ -8,9 +8,10 @@ using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services.PaymentGateways;
 using BoardingHouse.Application.Services.Security;
+using BoardingHouse.Application.Services.Tasks;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Invoicing;
+using BoardingHouse.Domain.Payments;
 
 namespace BoardingHouse.Application.Services;
 
@@ -25,6 +26,7 @@ public class OnlinePaymentService(
     InvoiceLateFeeResolver lateFeeResolver,
     IUnitOfWork unitOfWork,
     ICurrentUserAccessor currentUserAccessor,
+    ITaskSynchronizer taskSynchronizer,
     ILogger<OnlinePaymentService> logger) : IOnlinePaymentService
 {
     public const string PaymentInProgressMessage =
@@ -97,7 +99,7 @@ public class OnlinePaymentService(
 
             var account = await organizationPaymentGatewayRepository.GetAsync(invoice.OrganizationId, gateway, ct)
                 ?? throw new AppConflictException(OrganizationPaymentGateway.NotAvailableMessage);
-            account.EnsureActive();
+            var checkoutAccount = account.GetCheckoutAccount();
 
             var amount = invoice.GetAmountToRequest();
             var payment = invoice.RecordPayment(
@@ -120,8 +122,10 @@ public class OnlinePaymentService(
                 invoice.InvoiceNumber,
                 now,
                 new GatewayCredentials(
-                    account.MerchantCode, secretProtector.Unprotect(account.SecretEncrypted), account.AccessKey),
-                account.CredentialsVersion);
+                    checkoutAccount.MerchantCode,
+                    secretProtector.Unprotect(checkoutAccount.SecretEncrypted),
+                    checkoutAccount.AccessKey),
+                checkoutAccount.CredentialsVersion);
         }, cancellationToken);
 
         if (start is ReusedCheckout reused)
@@ -175,9 +179,6 @@ public class OnlinePaymentService(
     public async Task<GatewayHttpResponse> HandleCallbackAsync(
         PaymentGateway gateway, GatewayCallback callback, CancellationToken cancellationToken = default)
     {
-        // Anonymous request from the gateway: every write is the system's
-        currentUserAccessor.IsSystemActor = true;
-
         var adapter = GetCallbackAdapter(gateway);
 
         GatewayCallbackData data;
@@ -212,19 +213,19 @@ public class OnlinePaymentService(
 
         var outcome = await RunCallbackAsync(adapter, callback, data, PaymentTransactionType.Return, cancellationToken);
 
-        var payment = await paymentRepository.GetByIdWithDetailsAsync(paymentId, cancellationToken)
+        var paymentStatus = await paymentRepository.GetStatusAsync(paymentId, cancellationToken)
             ?? throw new InvalidOperationException($"Payment '{paymentId}' disappeared while its return was handled");
 
         logger.LogInformation(
             "Online payment return handled ({PaymentId}, {Gateway}, sent by user {UserId}): {Outcome}, payment {PaymentStatus}",
-            paymentId, gateway, userId, outcome, payment.Status);
+            paymentId, gateway, userId, outcome, paymentStatus);
 
         return new MyOnlinePaymentReturnResponse
         {
             PaymentId = paymentId,
             InvoiceId = invoiceId.Value,
             Outcome = outcome,
-            PaymentStatus = payment.Status
+            PaymentStatus = paymentStatus
         };
     }
 
@@ -235,17 +236,19 @@ public class OnlinePaymentService(
         PaymentTransactionType source,
         CancellationToken cancellationToken)
     {
+        // The gateway decides, even when a signed-in tenant forwards its result
         currentUserAccessor.IsSystemActor = true;
 
+        GatewayCallbackOutcome outcome;
         try
         {
-            return await unitOfWork.ExecuteInTransactionAsync(
+            outcome = await unitOfWork.ExecuteInTransactionAsync(
                 ct => ProcessCallbackAsync(adapter, callback, data, source, ct), cancellationToken);
         }
         catch (UniqueConstraintViolationException ex)
             when (ex.ConstraintName == UniqueIndexNames.PaymentTransactionGatewayGatewayTransactionId)
         {
-            // The same transaction delivered twice at once (two IPNs, or the IPN and the return): the other committed first
+            // The same transaction delivered twice at once (two IPNs, or IPN and return): the other committed first
             unitOfWork.DiscardChanges();
             return GatewayCallbackOutcome.AlreadyProcessed;
         }
@@ -255,6 +258,32 @@ public class OnlinePaymentService(
             logger.LogError(
                 ex, "Payment gateway {Source} failed ({Gateway}, payment {PaymentId})", source, adapter.Gateway, data.PaymentId);
             return GatewayCallbackOutcome.Error;
+        }
+
+        if (outcome == GatewayCallbackOutcome.Received)
+        {
+            await SyncTasksAfterCallbackAsync(data.PaymentId!.Value);
+        }
+
+        return outcome;
+    }
+
+    // Its own try: the money is committed, so a failure here must not answer Error (the gateway would send the
+    // callback again)
+    private async Task SyncTasksAfterCallbackAsync(Guid paymentId)
+    {
+        try
+        {
+            var invoiceId = await paymentRepository.GetInvoiceIdAsync(paymentId, CancellationToken.None);
+            if (invoiceId is { } id
+                && await invoiceRepository.GetOrganizationAndRoomIdAsync(id, CancellationToken.None) is { } target)
+            {
+                await taskSynchronizer.TrySyncRoomAsync(target.OrganizationId, target.RoomId);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Task sync after a payment gateway callback failed ({PaymentId})", paymentId);
         }
     }
 
@@ -275,7 +304,8 @@ public class OnlinePaymentService(
         var invoiceId = data.PaymentId is { } paymentId ? await paymentRepository.GetInvoiceIdAsync(paymentId, ct) : null;
         if (invoiceId is null)
         {
-            // No account to check the signature with: only logged, so an anonymous caller cannot fill payment_transactions
+            // No account to check the signature with: only logged, or an anonymous caller could fill
+            // payment_transactions
             logger.LogWarning("Payment gateway callback for an unknown payment ({Gateway}, {PaymentId})", gateway, data.PaymentId);
             return GatewayCallbackOutcome.PaymentNotFound;
         }
@@ -345,10 +375,7 @@ public class OnlinePaymentService(
         // A suspicious debit (VNPay 07) is not settled later either: voided like a decline, flagged for staff
         if (!data.IsSuccess)
         {
-            if (payment.Status == PaymentStatus.Pending)
-            {
-                invoice.VoidPayment(payment, Payment.GatewayFailedReason, voidedBy: null, now);
-            }
+            payment.VoidIfPending(Payment.GatewayFailedReason, voidedBy: null, now);
 
             await RecordCallbackAsync(
                 payment.Id, gateway, PaymentTransactionStatus.Failed, data,
@@ -364,33 +391,18 @@ public class OnlinePaymentService(
             return GatewayCallbackOutcome.Received;
         }
 
-        if (payment.Status == PaymentStatus.Confirmed && payment.TransactionReference == data.GatewayTransactionId)
+        var outcome = payment.ClassifyGatewaySuccess(data.GatewayTransactionId);
+        if (outcome == GatewaySuccessOutcome.AlreadyApplied)
         {
             return GatewayCallbackOutcome.AlreadyProcessed;
         }
 
-        var notApplied = payment.Status switch
+        var notApplied = outcome switch
         {
-            PaymentStatus.Confirmed => AlreadyConfirmedError,
-            PaymentStatus.Voided => PaidAfterVoidError,
-            _ => null
+            GatewaySuccessOutcome.ConfirmedByAnotherTransaction => AlreadyConfirmedError,
+            GatewaySuccessOutcome.PaidAfterVoid => PaidAfterVoidError,
+            _ => await ConfirmOrRejectAsync(invoice, payment, data, now, ct)
         };
-
-        if (notApplied is null)
-        {
-            try
-            {
-                var lateFee = await lateFeeResolver.ResolveAsync(invoice, ct);
-                invoice.RefreshStatus(Today, lateFee, changedBy: null, now);
-                invoice.ConfirmPayment(payment, confirmedBy: null, now, data.GatewayTransactionId);
-                invoice.RefreshStatus(Today, lateFee, changedBy: null, now);
-            }
-            catch (DomainException ex)
-            {
-                invoice.VoidPayment(payment, Payment.GatewayNotAppliedReason, voidedBy: null, now);
-                notApplied = ex.Message;
-            }
-        }
 
         await RecordCallbackAsync(
             payment.Id, gateway, PaymentTransactionStatus.Success, data, notApplied, notApplied is not null, now, source, ct);
@@ -409,6 +421,31 @@ public class OnlinePaymentService(
         }
 
         return GatewayCallbackOutcome.Received;
+    }
+
+    // The invoice takes the payment when the transaction saves (InvoicePaymentHandler). It is asked first, so money it
+    // cannot take is recorded for review instead of failing the callback
+    private async Task<string?> ConfirmOrRejectAsync(
+        Invoice invoice, Payment payment, GatewayCallbackData data, DateTimeOffset now, CancellationToken ct)
+    {
+        invoice.RefreshStatus(Today, await lateFeeResolver.ResolveAsync(invoice, ct), changedBy: null, now);
+
+        if (!invoice.CanTakePayment(payment.Amount, out var reason))
+        {
+            payment.VoidIfPending(Payment.GatewayNotAppliedReason, voidedBy: null, now);
+            return reason;
+        }
+
+        try
+        {
+            payment.ConfirmByGateway(data.GatewayTransactionId, data.PaidAt, now);
+            return null;
+        }
+        catch (DomainException ex)
+        {
+            payment.VoidIfPending(Payment.GatewayNotAppliedReason, voidedBy: null, now);
+            return ex.Message;
+        }
     }
 
     private async Task<bool> IsSignedByAccountAsync(
@@ -478,15 +515,10 @@ public class OnlinePaymentService(
                 return;
             }
 
-            var invoice = await invoiceRepository.GetAggregateForUpdateAsync(created.InvoiceId, ct)
-                ?? throw new InvalidOperationException($"Invoice '{created.InvoiceId}' of payment '{created.PaymentId}' not found");
             var payment = await paymentRepository.GetForUpdateAsync(created.PaymentId, ct)
                 ?? throw new InvalidOperationException($"Payment '{created.PaymentId}' not found");
 
-            if (payment.Status == PaymentStatus.Pending)
-            {
-                invoice.VoidPayment(payment, Payment.GatewayRequestFailedReason, voidedBy: null, now);
-            }
+            payment.VoidIfPending(Payment.GatewayRequestFailedReason, voidedBy: null, now);
         }, cancellationToken);
     }
 

@@ -1,4 +1,4 @@
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Utilities;
 
 namespace BoardingHouse.Application.DTOs.UtilityReadings;
 

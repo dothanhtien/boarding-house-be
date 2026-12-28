@@ -30,6 +30,14 @@ public class AddOrganizationMemberRequestValidatorTests
     }
 
     [Fact]
+    public void Validate_NoRoleId_HasNoErrors()
+    {
+        var result = _validator.TestValidate(ValidRequest() with { RoleId = null });
+
+        result.ShouldNotHaveAnyValidationErrors();
+    }
+
+    [Fact]
     public void Validate_ValidRequest_HasNoErrors()
     {
         var result = _validator.TestValidate(ValidRequest());

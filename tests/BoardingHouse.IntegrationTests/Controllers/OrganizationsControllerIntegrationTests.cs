@@ -1,14 +1,11 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using BoardingHouse.Api.Common;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.IntegrationTests.Fixtures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using BoardingHouse.Application.DTOs.Auth;
 using BoardingHouse.Application.DTOs.Organizations;
-using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Common.Listing;
 
 namespace BoardingHouse.IntegrationTests.Controllers;
@@ -18,50 +15,15 @@ public class OrganizationsControllerIntegrationTests(PostgresApiFactory factory)
 {
     private readonly HttpClient _client = factory.CreateClient();
 
-    private const string ActorEmail = "actor@test.com";
-    private const string ActorPassword = "password123";
-
     private Guid _actorId;
 
     public async Task InitializeAsync()
     {
         await factory.ResetAsync();
-        await AuthenticateAsync();
+        _actorId = await factory.LoginAsPlatformAdminAsync(_client);
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
-
-    private static string ExtractAccessTokenCookie(HttpResponseMessage response)
-    {
-        var setCookieHeader = response.Headers.GetValues("Set-Cookie")
-            .Single(h => h.StartsWith("accessToken=", StringComparison.Ordinal));
-
-        return setCookieHeader.Split(';')[0]["accessToken=".Length..];
-    }
-
-    private async Task AuthenticateAsync()
-    {
-        var registerResponse = await _client.PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = ActorEmail,
-            Phone = "0900000099",
-            Password = ActorPassword,
-            PasswordConfirmation = ActorPassword,
-            FullName = "Actor User"
-        });
-        var actor = (await registerResponse.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())?.Data;
-        _actorId = actor!.Id;
-
-        await factory.GrantPlatformAdminRoleAsync(actor.Id);
-
-        var loginResponse = await _client.PostAsJsonAsync("/api/auth/login", new LoginRequest
-        {
-            Identifier = ActorEmail,
-            Password = ActorPassword
-        });
-
-        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
-    }
 
     private CreateOrganizationRequest ValidCreateRequest() => new()
     {
@@ -69,20 +31,8 @@ public class OrganizationsControllerIntegrationTests(PostgresApiFactory factory)
         OwnerId = _actorId
     };
 
-    private async Task<Guid> RegisterUserAsync(string email, string phone)
-    {
-        var response = await _client.PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = email,
-            Phone = phone,
-            Password = ActorPassword,
-            PasswordConfirmation = ActorPassword,
-            FullName = "Member User"
-        });
-        var user = (await response.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())?.Data;
-
-        return user!.Id;
-    }
+    private async Task<Guid> RegisterUserAsync(string email, string phone) =>
+        (await _client.RegisterAsync("Member User", email, phone)).UserId;
 
     private async Task<Guid> GetRoleIdBySlugAsync(string slug)
     {
@@ -97,25 +47,15 @@ public class OrganizationsControllerIntegrationTests(PostgresApiFactory factory)
         string email, string phone, Func<Guid, Task>? beforeLogin = null)
     {
         var client = factory.CreateClient();
-        var registerResponse = await client.PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = email,
-            Phone = phone,
-            Password = ActorPassword,
-            PasswordConfirmation = ActorPassword,
-            FullName = "Test User"
-        });
-        var user = (await registerResponse.Content.ReadFromJsonAsync<ApiResponse<UserResponse>>())?.Data;
+        var (userId, _) = await client.RegisterAsync("Test User", email, phone);
 
         if (beforeLogin is not null)
         {
-            await beforeLogin(user!.Id);
+            await beforeLogin(userId);
         }
 
-        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest { Identifier = email, Password = ActorPassword });
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
-
-        return (client, user!.Id);
+        await client.LoginAsync(email);
+        return (client, userId);
     }
 
     private async Task AddMemberAsync(Guid organizationId, Guid userId, string roleSlug)
@@ -209,6 +149,21 @@ public class OrganizationsControllerIntegrationTests(PostgresApiFactory factory)
         Assert.False(updated!.IsActive);
         Assert.Equal(created.Name, updated.Name);
         Assert.Equal(created.Email, updated.Email);
+    }
+
+    [Fact]
+    public async Task Update_PhoneAndEmail_StoredNormalized()
+    {
+        var createResponse = await _client.PostAsJsonAsync("/api/organizations", ValidCreateRequest());
+        var created = (await createResponse.Content.ReadFromJsonAsync<ApiResponse<OrganizationResponse>>())?.Data;
+
+        var response = await _client.PatchAsJsonAsync(
+            $"/api/organizations/{created!.Id}",
+            new UpdateOrganizationRequest { Phone = "+84912345678", Email = "Info@Org.VN" });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = (await response.Content.ReadFromJsonAsync<ApiResponse<OrganizationResponse>>())?.Data;
+        Assert.Equal(("0912345678", "info@org.vn"), (updated!.Phone, updated.Email));
     }
 
     [Fact]
@@ -349,23 +304,7 @@ public class OrganizationsControllerIntegrationTests(PostgresApiFactory factory)
     [Fact]
     public async Task GetAll_AuthenticatedWithoutOrganizationReadPermission_Returns403()
     {
-        using var unprivilegedClient = factory.CreateClient();
-        var registerResponse = await unprivilegedClient.PostAsJsonAsync("/api/auth/register", new RegisterRequest
-        {
-            Email = "no-permission@test.com",
-            Phone = "0900000098",
-            Password = ActorPassword,
-            PasswordConfirmation = ActorPassword,
-            FullName = "No Permission User"
-        });
-        Assert.Equal(HttpStatusCode.OK, registerResponse.StatusCode);
-
-        var loginResponse = await unprivilegedClient.PostAsJsonAsync("/api/auth/login", new LoginRequest
-        {
-            Identifier = "no-permission@test.com",
-            Password = ActorPassword
-        });
-        unprivilegedClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ExtractAccessTokenCookie(loginResponse));
+        var (unprivilegedClient, _) = await factory.RegisterAndLoginAsync("No Permission User");
 
         var response = await unprivilegedClient.GetAsync("/api/organizations");
 
@@ -561,6 +500,22 @@ public class OrganizationsControllerIntegrationTests(PostgresApiFactory factory)
             $"/api/organizations/{targetOrganizationId}", new UpdateOrganizationRequest { Name = "Hacked Name" });
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Update_UserIsMemberOfSameOrganizationWithoutUpdatePermission_Returns403()
+    {
+        var targetOrganizationId = await CreateOrganizationAsync();
+        var otherOrganizationId = await CreateOrganizationAsync();
+
+        var (memberClient, memberId) = await CreateAuthenticatedClientAsync("staff-updater@test.com", "0900000115");
+        await AddMemberAsync(targetOrganizationId, memberId, "organization_staff");
+        await AddMemberAsync(otherOrganizationId, memberId, "organization_admin");
+
+        var response = await memberClient.PatchAsJsonAsync(
+            $"/api/organizations/{targetOrganizationId}", new UpdateOrganizationRequest { Name = "Updated By Staff" });
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
     [Fact]

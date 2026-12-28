@@ -1,6 +1,6 @@
 using System.Globalization;
 using FluentValidation.TestHelper;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Utilities;
 using BoardingHouse.Application.DTOs.UtilityServices;
 
 namespace BoardingHouse.UnitTests.DTOs;

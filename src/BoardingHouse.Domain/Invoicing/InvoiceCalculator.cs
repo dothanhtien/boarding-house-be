@@ -1,7 +1,9 @@
 using System.Globalization;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Domain.Properties;
+using BoardingHouse.Domain.Utilities;
 
 namespace BoardingHouse.Domain.Invoicing;
 
@@ -50,10 +52,12 @@ public static class InvoiceCalculator
                 $"The lease ended on {lastDayOfStay:yyyy-MM-dd}; it can be invoiced up to {lastMonth.AddMonths(1)}"));
         }
 
-        // Null when the lease does not occupy the room in this month (before it starts, or the month after it ends)
-        var stay = month < startMonth || month > endMonth ? null : StayPeriod.Of(month, lease.StartDate, lastDayOfStay);
+        // Null when the lease does not occupy the room in this month (before it starts, the month after it ends, or never)
+        var stay = month < startMonth || month > endMonth || lease.EndedBeforeStart
+            ? null
+            : BillablePeriod.Of(month, lease.StartDate, lastDayOfStay);
 
-        var billableServices = input.LeaseServices.Where(s => s.IsBillable).ToList();
+        var billableServices = input.LeaseServices.Where(s => s.IsBillable(input.Services[s.ServiceId])).ToList();
 
         if (stay is not null)
         {
@@ -65,7 +69,9 @@ public static class InvoiceCalculator
                 InvoiceItemSourceType.Rent,
                 lease.Id));
 
-            if (lease.DepositAmount > 0 && lease.PreviousLeaseId is null && !input.HasDepositItem)
+            // Once the lease has ended the deposit would only be collected to be returned. A renewal keeps the deposit of
+            // the lease it renews, but bills its own when that lease closed before it was ever invoiced
+            if (lease.Status == LeaseStatus.Active && lease.DepositAmount > 0 && input.DepositBilledInChain == 0)
             {
                 lines.Add(new(
                     "Deposit", 1, lease.DepositAmount, lease.DepositAmount, InvoiceItemSourceType.Deposit, lease.Id));
@@ -114,13 +120,20 @@ public static class InvoiceCalculator
     }
 
     public static int ResolveBillingDay(Lease lease, Property property, OrganizationSettings? settings) =>
-        lease.BillingDay ?? property.DefaultBillingDay ?? settings?.DefaultBillingDay ?? lease.StartDate.Day;
+        ResolveBillingDay(lease.BillingDay, property.DefaultBillingDay, settings?.DefaultBillingDay, lease.StartDate);
+
+    public static int ResolveBillingDay(
+        int? leaseBillingDay, int? propertyBillingDay, int? organizationBillingDay, DateOnly leaseStartDate) =>
+        leaseBillingDay ?? propertyBillingDay ?? organizationBillingDay ?? leaseStartDate.Day;
+
+    // Day 29–31 falls on the last day of shorter months
+    public static DateOnly BillingDateOf(BillingMonth month, int billingDay) =>
+        month.FirstDay.AddDays(Math.Min(billingDay, month.LastDay.Day) - 1);
 
     public static DateOnly ResolveDueDate(
         Lease lease, Property property, OrganizationSettings? settings, BillingMonth month, DateOnly today)
     {
-        var billingDay = Math.Min(ResolveBillingDay(lease, property, settings), month.LastDay.Day);
-        var billingDate = month.FirstDay.AddDays(billingDay - 1);
+        var billingDate = BillingDateOf(month, ResolveBillingDay(lease, property, settings));
         var graceDays = property.LateFee.GraceDays ?? settings?.LateFee.GraceDays ?? 0;
 
         return (billingDate > today ? billingDate : today).AddDays(graceDays);
@@ -135,15 +148,16 @@ public static class InvoiceCalculator
         var activeLeaseServices = input.LeaseServices.Where(s => s.IsActive).ToDictionary(s => s.ServiceId);
 
         foreach (var reading in input.UninvoicedReadings
-            .OrderBy(r => r.Service!.Name)
-            .ThenBy(r => r.ReadingMonth.FirstDay))
+            .OrderBy(r => input.Services[r.ServiceId].Name)
+            .ThenBy(r => r.ReadOn)
+            .ThenBy(r => r.CreatedAt))
         {
-            var service = reading.Service!;
+            var service = input.Services[reading.ServiceId];
 
             if (!activeLeaseServices.TryGetValue(reading.ServiceId, out var leaseService))
             {
                 warnings.Add(new(InvoiceIssueCode.ServiceNotOnLease,
-                    $"The {service.Name} reading of {reading.ReadingMonth} is not billed: the lease does not pay for {service.Name}",
+                    $"The {service.Name} reading of {Describe(reading)} is not billed: the lease does not pay for {service.Name}",
                     service.Id));
                 continue;
             }
@@ -151,14 +165,16 @@ public static class InvoiceCalculator
             if (reading.PreviousValue is not { } previous)
             {
                 warnings.Add(new(InvoiceIssueCode.ReadingWithoutConsumption,
-                    $"The first {service.Name} reading ({reading.ReadingMonth}) has no previous value and is not billed",
+                    $"The first {service.Name} reading ({Describe(reading)}) has no previous value and is not billed",
                     service.Id));
                 continue;
             }
 
             var consumption = reading.CurrentValue - previous;
-            var unitPrice = leaseService.EffectiveUnitPrice;
-            var period = reading.ReadingMonth == input.BillingMonth ? "" : $" (period {Month(reading.ReadingMonth)})";
+            var unitPrice = leaseService.EffectiveUnitPrice(service);
+            var period = reading.ReadingMonth is not { } readingMonth ? $" (move-out {Day(reading.ReadOn)})"
+                : readingMonth == input.BillingMonth ? ""
+                : $" (period {Month(readingMonth)})";
 
             lines.Add(new(
                 $"{service.Name}: {Number(previous)} → {Number(reading.CurrentValue)} ({Number(consumption)} {service.Unit}){period}",
@@ -179,10 +195,10 @@ public static class InvoiceCalculator
         var month = input.BillingMonth;
 
         foreach (var leaseService in billableServices
-                     .Where(s => s.Service!.BillingMethod == UtilityBillingMethod.Metered)
-                     .OrderBy(s => s.Service!.Name))
+            .Where(s => input.Services[s.ServiceId].BillingMethod == UtilityBillingMethod.Metered)
+            .OrderBy(s => input.Services[s.ServiceId].Name))
         {
-            var service = leaseService.Service!;
+            var service = input.Services[leaseService.ServiceId];
             var reading = input.MonthReadings.FirstOrDefault(r => r.ServiceId == service.Id);
 
             if (reading is null)
@@ -201,18 +217,18 @@ public static class InvoiceCalculator
     private static void AddRecurringLines(
         InvoiceCalculationInput input,
         IEnumerable<LeaseUtilityService> billableServices,
-        StayPeriod stay,
+        BillablePeriod stay,
         List<InvoiceLine> lines)
     {
         var month = Month(input.BillingMonth);
         var tenantCount = input.Lease.CountTenantsIn(input.BillingMonth);
 
         foreach (var leaseService in billableServices
-                     .Where(s => s.Service!.BillingMethod != UtilityBillingMethod.Metered)
-                     .OrderBy(s => s.Service!.Name))
+            .Where(s => input.Services[s.ServiceId].BillingMethod != UtilityBillingMethod.Metered)
+            .OrderBy(s => input.Services[s.ServiceId].Name))
         {
-            var service = leaseService.Service!;
-            var quantity = leaseService.BillableQuantity(tenantCount);
+            var service = input.Services[leaseService.ServiceId];
+            var quantity = leaseService.BillableQuantity(service, tenantCount);
 
             if (quantity == 0)
             {
@@ -226,8 +242,8 @@ public static class InvoiceCalculator
             lines.Add(new(
                 $"{service.Name} {month}{detail}{stay.Suffix}",
                 quantity,
-                leaseService.EffectiveUnitPrice,
-                stay.Prorate(leaseService.ChargeFor(tenantCount)),
+                leaseService.EffectiveUnitPrice(service),
+                stay.Prorate(leaseService.ChargeFor(service, tenantCount)),
                 InvoiceItemSourceType.Utility,
                 service.Id));
         }
@@ -236,4 +252,10 @@ public static class InvoiceCalculator
     private static string Month(BillingMonth month) => month.FirstDay.ToString("MM/yyyy", CultureInfo.InvariantCulture);
 
     private static string Number(decimal value) => value.ToString("#,0.##", CultureInfo.InvariantCulture);
+
+    private static string Day(DateOnly day) => day.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+
+    // Only periodic and move-out readings are billed to a lease (a move-in reading bills nobody)
+    private static string Describe(UtilityReading reading) =>
+        reading.ReadingMonth is { } month ? month.ToString() : $"move-out {Day(reading.ReadOn)}";
 }

@@ -1,20 +1,24 @@
-using Mapster;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.CurrentUser;
 using BoardingHouse.Application.DTOs.Leases;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
+using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Application.Services.Tasks;
+using BoardingHouse.Domain.Leasing;
 
 namespace BoardingHouse.Application.Services;
 
 public class LeaseUtilityServiceService(
     ILeaseRepository leaseRepository,
+    ILeaseQueries leaseQueries,
     IUtilityServiceRepository utilityServiceRepository,
+    IRoomRepository roomRepository,
     IUnitOfWork unitOfWork,
     IOrganizationScopeAccessor organizationScopeAccessor,
     ICurrentUserAccessor currentUserAccessor,
+    ITaskSynchronizer taskSynchronizer,
     ILogger<LeaseUtilityServiceService> logger) : ILeaseUtilityServiceService
 {
     public async Task<List<LeaseUtilityServiceResponse>> GetAllAsync(Guid leaseId, CancellationToken cancellationToken = default)
@@ -29,15 +33,13 @@ public class LeaseUtilityServiceService(
             NotFoundMessages.Lease(leaseId),
             cancellationToken);
 
-        var services = await leaseRepository.ListUtilityServicesAsync(leaseId, cancellationToken);
-
-        return services.Adapt<List<LeaseUtilityServiceResponse>>();
+        return await leaseQueries.ListUtilityServicesAsync(leaseId, cancellationToken);
     }
 
     public async Task<LeaseUtilityServiceResponse> UpsertAsync(
         Guid leaseId, Guid serviceId, UpsertLeaseUtilityServiceRequest request, CancellationToken cancellationToken = default)
     {
-        var result = await unitOfWork.ExecuteInTransactionAsync(async ct =>
+        var (organizationId, roomId) = await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
             // FOR UPDATE serializes concurrent upserts of the same (lease, service) pair and status transitions
             var lease = await leaseRepository.GetAggregateForUpdateAsync(leaseId, ct)
@@ -53,7 +55,10 @@ public class LeaseUtilityServiceService(
             var service = await utilityServiceRepository.GetByIdForShareAsync(serviceId, ct)
                 ?? throw new AppNotFoundException(NotFoundMessages.UtilityService(serviceId));
 
-            return lease.UpsertUtilityService(
+            var room = await roomRepository.GetByIdAsync(lease.RoomId, ct)
+                ?? throw new AppNotFoundException(NotFoundMessages.Lease(leaseId));
+
+            lease.UpsertUtilityService(
                 service,
                 new LeaseUtilityServiceChange
                 {
@@ -61,18 +66,23 @@ public class LeaseUtilityServiceService(
                     Quantity = request.Quantity.IsSet ? request.Quantity.Value : null,
                     IsActive = request.IsActive.IsSet ? request.IsActive.Value : null
                 },
+                room,
                 currentUserAccessor.RequiredUser.Id);
+
+            return (lease.OrganizationId, lease.RoomId);
         }, cancellationToken);
 
         logger.LogInformation(
             "Lease utility service upserted (lease {LeaseId}, service {UtilityServiceId})", leaseId, serviceId);
+        await taskSynchronizer.TrySyncRoomAsync(organizationId, roomId);
 
-        return result.Adapt<LeaseUtilityServiceResponse>();
+        return await leaseQueries.GetUtilityServiceAsync(leaseId, serviceId, cancellationToken)
+            ?? throw new InvalidOperationException($"Utility service '{serviceId}' of lease '{leaseId}' was not saved");
     }
 
     public async Task RemoveAsync(Guid leaseId, Guid serviceId, CancellationToken cancellationToken = default)
     {
-        await unitOfWork.ExecuteInTransactionAsync(async ct =>
+        var (organizationId, roomId) = await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
             var lease = await leaseRepository.GetAggregateForUpdateAsync(leaseId, ct)
                 ?? throw new AppNotFoundException(NotFoundMessages.Lease(leaseId));
@@ -85,9 +95,12 @@ public class LeaseUtilityServiceService(
                 ct);
 
             lease.RemoveUtilityService(serviceId);
+
+            return (lease.OrganizationId, lease.RoomId);
         }, cancellationToken);
 
         logger.LogInformation(
             "Lease utility service removed (lease {LeaseId}, service {UtilityServiceId})", leaseId, serviceId);
+        await taskSynchronizer.TrySyncRoomAsync(organizationId, roomId);
     }
 }

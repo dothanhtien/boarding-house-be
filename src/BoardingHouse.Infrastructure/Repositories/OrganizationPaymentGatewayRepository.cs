@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using BoardingHouse.Application.Repositories;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Payments;
 using BoardingHouse.Infrastructure.Persistence;
 
 namespace BoardingHouse.Infrastructure.Repositories;

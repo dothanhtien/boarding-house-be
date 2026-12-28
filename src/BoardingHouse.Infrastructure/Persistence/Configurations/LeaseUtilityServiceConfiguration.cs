@@ -1,6 +1,6 @@
-using BoardingHouse.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using BoardingHouse.Domain.Leasing;
 
 namespace BoardingHouse.Infrastructure.Persistence.Configurations;
 

@@ -1,6 +1,6 @@
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services.Storage;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Media;
 
 namespace BoardingHouse.Application.Services;
 

@@ -1,4 +1,4 @@
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Leasing;
 
 namespace BoardingHouse.Application.DTOs.TenantPortal;
 

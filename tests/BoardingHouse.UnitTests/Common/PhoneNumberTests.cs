@@ -49,4 +49,32 @@ public class PhoneNumberTests
     {
         Assert.Equal(expected, PhoneNumber.Mask(input));
     }
+
+    [Fact]
+    public void Create_NormalizesTheValue()
+    {
+        Assert.Equal("0912345678", PhoneNumber.Create("+84 912.345.678").Value);
+    }
+
+    [Theory]
+    [InlineData("09abc")]
+    [InlineData(" ")]
+    public void Create_InvalidPhone_Throws(string input)
+    {
+        Assert.Throws<DomainException>(() => PhoneNumber.Create(input));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("  ")]
+    public void CreateOptional_Blank_ReturnsNull(string? input)
+    {
+        Assert.Null(PhoneNumber.CreateOptional(input));
+    }
+
+    [Fact]
+    public void Masked_MasksTheNormalizedValue()
+    {
+        Assert.Equal("091****678", PhoneNumber.Create("+84 912 345 678").Masked);
+    }
 }

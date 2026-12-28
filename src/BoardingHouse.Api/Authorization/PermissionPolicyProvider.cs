@@ -44,5 +44,4 @@ public class PermissionPolicyProvider(IOptions<AuthorizationOptions> options) : 
 
         return Task.FromResult<AuthorizationPolicy?>(policy);
     }
-
 }

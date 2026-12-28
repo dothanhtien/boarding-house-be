@@ -46,12 +46,12 @@ public class AuditableEntitySaveChangesInterceptor(
             {
                 var deletedByExplicitlySet = IsExplicitlySet(entry.Property(e => e.DeletedBy));
                 entry.State = EntityState.Modified;
-                entry.Entity.DeletedAt = now;
+                entry.Property(e => e.DeletedAt).CurrentValue = now;
                 if (!deletedByExplicitlySet)
                 {
                     if (userId is not null)
                     {
-                        entry.Entity.DeletedBy = userId;
+                        entry.Property(e => e.DeletedBy).CurrentValue = userId;
                     }
                     else if (warnedEntities.Add(entry.Entity))
                     {
@@ -69,20 +69,20 @@ public class AuditableEntitySaveChangesInterceptor(
             switch (entry.State)
             {
                 case EntityState.Added when entry.Entity is IAuditable auditable:
-                    auditable.CreatedAt = now;
+                    entry.Property(nameof(IAuditable.CreatedAt)).CurrentValue = now;
                     if (auditable.CreatedBy == Guid.Empty)
                     {
-                        auditable.CreatedBy = userId
+                        entry.Property(nameof(IAuditable.CreatedBy)).CurrentValue = userId
                             ?? throw new InvalidOperationException($"Creating {entry.Entity.GetType().Name} without a current user or CreatedBy");
                     }
                     break;
                 case EntityState.Modified:
-                    entry.Entity.UpdatedAt = now;
+                    entry.Property(e => e.UpdatedAt).CurrentValue = now;
                     if (!IsExplicitlySet(entry.Property(e => e.UpdatedBy)))
                     {
                         if (userId is not null)
                         {
-                            entry.Entity.UpdatedBy = userId;
+                            entry.Property(e => e.UpdatedBy).CurrentValue = userId;
                         }
                         else if (warnedEntities.Add(entry.Entity))
                         {

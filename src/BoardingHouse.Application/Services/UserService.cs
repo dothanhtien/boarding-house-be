@@ -1,58 +1,57 @@
-using Mapster;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.Common.CurrentUser;
-using BoardingHouse.Application.DTOs.Roles;
 using BoardingHouse.Application.DTOs.Users;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services.Caching;
+using BoardingHouse.Application.Services.EmailVerification;
 using BoardingHouse.Application.Services.Security;
 using BoardingHouse.Application.Services.Storage;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Media;
+using BoardingHouse.Domain.Messaging;
 
 namespace BoardingHouse.Application.Services;
 
 public class UserService(
     IUserRepository userRepository,
     ITenantProfileRepository tenantProfileRepository,
+    ILeaseRepository leaseRepository,
+    IOrganizationRepository organizationRepository,
+    IEmailVerificationTokenRepository emailVerificationTokenRepository,
     IRoleRepository roleRepository,
     IPermissionService permissionService,
     IUserQueries userQueries,
     IUnitOfWork unitOfWork,
     IUserCache userCache,
     IMediaAttachmentService mediaAttachmentService,
-    IStorageProvider storageProvider,
     ICurrentUserAccessor currentUserAccessor,
     IPasswordHasher passwordHasher,
+    IEmailVerificationService emailVerificationService,
     ILogger<UserService> logger) : IUserService
 {
     public Task<PagedResult<UserResponse>> GetAllAsync(UserListQuery query, CancellationToken cancellationToken = default) =>
         userQueries.SearchAsync(query, Today, cancellationToken);
 
-    public async Task<UserResponse> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
-    {
-        var (user, avatar) = await userRepository.GetByIdWithRolesAndOrganizationsAsync(id, cancellationToken)
+    public async Task<UserResponse> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+        await userQueries.GetAsync(id, Today, cancellationToken)
             ?? throw new AppNotFoundException(NotFoundMessages.User(id));
-
-        return await ToResponseAsync(user, avatar, cancellationToken);
-    }
 
     public async Task<UserResponse> CreateAsync(CreateUserRequest request, CancellationToken cancellationToken = default)
     {
-        var email = EmailAddress.Normalize(request.Email);
-        var phone = PhoneNumber.Normalize(request.Phone);
-        var maskedEmail = EmailAddress.Mask(email ?? "");
-        var maskedPhone = PhoneNumber.Mask(phone ?? "");
+        var email = EmailAddress.CreateOptional(request.Email);
+        var phone = PhoneNumber.CreateOptional(request.Phone);
+        var maskedEmail = EmailAddress.Mask(email?.Value ?? "");
+        var maskedPhone = PhoneNumber.Mask(phone?.Value ?? "");
         var platformRole = request.PlatformRoleId is { } roleId
             ? await GetAssignablePlatformRoleAsync(roleId, cancellationToken)
             : null;
 
-        if (await userRepository.ExistsByEmailOrPhoneAsync(email, phone, cancellationToken))
+        if (await userRepository.ExistsByEmailOrPhoneAsync(email?.Value, phone?.Value, cancellationToken))
         {
             logger.LogWarning("Create user failed: email or phone already in use ({Email}, {Phone})", maskedEmail, maskedPhone);
             throw new AppConflictException("Email or phone already in use");
@@ -66,9 +65,11 @@ public class UserService(
             currentUserAccessor.User?.Id ?? SentinelActors.System,
             platformRole);
 
+        VerificationEmail? confirmation;
         try
         {
             await userRepository.AddAsync(user, cancellationToken);
+            confirmation = await emailVerificationService.StageAsync(user, MessageKind.EmailConfirmation, cancellationToken);
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
         catch (UniqueConstraintViolationException)
@@ -81,23 +82,19 @@ public class UserService(
             "User created ({UserId}, {Email}, {Phone}, {PlatformRole})",
             user.Id, maskedEmail, maskedPhone, platformRole?.Slug);
 
-        return user.Adapt<UserResponse>() with { PlatformRole = platformRole?.Adapt<RoleResponse>() };
+        if (confirmation is not null)
+        {
+            emailVerificationService.Queue(confirmation);
+        }
+
+        return await GetSavedAsync(user.Id, cancellationToken);
     }
 
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
 
-    private async Task<UserResponse> ToResponseAsync(User user, MediaLocation? avatar, CancellationToken cancellationToken)
-    {
-        var tenantOrganizations = await userQueries.GetTenantOrganizationsAsync([user.Id], Today, cancellationToken);
-        return ToResponse(user, avatar, tenantOrganizations.GetValueOrDefault(user.Id, []));
-    }
-
-    private UserResponse ToResponse(User user, MediaLocation? avatar, List<UserTenantOrganizationResponse> tenantOrganizations) =>
-        user.Adapt<UserResponse>() with
-        {
-            AvatarUrl = avatar is null ? null : storageProvider.GetUrl(avatar.StorageKey, avatar.MimeType),
-            TenantOrganizations = tenantOrganizations
-        };
+    private async Task<UserResponse> GetSavedAsync(Guid id, CancellationToken cancellationToken) =>
+        await userQueries.GetAsync(id, Today, cancellationToken)
+            ?? throw new InvalidOperationException($"User {id} was not found after it was saved");
 
     private async Task<Role> GetAssignablePlatformRoleAsync(Guid roleId, CancellationToken cancellationToken)
     {
@@ -114,45 +111,64 @@ public class UserService(
 
     public async Task<UserResponse> UpdateAsync(Guid id, UpdateUserRequest request, CancellationToken cancellationToken = default)
     {
-        var (user, avatar) = await userRepository.GetByIdWithRolesAndOrganizationsAsync(id, cancellationToken)
-            ?? throw new AppNotFoundException(NotFoundMessages.User(id));
-
-        if (request.Email.IsSet)
+        if (request.IsActive is { IsSet: true, Value: false })
         {
-            var email = EmailAddress.Normalize(request.Email.Value)!;
-            var maskedEmail = EmailAddress.Mask(email);
-
-            if (email != user.Email &&
-                await userRepository.ExistsByEmailExcludingUserAsync(email, user.Id, cancellationToken))
-            {
-                logger.LogWarning("Update user failed: email already in use ({Email})", maskedEmail);
-                throw new AppConflictException("Email already in use");
-            }
-
-            user.ChangeEmail(email);
+            EnsureNotCaller(id, "You cannot deactivate your own account");
         }
 
-        if (request.Phone.IsSet)
-        {
-            var phone = PhoneNumber.Normalize(request.Phone.Value);
-
-            if (phone != user.Phone &&
-                phone is not null &&
-                await userRepository.ExistsByPhoneExcludingUserAsync(phone, user.Id, cancellationToken))
-            {
-                logger.LogWarning("Update user failed: phone already in use ({UserId})", id);
-                throw new AppConflictException("Phone already in use");
-            }
-
-            user.ChangePhone(phone);
-        }
-
-        request.FullName.ApplyIfSet(v => user.Rename(v!));
-        request.IsActive.ApplyIfSet(user.SetActive);
-
+        VerificationEmail? newEmailLink;
         try
         {
-            await unitOfWork.SaveChangesAsync(cancellationToken);
+            // Locked like EmailVerificationService.VerifyAsync, token then user: a verification committed after an
+            // unlocked read would survive a change of email, as EF only writes EmailVerifiedAt if this read saw it set
+            newEmailLink = await unitOfWork.ExecuteInTransactionAsync(async ct =>
+            {
+                await emailVerificationTokenRepository.GetByUserIdForUpdateAsync(id, ct);
+                var user = await userRepository.GetByIdForUpdateAsync(id, ct)
+                    ?? throw new AppNotFoundException(NotFoundMessages.User(id));
+                var previousEmail = user.Email;
+
+                if (request.Email.IsSet)
+                {
+                    var email = EmailAddress.Create(request.Email.Value!);
+                    var maskedEmail = email.Masked;
+
+                    if (email.Value != user.Email &&
+                        await userRepository.ExistsByEmailExcludingUserAsync(email.Value, user.Id, ct))
+                    {
+                        logger.LogWarning("Update user failed: email already in use ({Email})", maskedEmail);
+                        throw new AppConflictException("Email already in use");
+                    }
+
+                    user.ChangeEmail(email);
+                }
+
+                if (request.Phone.IsSet)
+                {
+                    var phone = PhoneNumber.CreateOptional(request.Phone.Value);
+
+                    if (phone is not null &&
+                        phone.Value != user.Phone &&
+                        await userRepository.ExistsByPhoneExcludingUserAsync(phone.Value, user.Id, ct))
+                    {
+                        logger.LogWarning("Update user failed: phone already in use ({UserId})", id);
+                        throw new AppConflictException("Phone already in use");
+                    }
+
+                    user.ChangePhone(phone);
+                }
+
+                request.FullName.ApplyIfSet(v => user.Rename(v!));
+                request.IsActive.ApplyIfSet(v => user.SetActive(v, DateTimeOffset.UtcNow));
+
+                if (user.Email == previousEmail)
+                {
+                    return null;
+                }
+
+                var kind = user.EmailVerificationRequired ? MessageKind.EmailVerification : MessageKind.EmailConfirmation;
+                return await emailVerificationService.StageAsync(user, kind, ct);
+            }, cancellationToken);
         }
         catch (UniqueConstraintViolationException)
         {
@@ -160,23 +176,45 @@ public class UserService(
             throw new AppConflictException("Email or phone already in use");
         }
 
-        await userCache.InvalidateAsync(user.Id, cancellationToken);
+        await userCache.InvalidateAsync(id, CancellationToken.None);
 
-        logger.LogInformation("User updated ({UserId})", user.Id);
+        logger.LogInformation("User updated ({UserId})", id);
 
-        return await ToResponseAsync(user, avatar, cancellationToken);
+        if (newEmailLink is not null)
+        {
+            emailVerificationService.Queue(newEmailLink);
+        }
+
+        return await GetSavedAsync(id, cancellationToken);
+    }
+
+    public async Task<UserResponse> UpdateProfileAsync(Guid id, UpdateMyProfileRequest request, CancellationToken cancellationToken = default)
+    {
+        var user = await userRepository.GetByIdAsync(id, cancellationToken)
+            ?? throw new AppNotFoundException(NotFoundMessages.User(id));
+
+        request.FullName.ApplyIfSet(v => user.Rename(v!));
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        await userCache.InvalidateAsync(id, CancellationToken.None);
+
+        logger.LogInformation("Profile updated ({UserId})", id);
+
+        return await GetSavedAsync(id, cancellationToken);
     }
 
     public async Task<UserResponse> UpdateAvatarAsync(Guid id, IFileUpload file, CancellationToken cancellationToken = default)
     {
-        var (user, _) = await userRepository.GetByIdWithRolesAndOrganizationsAsync(id, cancellationToken)
-            ?? throw new AppNotFoundException(NotFoundMessages.User(id));
+        if (!await userRepository.ExistsAsync(id, cancellationToken))
+        {
+            throw new AppNotFoundException(NotFoundMessages.User(id));
+        }
 
         var change = await mediaAttachmentService.StageReplaceAsync(
             MediaAssetEntityType.UserAvatar,
-            user.Id,
+            id,
             file,
-            $"users/{user.Id}",
+            $"users/{id}",
             organizationId: null,
             cancellationToken);
 
@@ -187,7 +225,7 @@ public class UserService(
         catch (UniqueConstraintViolationException ex) when (ex.ConstraintName == UniqueIndexNames.MediaAssetEntityTypeEntityId)
         {
             await mediaAttachmentService.DiscardAsync(change);
-            logger.LogWarning("Update user avatar failed: avatar changed concurrently ({UserId})", user.Id);
+            logger.LogWarning("Update user avatar failed: avatar changed concurrently ({UserId})", id);
             throw new AppConflictException("Avatar was changed by another request, please try again");
         }
         catch
@@ -198,9 +236,9 @@ public class UserService(
 
         await mediaAttachmentService.CompleteAsync(change);
 
-        logger.LogInformation("User avatar updated ({UserId})", user.Id);
+        logger.LogInformation("User avatar updated ({UserId})", id);
 
-        return await ToResponseAsync(user, new MediaLocation(change.Added!.StorageKey, change.Added.MimeType), cancellationToken);
+        return await GetSavedAsync(id, cancellationToken);
     }
 
     public async Task DeleteAvatarAsync(Guid id, CancellationToken cancellationToken = default)
@@ -239,20 +277,46 @@ public class UserService(
 
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        var user = await userRepository.GetByIdAsync(id, cancellationToken)
-            ?? throw new AppNotFoundException(NotFoundMessages.User(id));
+        EnsureNotCaller(id, "You cannot delete your own account");
 
-        userRepository.SoftDelete(user);
-
-        var tenantProfile = await tenantProfileRepository.GetByUserIdAsync(user.Id, cancellationToken);
-        if (tenantProfile is not null)
+        await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
-            tenantProfileRepository.SoftDelete(tenantProfile);
+            // FOR UPDATE waits for a lease or an organization being created with this user, which holds the row FOR SHARE
+            var user = await userRepository.GetByIdForUpdateAsync(id, ct)
+                ?? throw new AppNotFoundException(NotFoundMessages.User(id));
+
+            if (await organizationRepository.ExistsOwnedByUserAsync(id, ct))
+            {
+                logger.LogWarning("Delete user failed: user owns an organization ({UserId})", id);
+                throw new AppConflictException("Cannot delete a user who owns an organization — transfer the ownership first");
+            }
+
+            if (await leaseRepository.ExistsOpenStayByUserIdAsync(id, Today, ct))
+            {
+                logger.LogWarning("Delete user failed: user is a tenant of an open lease ({UserId})", id);
+                throw new AppConflictException(
+                    "Cannot delete a tenant of a draft or active lease — end the lease or record the move-out first");
+            }
+
+            userRepository.SoftDelete(user);
+
+            var tenantProfile = await tenantProfileRepository.GetByUserIdAsync(id, ct);
+            if (tenantProfile is not null)
+            {
+                tenantProfileRepository.SoftDelete(tenantProfile);
+            }
+        }, cancellationToken);
+
+        await userCache.InvalidateAsync(id, CancellationToken.None);
+
+        logger.LogInformation("User soft-deleted ({UserId})", id);
+    }
+
+    private void EnsureNotCaller(Guid id, string message)
+    {
+        if (currentUserAccessor.User?.Id == id)
+        {
+            throw new AppConflictException(message);
         }
-
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        await userCache.InvalidateAsync(user.Id, cancellationToken);
-
-        logger.LogInformation("User soft-deleted ({UserId})", user.Id);
     }
 }

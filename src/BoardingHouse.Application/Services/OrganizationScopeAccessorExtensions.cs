@@ -1,11 +1,10 @@
 using BoardingHouse.Application.Common;
-using BoardingHouse.Application.Exceptions;
 
 namespace BoardingHouse.Application.Services;
 
 public static class OrganizationScopeAccessorExtensions
 {
-    public static async Task EnsureScopeAsync(
+    public static async Task<OrganizationScope> EnsureScopeAsync(
         this IOrganizationScopeAccessor organizationScopeAccessor,
         Guid organizationId,
         string resource,
@@ -14,9 +13,7 @@ public static class OrganizationScopeAccessorExtensions
         CancellationToken cancellationToken = default)
     {
         var scope = await organizationScopeAccessor.GetScopeAsync(resource, action, cancellationToken);
-        if (!scope.Allows(organizationId))
-        {
-            throw new AppNotFoundException(notFoundMessage ?? NotFoundMessages.Organization(organizationId));
-        }
+        scope.EnsureAllows(organizationId, notFoundMessage);
+        return scope;
     }
 }

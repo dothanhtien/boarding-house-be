@@ -1,5 +1,3 @@
-using Mapster;
-using System.Linq.Expressions;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.CurrentOrganization;
 using BoardingHouse.Application.Common.CurrentUser;
@@ -7,13 +5,16 @@ using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.DTOs.Properties;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
+using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Domain.Properties;
 
 namespace BoardingHouse.Application.Services;
 
 public class PropertyService(
     IPropertyRepository propertyRepository,
+    IPropertyQueries propertyQueries,
     IOrganizationRepository organizationRepository,
     IRoomRepository roomRepository,
     IUtilityServiceRepository utilityServiceRepository,
@@ -23,37 +24,19 @@ public class PropertyService(
     ICurrentUserAccessor currentUserAccessor,
     ILogger<PropertyService> logger) : IPropertyService
 {
-    private static readonly Dictionary<string, Expression<Func<Property, object>>> SortableFields = new(StringComparer.OrdinalIgnoreCase)
-    {
-        [""] = p => p.Name,
-        ["name"] = p => p.Name,
-        ["createdAt"] = p => p.CreatedAt,
-        ["isActive"] = p => p.IsActive
-    };
-
     public async Task<PagedResult<PropertyResponse>> GetAllAsync(PropertyListQuery query, CancellationToken cancellationToken = default)
     {
         var organizationId = query.OrganizationId ?? currentOrganizationAccessor.OrganizationId;
 
         var scope = await organizationScopeAccessor.GetScopeAsync(PermissionResources.Property, PermissionActions.Read, cancellationToken);
-        if (organizationId is not null && !scope.Allows(organizationId.Value))
+        if (organizationId is not null)
         {
-            throw new AppNotFoundException(NotFoundMessages.Organization(organizationId.Value));
+            scope.EnsureAllows(organizationId.Value);
         }
 
         var allowedOrganizationIds = organizationId is null && !scope.IsUnrestricted ? scope.OrganizationIds : null;
 
-        var sortField = SortableFields.GetValueOrDefault(query.SortBy ?? "", SortableFields[""]);
-        var paged = await propertyRepository.SearchAsync(
-            organizationId, allowedOrganizationIds, query.IsActive, query.Search, query, sortField, query.SortOrder, cancellationToken);
-
-        return new PagedResult<PropertyResponse>
-        {
-            Items = paged.Items.Adapt<List<PropertyResponse>>(),
-            Page = paged.Page,
-            PageSize = paged.PageSize,
-            TotalItems = paged.TotalItems
-        };
+        return await propertyQueries.SearchAsync(query, organizationId, allowedOrganizationIds, cancellationToken);
     }
 
     public async Task<List<PropertyLookupResponse>> LookupAsync(PropertyLookupQuery query, CancellationToken cancellationToken = default)
@@ -64,19 +47,18 @@ public class PropertyService(
         await organizationScopeAccessor.EnsureScopeAsync(
             organizationId, PermissionResources.Property, PermissionActions.Read, cancellationToken: cancellationToken);
 
-        var properties = await propertyRepository.ListActiveByOrganizationIdAsync(organizationId, cancellationToken);
-        return properties.Select(p => new PropertyLookupResponse { Id = p.Id, Name = p.Name }).ToList();
+        return await propertyQueries.LookupActiveAsync(organizationId, cancellationToken);
     }
 
     public async Task<PropertyResponse> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        var property = await propertyRepository.GetByIdAsync(id, cancellationToken)
+        var property = await propertyQueries.GetAsync(id, cancellationToken)
             ?? throw new AppNotFoundException(NotFoundMessages.Property(id));
 
         await organizationScopeAccessor.EnsureScopeAsync(
             property.OrganizationId, PermissionResources.Property, PermissionActions.Read, NotFoundMessages.Property(id), cancellationToken);
 
-        return property.Adapt<PropertyResponse>();
+        return property;
     }
 
     public async Task<PropertyResponse> CreateAsync(CreatePropertyRequest request, CancellationToken cancellationToken = default)
@@ -109,8 +91,14 @@ public class PropertyService(
 
         try
         {
-            await propertyRepository.AddAsync(property, cancellationToken);
-            await unitOfWork.SaveChangesAsync(cancellationToken);
+            await unitOfWork.ExecuteInTransactionAsync(async ct =>
+            {
+                // Locked so the organization cannot be deleted between the check above and this insert
+                _ = await organizationRepository.GetByIdForShareAsync(organizationId, ct)
+                    ?? throw new AppNotFoundException(NotFoundMessages.Organization(organizationId));
+
+                await propertyRepository.AddAsync(property, ct);
+            }, cancellationToken);
         }
         catch (UniqueConstraintViolationException)
         {
@@ -120,7 +108,7 @@ public class PropertyService(
 
         logger.LogInformation("Property created ({PropertyId})", property.Id);
 
-        return property.Adapt<PropertyResponse>();
+        return await GetDetailAsync(property.Id, cancellationToken);
     }
 
     public async Task<PropertyResponse> UpdateAsync(Guid id, UpdatePropertyRequest request, CancellationToken cancellationToken = default)
@@ -162,7 +150,7 @@ public class PropertyService(
 
         logger.LogInformation("Property updated ({PropertyId})", property.Id);
 
-        return property.Adapt<PropertyResponse>();
+        return await GetDetailAsync(property.Id, cancellationToken);
     }
 
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
@@ -187,8 +175,7 @@ public class PropertyService(
 
             // FOR UPDATE serializes with a concurrent UtilityServiceService.UpdateAsync so the soft-delete below
             // can't overwrite an update committed after our read
-            var utilityServices = await utilityServiceRepository.ListByPropertyIdAsync(
-                id, type: null, isActive: null, forUpdate: true, ct);
+            var utilityServices = await utilityServiceRepository.ListByPropertyIdForUpdateAsync(id, ct);
             foreach (var utilityService in utilityServices)
             {
                 utilityServiceRepository.SoftDelete(utilityService);
@@ -199,4 +186,7 @@ public class PropertyService(
 
         logger.LogInformation("Property soft-deleted ({PropertyId})", id);
     }
+
+    private async Task<PropertyResponse> GetDetailAsync(Guid id, CancellationToken cancellationToken) =>
+        await propertyQueries.GetAsync(id, cancellationToken) ?? throw new AppNotFoundException(NotFoundMessages.Property(id));
 }

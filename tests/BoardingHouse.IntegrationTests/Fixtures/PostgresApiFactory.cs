@@ -1,3 +1,4 @@
+using System.Net;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -8,7 +9,10 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Infrastructure.Persistence.Seed;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Identity;
+using BoardingHouse.Application.Services.BackgroundJobs;
+using BoardingHouse.Application.Services.Email;
+using BoardingHouse.Application.Services.MeterReadings;
 using BoardingHouse.Application.Services.Security;
 using BoardingHouse.Application.Services.Storage;
 using BoardingHouse.Infrastructure.Services.PaymentGateways.MoMo;
@@ -18,7 +22,10 @@ namespace BoardingHouse.IntegrationTests.Fixtures;
 
 public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
-    // Building a host runs Program.Main, which swaps the static Serilog logger and registers Mapster's global config;
+    public const string PortalBaseUrl = "https://app.test";
+    public const string PasswordResetLinkUrl = "https://app.test/reset-password";
+
+    // Building a host runs Program.Main, which swaps the static Serilog logger;
     // hosts of test classes running in parallel are built one at a time.
     private static readonly SemaphoreSlim HostBuildLock = new(1, 1);
 
@@ -27,11 +34,22 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     public FakeStorageProvider Storage { get; } = new();
     public FakeMoMoApi MoMo { get; } = new();
+    public FakeEmailSender Email { get; } = new();
+    public FakeBackgroundJobQueue BackgroundJobs { get; } = new();
+    public FakeMeterReadingRecognizer MeterReadings { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("BackgroundJobs:Enabled", "false");
         builder.UseSetting("BackgroundJobs:DashboardEnabled", "true");
+        builder.UseSetting("Email:Mode", "Smtp");
+        builder.UseSetting("Email:From", "no-reply@boarding-house.test");
+        builder.UseSetting("Email:Smtp:Host", "smtp.test");
+        builder.UseSetting("EmailVerification:LinkUrl", "https://app.test/verify-email");
+        builder.UseSetting("PasswordReset:LinkUrl", PasswordResetLinkUrl);
+        builder.UseSetting("App:PortalBaseUrl", PortalBaseUrl);
+        // Most tests register and log in at once; EmailVerificationApiFactory turns it on
+        builder.UseSetting("Auth:RequireEmailVerification", "false");
 
         builder.ConfigureTestServices(services =>
         {
@@ -40,6 +58,15 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
             services.RemoveAll<IPasswordHasher>();
             services.AddSingleton<IPasswordHasher>(new BcryptPasswordHasher(workFactor: 4));
+
+            services.RemoveAll<IEmailSender>();
+            services.AddSingleton<IEmailSender>(Email);
+
+            services.RemoveAll<IBackgroundJobQueue>();
+            services.AddSingleton<IBackgroundJobQueue>(BackgroundJobs);
+
+            services.RemoveAll<IMeterReadingRecognizer>();
+            services.AddSingleton<IMeterReadingRecognizer>(MeterReadings);
 
             // Configures the named client only: AddHttpClient<IPaymentGateway, MoMoGateway> again would register a
             // second MoMo adapter
@@ -98,6 +125,25 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         return derived;
     }
 
+    // A host listening on a free local port, for what TestServer does not reproduce
+    public async Task<WebApplicationFactory<Program>> StartOnKestrelAsync(Action<IWebHostBuilder>? configuration = null)
+    {
+        var derived = WithWebHostBuilder(configuration ?? (_ => { }));
+        // UseKestrel(0) falls back to port 5000, which another host or macOS may hold
+        derived.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
+        await HostBuildLock.WaitAsync();
+        try
+        {
+            derived.StartServer();
+        }
+        finally
+        {
+            HostBuildLock.Release();
+        }
+
+        return derived;
+    }
+
     private static async Task BuildHostAsync(WebApplicationFactory<Program> factory)
     {
         await HostBuildLock.WaitAsync();
@@ -120,9 +166,14 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         Storage.Files.Clear();
         Storage.FailOnDelete = false;
         MoMo.Reset();
+        Email.Reset();
+        BackgroundJobs.Reset();
+        MeterReadings.Reset();
 
         await _redis!.FlushAsync();
     }
+
+    public Task RunBackgroundJobsAsync() => BackgroundJobs.RunPendingAsync(Services);
 
     public async Task GrantPlatformAdminRoleAsync(Guid userId)
     {

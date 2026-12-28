@@ -37,7 +37,7 @@ public class DatabaseCommandHostExtensionsTests(PostgresContainerFixture fixture
     {
         using var host = BuildHost(new() { ["ADMIN_EMAIL"] = AdminEmail, ["ADMIN_PASSWORD"] = AdminPassword });
 
-        // AdminSeeder needs the platform_admin role: this only works if --seed-rbac runs first, whatever the args order.
+        // AdminSeeder needs the platform_admin role: this only works if --seed-rbac runs first, in any args order.
         Assert.True(await host.TryRunCliCommandAsync(["--seed-admin", "--seed-rbac"]));
 
         await using var context = fixture.CreateContext();
@@ -54,7 +54,7 @@ public class DatabaseCommandHostExtensionsTests(PostgresContainerFixture fixture
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => host.TryRunCliCommandAsync(["--seed-rbac", "--seed-admin"]));
 
-        // Each command commits on its own: a deploy that retries finds the RBAC seed already applied (it is idempotent).
+        // Each command commits on its own: a deploy that retries finds the RBAC seed applied (it is idempotent).
         await using var context = fixture.CreateContext();
         Assert.True(await context.Roles.AnyAsync(r => r.Slug == "platform_admin"));
     }

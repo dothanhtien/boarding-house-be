@@ -1,5 +1,5 @@
 using BoardingHouse.Application.DTOs.RoomAssetConditionHistories;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Properties;
 
 namespace BoardingHouse.Application.DTOs.Rooms;
 

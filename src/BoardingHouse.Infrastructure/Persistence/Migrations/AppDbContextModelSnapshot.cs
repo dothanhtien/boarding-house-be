@@ -17,12 +17,578 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.11")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.Invoice", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Identity.EmailVerificationToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("email");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("token_hash")
+                        .IsFixedLength();
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_email_verification_tokens");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_email_verification_tokens_token_hash");
+
+                    b.HasIndex("UserId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_email_verification_tokens_user_id");
+
+                    b.ToTable("email_verification_tokens", (string)null);
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Identity.PasswordResetToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("email");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("token_hash")
+                        .IsFixedLength();
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_password_reset_tokens");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_password_reset_tokens_token_hash");
+
+                    b.HasIndex("UserId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_password_reset_tokens_user_id");
+
+                    b.ToTable("password_reset_tokens", (string)null);
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Identity.Permission", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("action");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("text")
+                        .HasColumnName("description");
+
+                    b.Property<string>("Resource")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("resource");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_permissions");
+
+                    b.HasIndex("Resource", "Action")
+                        .IsUnique()
+                        .HasDatabaseName("ix_permissions_resource_action");
+
+                    b.ToTable("permissions", (string)null);
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Identity.RefreshToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("IpAddress")
+                        .HasMaxLength(45)
+                        .HasColumnType("character varying(45)")
+                        .HasColumnName("ip_address");
+
+                    b.Property<int>("ReissueCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("reissue_count");
+
+                    b.Property<Guid?>("ReissuedFromId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reissued_from_id");
+
+                    b.Property<Guid?>("ReplacedById")
+                        .HasColumnType("uuid")
+                        .HasColumnName("replaced_by_id");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
+
+                    b.Property<string>("RevokedReason")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("revoked_reason");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("token_hash");
+
+                    b.Property<string>("UserAgent")
+                        .HasColumnType("text")
+                        .HasColumnName("user_agent");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_refresh_tokens");
+
+                    b.HasIndex("ReissuedFromId")
+                        .HasDatabaseName("ix_refresh_tokens_reissued_from_id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_refresh_tokens_token_hash");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_refresh_tokens_user_id");
+
+                    b.ToTable("refresh_tokens", (string)null);
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Identity.Role", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid?>("DeletedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("text")
+                        .HasColumnName("description");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsSystem")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_system");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Scope")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("scope");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("slug");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_roles");
+
+                    b.HasIndex("Name")
+                        .IsUnique()
+                        .HasDatabaseName("ix_roles_name")
+                        .HasFilter("deleted_at IS NULL");
+
+                    b.HasIndex("Slug")
+                        .IsUnique()
+                        .HasDatabaseName("ix_roles_slug")
+                        .HasFilter("deleted_at IS NULL");
+
+                    b.ToTable("roles", (string)null);
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Identity.RolePermission", b =>
+                {
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("role_id");
+
+                    b.Property<Guid>("PermissionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("permission_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.HasKey("RoleId", "PermissionId")
+                        .HasName("pk_role_permissions");
+
+                    b.HasIndex("PermissionId")
+                        .HasDatabaseName("ix_role_permissions_permission_id");
+
+                    b.ToTable("role_permissions", (string)null);
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Identity.TenantProfile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateOnly?>("DateOfBirth")
+                        .HasColumnType("date")
+                        .HasColumnName("date_of_birth");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid?>("DeletedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<string>("EmergencyContactName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("emergency_contact_name");
+
+                    b.Property<string>("EmergencyContactPhone")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("emergency_contact_phone");
+
+                    b.Property<string>("Gender")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("gender");
+
+                    b.Property<DateOnly?>("IdentityExpiryDate")
+                        .HasColumnType("date")
+                        .HasColumnName("identity_expiry_date");
+
+                    b.Property<DateOnly?>("IdentityIssuedDate")
+                        .HasColumnType("date")
+                        .HasColumnName("identity_issued_date");
+
+                    b.Property<string>("IdentityIssuedPlace")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("identity_issued_place");
+
+                    b.Property<string>("IdentityNumber")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("identity_number");
+
+                    b.Property<string>("IdentityType")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("identity_type");
+
+                    b.Property<string>("PermanentAddress")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("permanent_address");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_tenant_profiles");
+
+                    b.HasIndex("IdentityNumber")
+                        .IsUnique()
+                        .HasDatabaseName("ix_tenant_profiles_identity_number")
+                        .HasFilter("identity_number IS NOT NULL AND deleted_at IS NULL");
+
+                    b.HasIndex("UserId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_tenant_profiles_user_id")
+                        .HasFilter("deleted_at IS NULL");
+
+                    b.ToTable("tenant_profiles", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_tenant_profiles_identity_dates", "identity_issued_date IS NULL OR identity_expiry_date IS NULL OR identity_expiry_date > identity_issued_date");
+
+                            t.HasCheckConstraint("ck_tenant_profiles_identity_details", "identity_number IS NOT NULL OR (identity_issued_date IS NULL AND identity_issued_place IS NULL AND identity_expiry_date IS NULL)");
+
+                            t.HasCheckConstraint("ck_tenant_profiles_identity_pair", "(identity_type IS NULL) = (identity_number IS NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Identity.User", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid?>("DeletedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<string>("Email")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("email");
+
+                    b.Property<bool>("EmailVerificationRequired")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("email_verification_required");
+
+                    b.Property<DateTimeOffset?>("EmailVerifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("email_verified_at");
+
+                    b.Property<string>("FullName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("full_name");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<DateTimeOffset?>("LastLoginAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_login_at");
+
+                    b.Property<DateTimeOffset?>("PasswordChangedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("password_changed_at");
+
+                    b.Property<string>("PasswordHash")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("password_hash");
+
+                    b.Property<string>("Phone")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("phone");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_users");
+
+                    b.HasIndex("Email")
+                        .IsUnique()
+                        .HasDatabaseName("ix_users_email")
+                        .HasFilter("email IS NOT NULL AND deleted_at IS NULL");
+
+                    b.HasIndex("IsActive")
+                        .HasDatabaseName("ix_users_is_active");
+
+                    b.HasIndex("Phone")
+                        .IsUnique()
+                        .HasDatabaseName("ix_users_phone")
+                        .HasFilter("phone IS NOT NULL AND phone != '' AND deleted_at IS NULL");
+
+                    b.ToTable("users", (string)null);
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Identity.UserRole", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid?>("DeletedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("role_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_user_roles");
+
+                    b.HasIndex("RoleId")
+                        .HasDatabaseName("ix_user_roles_role_id");
+
+                    b.HasIndex("UserId", "RoleId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_user_roles_user_id_role_id")
+                        .HasFilter("deleted_at IS NULL");
+
+                    b.ToTable("user_roles", (string)null);
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Invoicing.Invoice", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -157,7 +723,7 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         });
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.InvoiceGenerationRun", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Invoicing.InvoiceGenerationRun", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -219,7 +785,7 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         });
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.InvoiceItem", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Invoicing.InvoiceItem", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -283,7 +849,41 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         });
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.InvoiceStatusHistory", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Invoicing.InvoiceReminder", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("channel");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid>("InvoiceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invoice_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_invoice_reminders");
+
+                    b.HasIndex("InvoiceId", "CreatedAt")
+                        .HasDatabaseName("ix_invoice_reminders_invoice_id_created_at");
+
+                    b.ToTable("invoice_reminders", (string)null);
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Invoicing.InvoiceStatusHistory", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -329,7 +929,7 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.ToTable("invoice_status_histories", (string)null);
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.Lease", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Leasing.Lease", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -456,7 +1056,40 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         });
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.LeaseStatusHistory", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Leasing.LeaseExpiryNotice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("DaysBefore")
+                        .HasColumnType("integer")
+                        .HasColumnName("days_before");
+
+                    b.Property<DateOnly>("EndDate")
+                        .HasColumnType("date")
+                        .HasColumnName("end_date");
+
+                    b.Property<Guid>("LeaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lease_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_lease_expiry_notices");
+
+                    b.HasIndex("LeaseId", "EndDate", "DaysBefore")
+                        .IsUnique()
+                        .HasDatabaseName("ix_lease_expiry_notices_lease_id_end_date_days_before");
+
+                    b.ToTable("lease_expiry_notices", (string)null);
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Leasing.LeaseStatusHistory", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -502,7 +1135,7 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.ToTable("lease_status_histories", (string)null);
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.LeaseTenant", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Leasing.LeaseTenant", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -575,7 +1208,7 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         });
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.LeaseUtilityService", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Leasing.LeaseUtilityService", b =>
                 {
                     b.Property<Guid>("LeaseId")
                         .HasColumnType("uuid")
@@ -631,7 +1264,7 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         });
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.MediaAsset", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Media.MediaAsset", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -733,7 +1366,220 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         });
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.Organization", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Messaging.MessageDelivery", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateTimeOffset>("AttemptedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("attempted_at");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("body");
+
+                    b.Property<string>("BodyFormat")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("body_format");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("channel");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("error");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid?>("NotificationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("notification_id");
+
+                    b.Property<string>("ProviderMessageId")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("provider_message_id");
+
+                    b.Property<string>("Recipient")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)")
+                        .HasColumnName("recipient");
+
+                    b.Property<string>("RedirectedTo")
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)")
+                        .HasColumnName("redirected_to");
+
+                    b.Property<string>("Sender")
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)")
+                        .HasColumnName("sender");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Subject")
+                        .HasMaxLength(998)
+                        .HasColumnType("character varying(998)")
+                        .HasColumnName("subject");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_message_deliveries");
+
+                    b.HasIndex("NotificationId")
+                        .HasDatabaseName("ix_message_deliveries_notification_id");
+
+                    b.HasIndex("UserId", "CreatedAt")
+                        .HasDatabaseName("ix_message_deliveries_user_id_created_at");
+
+                    b.HasIndex("Channel", "Recipient", "CreatedAt")
+                        .HasDatabaseName("ix_message_deliveries_channel_recipient_created_at");
+
+                    b.ToTable("message_deliveries", (string)null);
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Notifications.Notification", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<int>("AttemptCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("attempt_count");
+
+                    b.Property<string>("Audience")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("audience");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("channel");
+
+                    b.Property<string>("Content")
+                        .HasColumnType("text")
+                        .HasColumnName("content");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("DeliveryStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("PENDING")
+                        .HasColumnName("delivery_status");
+
+                    b.Property<Guid?>("EntityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("entity_id");
+
+                    b.Property<string>("EntityType")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("entity_type");
+
+                    b.Property<bool>("IsRead")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_read");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("last_error");
+
+                    b.Property<DateTimeOffset?>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at");
+
+                    b.Property<Guid?>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<DateTimeOffset?>("ReadAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("read_at");
+
+                    b.Property<DateTimeOffset?>("SentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("title");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_notifications");
+
+                    b.HasIndex("OrganizationId")
+                        .HasDatabaseName("ix_notifications_organization_id");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_notifications_user_id_unread")
+                        .HasFilter("channel = 'IN_APP' AND NOT is_read");
+
+                    b.HasIndex("Channel", "NextAttemptAt")
+                        .HasDatabaseName("ix_notifications_channel_next_attempt_at")
+                        .HasFilter("delivery_status = 'PENDING'");
+
+                    b.HasIndex("UserId", "CreatedAt")
+                        .HasDatabaseName("ix_notifications_user_id_created_at")
+                        .HasFilter("channel = 'IN_APP'");
+
+                    b.ToTable("notifications", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_notifications_entity", "(entity_type IS NULL) = (entity_id IS NULL)");
+
+                            t.HasCheckConstraint("ck_notifications_next_attempt", "(delivery_status = 'PENDING') = (next_attempt_at IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_notifications_read", "is_read = (read_at IS NOT NULL) AND (channel = 'IN_APP' OR NOT is_read)");
+                        });
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Organizations.Organization", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -817,7 +1663,7 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.ToTable("organizations", (string)null);
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.OrganizationMember", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Organizations.OrganizationMember", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -880,7 +1726,196 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.ToTable("organization_members", (string)null);
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.OrganizationPaymentGateway", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Organizations.OrganizationSettings", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<bool>("AutoGenerateInvoices")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("auto_generate_invoices");
+
+                    b.Property<bool>("AutoSendInvoices")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("auto_send_invoices");
+
+                    b.Property<string>("BankAccountName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("bank_account_name");
+
+                    b.Property<string>("BankAccountNumber")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("bank_account_number");
+
+                    b.Property<string>("BankBin")
+                        .HasMaxLength(6)
+                        .HasColumnType("character varying(6)")
+                        .HasColumnName("bank_bin");
+
+                    b.Property<string>("BankName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("bank_name");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasDefaultValue("VND")
+                        .HasColumnName("currency");
+
+                    b.Property<int?>("DefaultBillingDay")
+                        .HasColumnType("integer")
+                        .HasColumnName("default_billing_day");
+
+                    b.Property<int?>("InvoiceReminderDaysBefore")
+                        .HasColumnType("integer")
+                        .HasColumnName("invoice_reminder_days_before");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<decimal?>("VatRate")
+                        .HasColumnType("decimal(5,2)")
+                        .HasColumnName("vat_rate");
+
+                    b.Property<int?>("_lateFeeGraceDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("late_fee_grace_days");
+
+                    b.Property<string>("_lateFeeType")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("late_fee_type");
+
+                    b.Property<decimal?>("_lateFeeValue")
+                        .HasColumnType("decimal(18,2)")
+                        .HasColumnName("late_fee_value");
+
+                    b.HasKey("OrganizationId")
+                        .HasName("pk_organization_settings");
+
+                    b.ToTable("organization_settings", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_organization_settings_bank_bin_account", "bank_bin IS NULL OR bank_account_number IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_organization_settings_default_billing_day", "default_billing_day IS NULL OR (default_billing_day BETWEEN 1 AND 28)");
+
+                            t.HasCheckConstraint("ck_organization_settings_invoice_reminder_days_before", "invoice_reminder_days_before IS NULL OR (invoice_reminder_days_before BETWEEN 1 AND 15)");
+
+                            t.HasCheckConstraint("ck_organization_settings_late_fee_pair", "(late_fee_type IS NULL) = (late_fee_value IS NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Payments.DepositReturn", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<decimal>("DeductionAmount")
+                        .HasColumnType("decimal(18,2)")
+                        .HasColumnName("deduction_amount");
+
+                    b.Property<string>("DeductionReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("deduction_reason");
+
+                    b.Property<decimal>("DepositOriginal")
+                        .HasColumnType("decimal(18,2)")
+                        .HasColumnName("deposit_original");
+
+                    b.Property<Guid>("LeaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lease_id");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("note");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<Guid?>("ProcessedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("processed_by");
+
+                    b.Property<decimal?>("ReturnedAmount")
+                        .HasColumnType("decimal(18,2)")
+                        .HasColumnName("returned_amount");
+
+                    b.Property<DateOnly?>("ReturnedAt")
+                        .HasColumnType("date")
+                        .HasColumnName("returned_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("PENDING")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_deposit_returns");
+
+                    b.HasIndex("LeaseId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_deposit_returns_lease_id_live")
+                        .HasFilter("status <> 'CANCELLED'");
+
+                    b.HasIndex("ProcessedBy")
+                        .HasDatabaseName("ix_deposit_returns_processed_by");
+
+                    b.HasIndex("OrganizationId", "Status")
+                        .HasDatabaseName("ix_deposit_returns_organization_id_status");
+
+                    b.ToTable("deposit_returns", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_deposit_returns_completed", "(status = 'COMPLETED') = (returned_amount IS NOT NULL AND returned_at IS NOT NULL AND processed_by IS NOT NULL) AND (returned_amount IS NULL OR returned_amount = deposit_original - deduction_amount)");
+
+                            t.HasCheckConstraint("ck_deposit_returns_deduction_amount", "deduction_amount >= 0 AND deduction_amount <= deposit_original");
+
+                            t.HasCheckConstraint("ck_deposit_returns_deduction_reason", "deduction_amount = 0 OR deduction_reason IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_deposit_returns_deposit_original", "deposit_original > 0");
+                        });
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Payments.OrganizationPaymentGateway", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -947,7 +1982,7 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.ToTable("organization_payment_gateways", (string)null);
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.OrganizationPaymentGatewayCredentialHistory", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Payments.OrganizationPaymentGatewayCredentialHistory", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -999,89 +2034,7 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.ToTable("organization_payment_gateway_credential_histories", (string)null);
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.OrganizationSettings", b =>
-                {
-                    b.Property<Guid>("OrganizationId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("organization_id");
-
-                    b.Property<bool>("AutoGenerateInvoices")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(false)
-                        .HasColumnName("auto_generate_invoices");
-
-                    b.Property<string>("BankAccountName")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)")
-                        .HasColumnName("bank_account_name");
-
-                    b.Property<string>("BankAccountNumber")
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)")
-                        .HasColumnName("bank_account_number");
-
-                    b.Property<string>("BankBin")
-                        .HasMaxLength(6)
-                        .HasColumnType("character varying(6)")
-                        .HasColumnName("bank_bin");
-
-                    b.Property<string>("BankName")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)")
-                        .HasColumnName("bank_name");
-
-                    b.Property<string>("Currency")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasMaxLength(3)
-                        .HasColumnType("character varying(3)")
-                        .HasDefaultValue("VND")
-                        .HasColumnName("currency");
-
-                    b.Property<int?>("DefaultBillingDay")
-                        .HasColumnType("integer")
-                        .HasColumnName("default_billing_day");
-
-                    b.Property<int?>("LateFeeGraceDays")
-                        .HasColumnType("integer")
-                        .HasColumnName("late_fee_grace_days");
-
-                    b.Property<string>("LateFeeType")
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)")
-                        .HasColumnName("late_fee_type");
-
-                    b.Property<decimal?>("LateFeeValue")
-                        .HasColumnType("decimal(18,2)")
-                        .HasColumnName("late_fee_value");
-
-                    b.Property<DateTimeOffset?>("UpdatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("updated_at");
-
-                    b.Property<Guid?>("UpdatedBy")
-                        .HasColumnType("uuid")
-                        .HasColumnName("updated_by");
-
-                    b.Property<decimal?>("VatRate")
-                        .HasColumnType("decimal(5,2)")
-                        .HasColumnName("vat_rate");
-
-                    b.HasKey("OrganizationId")
-                        .HasName("pk_organization_settings");
-
-                    b.ToTable("organization_settings", null, t =>
-                        {
-                            t.HasCheckConstraint("ck_organization_settings_bank_bin_account", "bank_bin IS NULL OR bank_account_number IS NOT NULL");
-
-                            t.HasCheckConstraint("ck_organization_settings_default_billing_day", "default_billing_day IS NULL OR (default_billing_day BETWEEN 1 AND 28)");
-
-                            t.HasCheckConstraint("ck_organization_settings_late_fee_pair", "(late_fee_type IS NULL) = (late_fee_value IS NULL)");
-                        });
-                });
-
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.Payment", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Payments.Payment", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -1178,6 +2131,9 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.HasIndex("ConfirmedBy")
                         .HasDatabaseName("ix_payments_confirmed_by");
 
+                    b.HasIndex("DepositReturnId")
+                        .HasDatabaseName("ix_payments_deposit_return_id");
+
                     b.HasIndex("InvoiceId")
                         .HasDatabaseName("ix_payments_invoice_id");
 
@@ -1204,7 +2160,7 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         });
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.PaymentTransaction", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Payments.PaymentTransaction", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -1302,56 +2258,7 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         });
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.Permission", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid")
-                        .HasColumnName("id")
-                        .HasDefaultValueSql("gen_random_uuid()");
-
-                    b.Property<string>("Action")
-                        .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)")
-                        .HasColumnName("action");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at");
-
-                    b.Property<Guid>("CreatedBy")
-                        .HasColumnType("uuid")
-                        .HasColumnName("created_by");
-
-                    b.Property<string>("Description")
-                        .HasColumnType("text")
-                        .HasColumnName("description");
-
-                    b.Property<string>("Resource")
-                        .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)")
-                        .HasColumnName("resource");
-
-                    b.Property<DateTimeOffset?>("UpdatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("updated_at");
-
-                    b.Property<Guid?>("UpdatedBy")
-                        .HasColumnType("uuid")
-                        .HasColumnName("updated_by");
-
-                    b.HasKey("Id")
-                        .HasName("pk_permissions");
-
-                    b.HasIndex("Resource", "Action")
-                        .IsUnique()
-                        .HasDatabaseName("ix_permissions_resource_action");
-
-                    b.ToTable("permissions", (string)null);
-                });
-
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.Property", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Properties.Property", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -1395,19 +2302,6 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
 
-                    b.Property<int?>("LateFeeGraceDays")
-                        .HasColumnType("integer")
-                        .HasColumnName("late_fee_grace_days");
-
-                    b.Property<string>("LateFeeType")
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)")
-                        .HasColumnName("late_fee_type");
-
-                    b.Property<decimal?>("LateFeeValue")
-                        .HasColumnType("decimal(18,2)")
-                        .HasColumnName("late_fee_value");
-
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -1436,6 +2330,19 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("ward");
 
+                    b.Property<int?>("_lateFeeGraceDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("late_fee_grace_days");
+
+                    b.Property<string>("_lateFeeType")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("late_fee_type");
+
+                    b.Property<decimal?>("_lateFeeValue")
+                        .HasColumnType("decimal(18,2)")
+                        .HasColumnName("late_fee_value");
+
                     b.HasKey("Id")
                         .HasName("pk_properties");
 
@@ -1455,170 +2362,7 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         });
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.RefreshToken", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid")
-                        .HasColumnName("id")
-                        .HasDefaultValueSql("gen_random_uuid()");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at");
-
-                    b.Property<DateTimeOffset>("ExpiresAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("expires_at");
-
-                    b.Property<string>("IpAddress")
-                        .HasMaxLength(45)
-                        .HasColumnType("character varying(45)")
-                        .HasColumnName("ip_address");
-
-                    b.Property<Guid?>("ReplacedById")
-                        .HasColumnType("uuid")
-                        .HasColumnName("replaced_by_id");
-
-                    b.Property<DateTimeOffset?>("RevokedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("revoked_at");
-
-                    b.Property<string>("RevokedReason")
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)")
-                        .HasColumnName("revoked_reason");
-
-                    b.Property<string>("TokenHash")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("token_hash");
-
-                    b.Property<string>("UserAgent")
-                        .HasColumnType("text")
-                        .HasColumnName("user_agent");
-
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("user_id");
-
-                    b.HasKey("Id")
-                        .HasName("pk_refresh_tokens");
-
-                    b.HasIndex("TokenHash")
-                        .IsUnique()
-                        .HasDatabaseName("ix_refresh_tokens_token_hash");
-
-                    b.HasIndex("UserId")
-                        .HasDatabaseName("ix_refresh_tokens_user_id");
-
-                    b.ToTable("refresh_tokens", (string)null);
-                });
-
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.Role", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid")
-                        .HasColumnName("id")
-                        .HasDefaultValueSql("gen_random_uuid()");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at");
-
-                    b.Property<Guid>("CreatedBy")
-                        .HasColumnType("uuid")
-                        .HasColumnName("created_by");
-
-                    b.Property<DateTimeOffset?>("DeletedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("deleted_at");
-
-                    b.Property<Guid?>("DeletedBy")
-                        .HasColumnType("uuid")
-                        .HasColumnName("deleted_by");
-
-                    b.Property<string>("Description")
-                        .HasColumnType("text")
-                        .HasColumnName("description");
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("boolean")
-                        .HasColumnName("is_active");
-
-                    b.Property<bool>("IsSystem")
-                        .HasColumnType("boolean")
-                        .HasColumnName("is_system");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)")
-                        .HasColumnName("name");
-
-                    b.Property<string>("Scope")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)")
-                        .HasColumnName("scope");
-
-                    b.Property<string>("Slug")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)")
-                        .HasColumnName("slug");
-
-                    b.Property<DateTimeOffset?>("UpdatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("updated_at");
-
-                    b.Property<Guid?>("UpdatedBy")
-                        .HasColumnType("uuid")
-                        .HasColumnName("updated_by");
-
-                    b.HasKey("Id")
-                        .HasName("pk_roles");
-
-                    b.HasIndex("Name")
-                        .IsUnique()
-                        .HasDatabaseName("ix_roles_name")
-                        .HasFilter("deleted_at IS NULL");
-
-                    b.HasIndex("Slug")
-                        .IsUnique()
-                        .HasDatabaseName("ix_roles_slug")
-                        .HasFilter("deleted_at IS NULL");
-
-                    b.ToTable("roles", (string)null);
-                });
-
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.RolePermission", b =>
-                {
-                    b.Property<Guid>("RoleId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("role_id");
-
-                    b.Property<Guid>("PermissionId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("permission_id");
-
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at");
-
-                    b.Property<Guid>("CreatedBy")
-                        .HasColumnType("uuid")
-                        .HasColumnName("created_by");
-
-                    b.HasKey("RoleId", "PermissionId")
-                        .HasName("pk_role_permissions");
-
-                    b.HasIndex("PermissionId")
-                        .HasDatabaseName("ix_role_permissions_permission_id");
-
-                    b.ToTable("role_permissions", (string)null);
-                });
-
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.Room", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Properties.Room", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -1716,7 +2460,7 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.ToTable("rooms", (string)null);
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.RoomAmenity", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Properties.RoomAmenity", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -1775,7 +2519,7 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.ToTable("room_amenities", (string)null);
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.RoomAsset", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Properties.RoomAsset", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -1856,7 +2600,7 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.ToTable("room_assets", (string)null);
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.RoomAssetConditionHistory", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Properties.RoomAssetConditionHistory", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -1907,7 +2651,7 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.ToTable("room_asset_condition_histories", (string)null);
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.RoomAssetConditionHistoryMedia", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Properties.RoomAssetConditionHistoryMedia", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -1964,7 +2708,7 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.ToTable("room_asset_condition_history_media", (string)null);
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.RoomMedia", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Properties.RoomMedia", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -2030,12 +2774,24 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.ToTable("room_media", (string)null);
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.TenantProfile", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Tasks.TaskItem", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id")
                         .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<Guid?>("AssigneeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assignee_id");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
+                    b.Property<Guid?>("ClosedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("closed_by");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -2045,10 +2801,6 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
 
-                    b.Property<DateOnly?>("DateOfBirth")
-                        .HasColumnType("date")
-                        .HasColumnName("date_of_birth");
-
                     b.Property<DateTimeOffset?>("DeletedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("deleted_at");
@@ -2057,48 +2809,81 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("deleted_by");
 
-                    b.Property<string>("EmergencyContactName")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)")
-                        .HasColumnName("emergency_contact_name");
+                    b.Property<string>("Description")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("description");
 
-                    b.Property<string>("EmergencyContactPhone")
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)")
-                        .HasColumnName("emergency_contact_phone");
+                    b.Property<DateOnly?>("DueDate")
+                        .HasColumnType("date")
+                        .HasColumnName("due_date");
 
-                    b.Property<string>("Gender")
+                    b.Property<Guid?>("EntityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("entity_id");
+
+                    b.Property<string>("EntityType")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("entity_type");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Metadata")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("metadata");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organization_id");
+
+                    b.Property<string>("Priority")
+                        .IsRequired()
                         .HasMaxLength(10)
                         .HasColumnType("character varying(10)")
-                        .HasColumnName("gender");
+                        .HasColumnName("priority");
 
-                    b.Property<DateOnly?>("IdentityExpiryDate")
+                    b.Property<Guid?>("PropertyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("property_id");
+
+                    b.Property<Guid?>("RoomId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("room_id");
+
+                    b.Property<DateOnly?>("SnoozedUntil")
                         .HasColumnType("date")
-                        .HasColumnName("identity_expiry_date");
+                        .HasColumnName("snoozed_until");
 
-                    b.Property<DateOnly?>("IdentityIssuedDate")
-                        .HasColumnType("date")
-                        .HasColumnName("identity_issued_date");
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("source");
 
-                    b.Property<string>("IdentityIssuedPlace")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)")
-                        .HasColumnName("identity_issued_place");
+                    b.Property<string>("SourceKey")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("source_key");
 
-                    b.Property<string>("IdentityNumber")
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
-                        .HasColumnName("identity_number");
+                        .HasDefaultValue("OPEN")
+                        .HasColumnName("status");
 
-                    b.Property<string>("IdentityType")
-                        .HasMaxLength(30)
-                        .HasColumnType("character varying(30)")
-                        .HasColumnName("identity_type");
-
-                    b.Property<string>("PermanentAddress")
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)")
-                        .HasColumnName("permanent_address");
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("title");
 
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -2108,34 +2893,40 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("updated_by");
 
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("user_id");
-
                     b.HasKey("Id")
-                        .HasName("pk_tenant_profiles");
+                        .HasName("pk_tasks");
 
-                    b.HasIndex("IdentityNumber")
+                    b.HasIndex("AssigneeId")
+                        .HasDatabaseName("ix_tasks_assignee_id");
+
+                    b.HasIndex("ClosedBy")
+                        .HasDatabaseName("ix_tasks_closed_by");
+
+                    b.HasIndex("PropertyId")
+                        .HasDatabaseName("ix_tasks_property_id");
+
+                    b.HasIndex("RoomId")
+                        .HasDatabaseName("ix_tasks_room_id");
+
+                    b.HasIndex("OrganizationId", "SourceKey")
                         .IsUnique()
-                        .HasDatabaseName("ix_tenant_profiles_identity_number")
-                        .HasFilter("identity_number IS NOT NULL AND deleted_at IS NULL");
+                        .HasDatabaseName("ix_tasks_organization_id_source_key")
+                        .HasFilter("deleted_at IS NULL AND status IN ('OPEN', 'IN_PROGRESS')");
 
-                    b.HasIndex("UserId")
-                        .IsUnique()
-                        .HasDatabaseName("ix_tenant_profiles_user_id")
-                        .HasFilter("deleted_at IS NULL");
+                    b.HasIndex("OrganizationId", "Status", "DueDate")
+                        .HasDatabaseName("ix_tasks_organization_id_status_due_date");
 
-                    b.ToTable("tenant_profiles", null, t =>
+                    b.ToTable("tasks", null, t =>
                         {
-                            t.HasCheckConstraint("ck_tenant_profiles_identity_dates", "identity_issued_date IS NULL OR identity_expiry_date IS NULL OR identity_expiry_date > identity_issued_date");
+                            t.HasCheckConstraint("ck_tasks_closed", "(status IN ('DONE', 'RESOLVED', 'CANCELLED')) = (closed_at IS NOT NULL)");
 
-                            t.HasCheckConstraint("ck_tenant_profiles_identity_details", "identity_number IS NOT NULL OR (identity_issued_date IS NULL AND identity_issued_place IS NULL AND identity_expiry_date IS NULL)");
+                            t.HasCheckConstraint("ck_tasks_room_property", "room_id IS NULL OR property_id IS NOT NULL");
 
-                            t.HasCheckConstraint("ck_tenant_profiles_identity_pair", "(identity_type IS NULL) = (identity_number IS NULL)");
+                            t.HasCheckConstraint("ck_tasks_source_key", "(source = 'SYSTEM') = (source_key IS NOT NULL)");
                         });
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.User", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Tasks.TaskNotice", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -2146,132 +2937,78 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
-                    b.Property<Guid>("CreatedBy")
-                        .HasColumnType("uuid")
-                        .HasColumnName("created_by");
+                    b.Property<DateOnly>("DueDate")
+                        .HasColumnType("date")
+                        .HasColumnName("due_date");
 
-                    b.Property<DateTimeOffset?>("DeletedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("deleted_at");
-
-                    b.Property<Guid?>("DeletedBy")
-                        .HasColumnType("uuid")
-                        .HasColumnName("deleted_by");
-
-                    b.Property<string>("Email")
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)")
-                        .HasColumnName("email");
-
-                    b.Property<DateTimeOffset?>("EmailVerifiedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("email_verified_at");
-
-                    b.Property<string>("FullName")
+                    b.Property<string>("Kind")
                         .IsRequired()
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)")
-                        .HasColumnName("full_name");
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("boolean")
-                        .HasColumnName("is_active");
-
-                    b.Property<DateTimeOffset?>("LastLoginAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("last_login_at");
-
-                    b.Property<string>("PasswordHash")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("password_hash");
-
-                    b.Property<string>("Phone")
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
-                        .HasColumnName("phone");
+                        .HasColumnName("kind");
 
-                    b.Property<DateTimeOffset?>("UpdatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("updated_at");
-
-                    b.Property<Guid?>("UpdatedBy")
+                    b.Property<Guid>("TaskId")
                         .HasColumnType("uuid")
-                        .HasColumnName("updated_by");
+                        .HasColumnName("task_id");
 
                     b.HasKey("Id")
-                        .HasName("pk_users");
+                        .HasName("pk_task_notices");
 
-                    b.HasIndex("Email")
+                    b.HasIndex("TaskId", "Kind", "DueDate")
                         .IsUnique()
-                        .HasDatabaseName("ix_users_email")
-                        .HasFilter("email IS NOT NULL AND deleted_at IS NULL");
+                        .HasDatabaseName("ix_task_notices_task_id_kind_due_date");
 
-                    b.HasIndex("IsActive")
-                        .HasDatabaseName("ix_users_is_active");
-
-                    b.HasIndex("Phone")
-                        .IsUnique()
-                        .HasDatabaseName("ix_users_phone")
-                        .HasFilter("phone IS NOT NULL AND phone != '' AND deleted_at IS NULL");
-
-                    b.ToTable("users", (string)null);
+                    b.ToTable("task_notices", (string)null);
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.UserRole", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Tasks.TaskStatusHistory", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id")
                         .HasDefaultValueSql("gen_random_uuid()");
 
-                    b.Property<DateTimeOffset>("CreatedAt")
+                    b.Property<DateTimeOffset>("ChangedAt")
                         .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at");
+                        .HasColumnName("changed_at");
 
-                    b.Property<Guid>("CreatedBy")
+                    b.Property<Guid?>("ChangedBy")
                         .HasColumnType("uuid")
-                        .HasColumnName("created_by");
+                        .HasColumnName("changed_by");
 
-                    b.Property<DateTimeOffset?>("DeletedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("deleted_at");
+                    b.Property<string>("NewStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("new_status");
 
-                    b.Property<Guid?>("DeletedBy")
+                    b.Property<string>("OldStatus")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("old_status");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("TaskId")
                         .HasColumnType("uuid")
-                        .HasColumnName("deleted_by");
-
-                    b.Property<Guid>("RoleId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("role_id");
-
-                    b.Property<DateTimeOffset?>("UpdatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("updated_at");
-
-                    b.Property<Guid?>("UpdatedBy")
-                        .HasColumnType("uuid")
-                        .HasColumnName("updated_by");
-
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("user_id");
+                        .HasColumnName("task_id");
 
                     b.HasKey("Id")
-                        .HasName("pk_user_roles");
+                        .HasName("pk_task_status_histories");
 
-                    b.HasIndex("RoleId")
-                        .HasDatabaseName("ix_user_roles_role_id");
+                    b.HasIndex("ChangedBy")
+                        .HasDatabaseName("ix_task_status_histories_changed_by");
 
-                    b.HasIndex("UserId", "RoleId")
-                        .IsUnique()
-                        .HasDatabaseName("ix_user_roles_user_id_role_id")
-                        .HasFilter("deleted_at IS NULL");
+                    b.HasIndex("TaskId", "ChangedAt")
+                        .HasDatabaseName("ix_task_status_histories_task_id_changed_at");
 
-                    b.ToTable("user_roles", (string)null);
+                    b.ToTable("task_status_histories", (string)null);
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.UtilityReading", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Utilities.UtilityReading", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -2316,7 +3053,7 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         .HasColumnType("date")
                         .HasColumnName("read_on");
 
-                    b.Property<DateOnly>("ReadingMonth")
+                    b.Property<DateOnly?>("ReadingMonth")
                         .HasColumnType("date")
                         .HasColumnName("reading_month");
 
@@ -2327,6 +3064,14 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("ServiceId")
                         .HasColumnType("uuid")
                         .HasColumnName("service_id");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("PERIODIC")
+                        .HasColumnName("type");
 
                     b.HasKey("Id")
                         .HasName("pk_utility_readings");
@@ -2340,24 +3085,26 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.HasIndex("RoomId", "ReadingMonth", "ServiceId")
                         .IsUnique()
                         .HasDatabaseName("ix_utility_readings_room_id_reading_month_service_id")
-                        .HasFilter("deleted_at IS NULL");
+                        .HasFilter("deleted_at IS NULL AND type = 'PERIODIC'");
 
                     b.HasIndex("RoomId", "ServiceId", "ReadOn")
                         .HasDatabaseName("ix_utility_readings_room_id_service_id_read_on");
 
                     b.ToTable("utility_readings", null, t =>
                         {
+                            t.HasCheckConstraint("ck_utility_readings_billed_lease_id", "(type <> 'MOVE_IN' OR billed_lease_id IS NULL) AND (type <> 'MOVE_OUT' OR billed_lease_id IS NOT NULL)");
+
                             t.HasCheckConstraint("ck_utility_readings_current_value", "current_value >= 0");
 
                             t.HasCheckConstraint("ck_utility_readings_previous_value", "previous_value IS NULL OR (previous_value >= 0 AND previous_value <= current_value)");
 
                             t.HasCheckConstraint("ck_utility_readings_read_on", "read_on >= reading_month - INTERVAL '1 month' AND read_on < reading_month + INTERVAL '1 month'");
 
-                            t.HasCheckConstraint("ck_utility_readings_reading_month", "EXTRACT(DAY FROM reading_month) = 1");
+                            t.HasCheckConstraint("ck_utility_readings_reading_month", "(type = 'PERIODIC') = (reading_month IS NOT NULL) AND (reading_month IS NULL OR EXTRACT(DAY FROM reading_month) = 1)");
                         });
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.UtilityService", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Utilities.UtilityService", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -2488,16 +3235,102 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.ToTable("data_protection_keys", (string)null);
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.Invoice", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Identity.EmailVerificationToken", b =>
                 {
-                    b.HasOne("BoardingHouse.Domain.Entities.Lease", "Lease")
+                    b.HasOne("BoardingHouse.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_email_verification_tokens_users_user_id");
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Identity.PasswordResetToken", b =>
+                {
+                    b.HasOne("BoardingHouse.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_password_reset_tokens_users_user_id");
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Identity.RefreshToken", b =>
+                {
+                    b.HasOne("BoardingHouse.Domain.Identity.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_refresh_tokens_users_user_id");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Identity.RolePermission", b =>
+                {
+                    b.HasOne("BoardingHouse.Domain.Identity.Permission", "Permission")
+                        .WithMany()
+                        .HasForeignKey("PermissionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_role_permissions_permissions_permission_id");
+
+                    b.HasOne("BoardingHouse.Domain.Identity.Role", "Role")
+                        .WithMany("RolePermissions")
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_role_permissions_roles_role_id");
+
+                    b.Navigation("Permission");
+
+                    b.Navigation("Role");
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Identity.TenantProfile", b =>
+                {
+                    b.HasOne("BoardingHouse.Domain.Identity.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_tenant_profiles_users_user_id");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Identity.UserRole", b =>
+                {
+                    b.HasOne("BoardingHouse.Domain.Identity.Role", "Role")
+                        .WithMany()
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_user_roles_roles_role_id");
+
+                    b.HasOne("BoardingHouse.Domain.Identity.User", "User")
+                        .WithMany("UserRoles")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_user_roles_users_user_id");
+
+                    b.Navigation("Role");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Invoicing.Invoice", b =>
+                {
+                    b.HasOne("BoardingHouse.Domain.Leasing.Lease", "Lease")
                         .WithMany()
                         .HasForeignKey("LeaseId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_invoices_leases_lease_id");
 
-                    b.HasOne("BoardingHouse.Domain.Entities.Organization", "Organization")
+                    b.HasOne("BoardingHouse.Domain.Organizations.Organization", "Organization")
                         .WithMany()
                         .HasForeignKey("OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -2509,31 +3342,31 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.Navigation("Organization");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.InvoiceGenerationRun", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Invoicing.InvoiceGenerationRun", b =>
                 {
-                    b.HasOne("BoardingHouse.Domain.Entities.Organization", null)
+                    b.HasOne("BoardingHouse.Domain.Organizations.Organization", null)
                         .WithMany()
                         .HasForeignKey("OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_invoice_generation_runs_organizations_organization_id");
 
-                    b.HasOne("BoardingHouse.Domain.Entities.Property", null)
+                    b.HasOne("BoardingHouse.Domain.Properties.Property", null)
                         .WithMany()
                         .HasForeignKey("PropertyId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_invoice_generation_runs_properties_property_id");
 
-                    b.HasOne("BoardingHouse.Domain.Entities.User", null)
+                    b.HasOne("BoardingHouse.Domain.Identity.User", null)
                         .WithMany()
                         .HasForeignKey("TriggeredBy")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_invoice_generation_runs_users_triggered_by");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.InvoiceItem", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Invoicing.InvoiceItem", b =>
                 {
-                    b.HasOne("BoardingHouse.Domain.Entities.Invoice", "Invoice")
+                    b.HasOne("BoardingHouse.Domain.Invoicing.Invoice", "Invoice")
                         .WithMany("Items")
                         .HasForeignKey("InvoiceId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -2543,15 +3376,27 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.Navigation("Invoice");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.InvoiceStatusHistory", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Invoicing.InvoiceReminder", b =>
                 {
-                    b.HasOne("BoardingHouse.Domain.Entities.User", null)
+                    b.HasOne("BoardingHouse.Domain.Invoicing.Invoice", "Invoice")
+                        .WithMany("Reminders")
+                        .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_invoice_reminders_invoices_invoice_id");
+
+                    b.Navigation("Invoice");
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Invoicing.InvoiceStatusHistory", b =>
+                {
+                    b.HasOne("BoardingHouse.Domain.Identity.User", null)
                         .WithMany()
                         .HasForeignKey("ChangedBy")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_invoice_status_histories_users_changed_by");
 
-                    b.HasOne("BoardingHouse.Domain.Entities.Invoice", "Invoice")
+                    b.HasOne("BoardingHouse.Domain.Invoicing.Invoice", "Invoice")
                         .WithMany("StatusHistories")
                         .HasForeignKey("InvoiceId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -2561,22 +3406,22 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.Navigation("Invoice");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.Lease", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Leasing.Lease", b =>
                 {
-                    b.HasOne("BoardingHouse.Domain.Entities.Organization", "Organization")
+                    b.HasOne("BoardingHouse.Domain.Organizations.Organization", "Organization")
                         .WithMany()
                         .HasForeignKey("OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_leases_organizations_organization_id");
 
-                    b.HasOne("BoardingHouse.Domain.Entities.Lease", "PreviousLease")
+                    b.HasOne("BoardingHouse.Domain.Leasing.Lease", "PreviousLease")
                         .WithMany()
                         .HasForeignKey("PreviousLeaseId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_leases_leases_previous_lease_id");
 
-                    b.HasOne("BoardingHouse.Domain.Entities.Room", "Room")
+                    b.HasOne("BoardingHouse.Domain.Properties.Room", "Room")
                         .WithMany()
                         .HasForeignKey("RoomId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -2590,15 +3435,25 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.Navigation("Room");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.LeaseStatusHistory", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Leasing.LeaseExpiryNotice", b =>
                 {
-                    b.HasOne("BoardingHouse.Domain.Entities.User", null)
+                    b.HasOne("BoardingHouse.Domain.Leasing.Lease", null)
+                        .WithMany()
+                        .HasForeignKey("LeaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_lease_expiry_notices_leases_lease_id");
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Leasing.LeaseStatusHistory", b =>
+                {
+                    b.HasOne("BoardingHouse.Domain.Identity.User", null)
                         .WithMany()
                         .HasForeignKey("ChangedBy")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_lease_status_histories_users_changed_by");
 
-                    b.HasOne("BoardingHouse.Domain.Entities.Lease", "Lease")
+                    b.HasOne("BoardingHouse.Domain.Leasing.Lease", "Lease")
                         .WithMany("StatusHistories")
                         .HasForeignKey("LeaseId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -2608,16 +3463,16 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.Navigation("Lease");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.LeaseTenant", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Leasing.LeaseTenant", b =>
                 {
-                    b.HasOne("BoardingHouse.Domain.Entities.Lease", "Lease")
+                    b.HasOne("BoardingHouse.Domain.Leasing.Lease", "Lease")
                         .WithMany("Tenants")
                         .HasForeignKey("LeaseId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_lease_tenants_leases_lease_id");
 
-                    b.HasOne("BoardingHouse.Domain.Entities.User", "User")
+                    b.HasOne("BoardingHouse.Domain.Identity.User", "User")
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -2629,16 +3484,16 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.LeaseUtilityService", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Leasing.LeaseUtilityService", b =>
                 {
-                    b.HasOne("BoardingHouse.Domain.Entities.Lease", "Lease")
+                    b.HasOne("BoardingHouse.Domain.Leasing.Lease", "Lease")
                         .WithMany("UtilityServices")
                         .HasForeignKey("LeaseId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_lease_utility_services_leases_lease_id");
 
-                    b.HasOne("BoardingHouse.Domain.Entities.UtilityService", "Service")
+                    b.HasOne("BoardingHouse.Domain.Utilities.UtilityService", "Service")
                         .WithMany()
                         .HasForeignKey("ServiceId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -2650,15 +3505,15 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.Navigation("Service");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.MediaAsset", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Media.MediaAsset", b =>
                 {
-                    b.HasOne("BoardingHouse.Domain.Entities.Organization", "Organization")
+                    b.HasOne("BoardingHouse.Domain.Organizations.Organization", "Organization")
                         .WithMany()
                         .HasForeignKey("OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_media_assets_organizations_organization_id");
 
-                    b.HasOne("BoardingHouse.Domain.Entities.User", "UploadedByUser")
+                    b.HasOne("BoardingHouse.Domain.Identity.User", "UploadedByUser")
                         .WithMany()
                         .HasForeignKey("UploadedByUserId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -2669,23 +3524,54 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.Navigation("UploadedByUser");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.OrganizationMember", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Messaging.MessageDelivery", b =>
                 {
-                    b.HasOne("BoardingHouse.Domain.Entities.Organization", "Organization")
+                    b.HasOne("BoardingHouse.Domain.Notifications.Notification", null)
+                        .WithMany()
+                        .HasForeignKey("NotificationId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_message_deliveries_notifications_notification_id");
+
+                    b.HasOne("BoardingHouse.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_message_deliveries_users_user_id");
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Notifications.Notification", b =>
+                {
+                    b.HasOne("BoardingHouse.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_notifications_organizations_organization_id");
+
+                    b.HasOne("BoardingHouse.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_notifications_users_user_id");
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Organizations.OrganizationMember", b =>
+                {
+                    b.HasOne("BoardingHouse.Domain.Organizations.Organization", "Organization")
                         .WithMany("Members")
                         .HasForeignKey("OrganizationId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_organization_members_organizations_organization_id");
 
-                    b.HasOne("BoardingHouse.Domain.Entities.Role", "Role")
+                    b.HasOne("BoardingHouse.Domain.Identity.Role", "Role")
                         .WithMany()
                         .HasForeignKey("RoleId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_organization_members_roles_role_id");
 
-                    b.HasOne("BoardingHouse.Domain.Entities.User", "User")
+                    b.HasOne("BoardingHouse.Domain.Identity.User", "User")
                         .WithMany("OrganizationMembers")
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -2699,38 +3585,11 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.OrganizationPaymentGateway", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Organizations.OrganizationSettings", b =>
                 {
-                    b.HasOne("BoardingHouse.Domain.Entities.Organization", null)
-                        .WithMany()
-                        .HasForeignKey("OrganizationId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_organization_payment_gateways_organizations_organization_id");
-                });
-
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.OrganizationPaymentGatewayCredentialHistory", b =>
-                {
-                    b.HasOne("BoardingHouse.Domain.Entities.OrganizationPaymentGateway", null)
-                        .WithMany("CredentialHistories")
-                        .HasForeignKey("OrganizationPaymentGatewayId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_organization_payment_gateway_credential_histories_organizat");
-
-                    b.HasOne("BoardingHouse.Domain.Entities.User", null)
-                        .WithMany()
-                        .HasForeignKey("ReplacedBy")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_organization_payment_gateway_credential_histories_users_rep");
-                });
-
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.OrganizationSettings", b =>
-                {
-                    b.HasOne("BoardingHouse.Domain.Entities.Organization", "Organization")
+                    b.HasOne("BoardingHouse.Domain.Organizations.Organization", "Organization")
                         .WithOne()
-                        .HasForeignKey("BoardingHouse.Domain.Entities.OrganizationSettings", "OrganizationId")
+                        .HasForeignKey("BoardingHouse.Domain.Organizations.OrganizationSettings", "OrganizationId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_organization_settings_organizations_organization_id");
@@ -2738,27 +3597,85 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.Navigation("Organization");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.Payment", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Payments.DepositReturn", b =>
                 {
-                    b.HasOne("BoardingHouse.Domain.Entities.User", null)
+                    b.HasOne("BoardingHouse.Domain.Leasing.Lease", "Lease")
+                        .WithMany()
+                        .HasForeignKey("LeaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_deposit_returns_leases_lease_id");
+
+                    b.HasOne("BoardingHouse.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_deposit_returns_organizations_organization_id");
+
+                    b.HasOne("BoardingHouse.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("ProcessedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_deposit_returns_users_processed_by");
+
+                    b.Navigation("Lease");
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Payments.OrganizationPaymentGateway", b =>
+                {
+                    b.HasOne("BoardingHouse.Domain.Organizations.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_organization_payment_gateways_organizations_organization_id");
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Payments.OrganizationPaymentGatewayCredentialHistory", b =>
+                {
+                    b.HasOne("BoardingHouse.Domain.Payments.OrganizationPaymentGateway", null)
+                        .WithMany("CredentialHistories")
+                        .HasForeignKey("OrganizationPaymentGatewayId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_organization_payment_gateway_credential_histories_organizat");
+
+                    b.HasOne("BoardingHouse.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("ReplacedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_organization_payment_gateway_credential_histories_users_rep");
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Payments.Payment", b =>
+                {
+                    b.HasOne("BoardingHouse.Domain.Identity.User", null)
                         .WithMany()
                         .HasForeignKey("ConfirmedBy")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_payments_users_confirmed_by");
 
-                    b.HasOne("BoardingHouse.Domain.Entities.Invoice", "Invoice")
+                    b.HasOne("BoardingHouse.Domain.Payments.DepositReturn", null)
+                        .WithMany()
+                        .HasForeignKey("DepositReturnId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_payments_deposit_returns_deposit_return_id");
+
+                    b.HasOne("BoardingHouse.Domain.Invoicing.Invoice", "Invoice")
                         .WithMany()
                         .HasForeignKey("InvoiceId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_payments_invoices_invoice_id");
 
-                    b.HasOne("BoardingHouse.Domain.Entities.User", "PayerUser")
+                    b.HasOne("BoardingHouse.Domain.Identity.User", "PayerUser")
                         .WithMany()
                         .HasForeignKey("PayerUserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_payments_users_payer_user_id");
 
-                    b.HasOne("BoardingHouse.Domain.Entities.User", null)
+                    b.HasOne("BoardingHouse.Domain.Identity.User", null)
                         .WithMany()
                         .HasForeignKey("VoidedBy")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -2769,18 +3686,18 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.Navigation("PayerUser");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.PaymentTransaction", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Payments.PaymentTransaction", b =>
                 {
-                    b.HasOne("BoardingHouse.Domain.Entities.Payment", null)
+                    b.HasOne("BoardingHouse.Domain.Payments.Payment", null)
                         .WithMany()
                         .HasForeignKey("PaymentId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_payment_transactions_payments_payment_id");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.Property", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Properties.Property", b =>
                 {
-                    b.HasOne("BoardingHouse.Domain.Entities.Organization", "Organization")
+                    b.HasOne("BoardingHouse.Domain.Organizations.Organization", "Organization")
                         .WithMany()
                         .HasForeignKey("OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -2790,42 +3707,9 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.Navigation("Organization");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.RefreshToken", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Properties.Room", b =>
                 {
-                    b.HasOne("BoardingHouse.Domain.Entities.User", "User")
-                        .WithMany("RefreshTokens")
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("fk_refresh_tokens_users_user_id");
-
-                    b.Navigation("User");
-                });
-
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.RolePermission", b =>
-                {
-                    b.HasOne("BoardingHouse.Domain.Entities.Permission", "Permission")
-                        .WithMany("RolePermissions")
-                        .HasForeignKey("PermissionId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("fk_role_permissions_permissions_permission_id");
-
-                    b.HasOne("BoardingHouse.Domain.Entities.Role", "Role")
-                        .WithMany("RolePermissions")
-                        .HasForeignKey("RoleId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("fk_role_permissions_roles_role_id");
-
-                    b.Navigation("Permission");
-
-                    b.Navigation("Role");
-                });
-
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.Room", b =>
-                {
-                    b.HasOne("BoardingHouse.Domain.Entities.Property", "Property")
+                    b.HasOne("BoardingHouse.Domain.Properties.Property", "Property")
                         .WithMany()
                         .HasForeignKey("PropertyId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -2835,9 +3719,9 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.Navigation("Property");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.RoomAmenity", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Properties.RoomAmenity", b =>
                 {
-                    b.HasOne("BoardingHouse.Domain.Entities.Room", "Room")
+                    b.HasOne("BoardingHouse.Domain.Properties.Room", "Room")
                         .WithMany("Amenities")
                         .HasForeignKey("RoomId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -2847,16 +3731,16 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.Navigation("Room");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.RoomAsset", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Properties.RoomAsset", b =>
                 {
-                    b.HasOne("BoardingHouse.Domain.Entities.Room", "Room")
+                    b.HasOne("BoardingHouse.Domain.Properties.Room", "Room")
                         .WithMany()
                         .HasForeignKey("RoomId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_room_assets_rooms_room_id");
 
-                    b.HasOne("BoardingHouse.Domain.Entities.RoomAsset", null)
+                    b.HasOne("BoardingHouse.Domain.Properties.RoomAsset", null)
                         .WithMany()
                         .HasForeignKey("SplitFromAssetId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -2865,10 +3749,10 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.Navigation("Room");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.RoomAssetConditionHistory", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Properties.RoomAssetConditionHistory", b =>
                 {
-                    b.HasOne("BoardingHouse.Domain.Entities.RoomAsset", "Asset")
-                        .WithMany()
+                    b.HasOne("BoardingHouse.Domain.Properties.RoomAsset", "Asset")
+                        .WithMany("ConditionHistories")
                         .HasForeignKey("AssetId")
                         .OnDelete(DeleteBehavior.ClientNoAction)
                         .IsRequired()
@@ -2877,16 +3761,16 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.Navigation("Asset");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.RoomAssetConditionHistoryMedia", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Properties.RoomAssetConditionHistoryMedia", b =>
                 {
-                    b.HasOne("BoardingHouse.Domain.Entities.RoomAssetConditionHistory", "ConditionHistory")
+                    b.HasOne("BoardingHouse.Domain.Properties.RoomAssetConditionHistory", "ConditionHistory")
                         .WithMany("Media")
                         .HasForeignKey("ConditionHistoryId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_room_asset_condition_history_media_room_asset_condition_his");
 
-                    b.HasOne("BoardingHouse.Domain.Entities.MediaAsset", "MediaAsset")
+                    b.HasOne("BoardingHouse.Domain.Media.MediaAsset", "MediaAsset")
                         .WithMany()
                         .HasForeignKey("MediaAssetId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -2898,16 +3782,16 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.Navigation("MediaAsset");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.RoomMedia", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Properties.RoomMedia", b =>
                 {
-                    b.HasOne("BoardingHouse.Domain.Entities.MediaAsset", "MediaAsset")
+                    b.HasOne("BoardingHouse.Domain.Media.MediaAsset", "MediaAsset")
                         .WithMany()
                         .HasForeignKey("MediaAssetId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_room_media_media_assets_media_asset_id");
 
-                    b.HasOne("BoardingHouse.Domain.Entities.Room", "Room")
+                    b.HasOne("BoardingHouse.Domain.Properties.Room", "Room")
                         .WithMany("Media")
                         .HasForeignKey("RoomId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -2919,55 +3803,92 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.Navigation("Room");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.TenantProfile", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Tasks.TaskItem", b =>
                 {
-                    b.HasOne("BoardingHouse.Domain.Entities.User", "User")
+                    b.HasOne("BoardingHouse.Domain.Identity.User", "Assignee")
                         .WithMany()
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("fk_tenant_profiles_users_user_id");
+                        .HasForeignKey("AssigneeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_tasks_users_assignee_id");
 
-                    b.Navigation("User");
+                    b.HasOne("BoardingHouse.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("ClosedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_tasks_users_closed_by");
+
+                    b.HasOne("BoardingHouse.Domain.Organizations.Organization", "Organization")
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_tasks_organizations_organization_id");
+
+                    b.HasOne("BoardingHouse.Domain.Properties.Property", "Property")
+                        .WithMany()
+                        .HasForeignKey("PropertyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_tasks_properties_property_id");
+
+                    b.HasOne("BoardingHouse.Domain.Properties.Room", "Room")
+                        .WithMany()
+                        .HasForeignKey("RoomId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_tasks_rooms_room_id");
+
+                    b.Navigation("Assignee");
+
+                    b.Navigation("Organization");
+
+                    b.Navigation("Property");
+
+                    b.Navigation("Room");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.UserRole", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Tasks.TaskNotice", b =>
                 {
-                    b.HasOne("BoardingHouse.Domain.Entities.Role", "Role")
-                        .WithMany("UserRoles")
-                        .HasForeignKey("RoleId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                    b.HasOne("BoardingHouse.Domain.Tasks.TaskItem", null)
+                        .WithMany()
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("fk_user_roles_roles_role_id");
-
-                    b.HasOne("BoardingHouse.Domain.Entities.User", "User")
-                        .WithMany("UserRoles")
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("fk_user_roles_users_user_id");
-
-                    b.Navigation("Role");
-
-                    b.Navigation("User");
+                        .HasConstraintName("fk_task_notices_tasks_task_id");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.UtilityReading", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Tasks.TaskStatusHistory", b =>
                 {
-                    b.HasOne("BoardingHouse.Domain.Entities.Lease", "BilledLease")
+                    b.HasOne("BoardingHouse.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("ChangedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_task_status_histories_users_changed_by");
+
+                    b.HasOne("BoardingHouse.Domain.Tasks.TaskItem", "TaskItem")
+                        .WithMany("StatusHistories")
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_task_status_histories_tasks_task_id");
+
+                    b.Navigation("TaskItem");
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Utilities.UtilityReading", b =>
+                {
+                    b.HasOne("BoardingHouse.Domain.Leasing.Lease", "BilledLease")
                         .WithMany()
                         .HasForeignKey("BilledLeaseId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_utility_readings_leases_billed_lease_id");
 
-                    b.HasOne("BoardingHouse.Domain.Entities.Room", "Room")
+                    b.HasOne("BoardingHouse.Domain.Properties.Room", "Room")
                         .WithMany()
                         .HasForeignKey("RoomId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_utility_readings_rooms_room_id");
 
-                    b.HasOne("BoardingHouse.Domain.Entities.UtilityService", "Service")
+                    b.HasOne("BoardingHouse.Domain.Utilities.UtilityService", "Service")
                         .WithMany()
                         .HasForeignKey("ServiceId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -2981,9 +3902,9 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.Navigation("Service");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.UtilityService", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Utilities.UtilityService", b =>
                 {
-                    b.HasOne("BoardingHouse.Domain.Entities.Property", "Property")
+                    b.HasOne("BoardingHouse.Domain.Properties.Property", "Property")
                         .WithMany()
                         .HasForeignKey("PropertyId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -2995,7 +3916,7 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("BoardingHouse.Infrastructure.Persistence.InvoiceNumberSequence", b =>
                 {
-                    b.HasOne("BoardingHouse.Domain.Entities.Organization", null)
+                    b.HasOne("BoardingHouse.Domain.Organizations.Organization", null)
                         .WithMany()
                         .HasForeignKey("OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
@@ -3003,14 +3924,28 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_invoice_number_sequences_organizations_organization_id");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.Invoice", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Identity.Role", b =>
+                {
+                    b.Navigation("RolePermissions");
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Identity.User", b =>
+                {
+                    b.Navigation("OrganizationMembers");
+
+                    b.Navigation("UserRoles");
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Invoicing.Invoice", b =>
                 {
                     b.Navigation("Items");
+
+                    b.Navigation("Reminders");
 
                     b.Navigation("StatusHistories");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.Lease", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Leasing.Lease", b =>
                 {
                     b.Navigation("StatusHistories");
 
@@ -3019,47 +3954,36 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.Navigation("UtilityServices");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.Organization", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Organizations.Organization", b =>
                 {
                     b.Navigation("Members");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.OrganizationPaymentGateway", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Payments.OrganizationPaymentGateway", b =>
                 {
                     b.Navigation("CredentialHistories");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.Permission", b =>
-                {
-                    b.Navigation("RolePermissions");
-                });
-
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.Role", b =>
-                {
-                    b.Navigation("RolePermissions");
-
-                    b.Navigation("UserRoles");
-                });
-
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.Room", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Properties.Room", b =>
                 {
                     b.Navigation("Amenities");
 
                     b.Navigation("Media");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.RoomAssetConditionHistory", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Properties.RoomAsset", b =>
+                {
+                    b.Navigation("ConditionHistories");
+                });
+
+            modelBuilder.Entity("BoardingHouse.Domain.Properties.RoomAssetConditionHistory", b =>
                 {
                     b.Navigation("Media");
                 });
 
-            modelBuilder.Entity("BoardingHouse.Domain.Entities.User", b =>
+            modelBuilder.Entity("BoardingHouse.Domain.Tasks.TaskItem", b =>
                 {
-                    b.Navigation("OrganizationMembers");
-
-                    b.Navigation("RefreshTokens");
-
-                    b.Navigation("UserRoles");
+                    b.Navigation("StatusHistories");
                 });
 #pragma warning restore 612, 618
         }

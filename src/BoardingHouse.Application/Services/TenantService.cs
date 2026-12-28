@@ -1,16 +1,19 @@
-using Mapster;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Common.CurrentOrganization;
 using BoardingHouse.Application.Common.CurrentUser;
+using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.DTOs.Tenants;
 using BoardingHouse.Application.DTOs.TenantProfiles;
 using BoardingHouse.Application.Exceptions;
 using BoardingHouse.Application.Persistence;
+using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Application.Services.Security;
 using BoardingHouse.Application.Services.Throttling;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Identity;
+using BoardingHouse.Domain.Messaging;
+using BoardingHouse.Application.Mappings;
 
 namespace BoardingHouse.Application.Services;
 
@@ -20,12 +23,14 @@ public class TenantService(
     ILeaseRepository leaseRepository,
     IOrganizationRepository organizationRepository,
     ITenantProfileService tenantProfileService,
+    ITenantQueries tenantQueries,
     IUnitOfWork unitOfWork,
     IOrganizationScopeAccessor organizationScopeAccessor,
     ICurrentUserAccessor currentUserAccessor,
     ICurrentOrganizationAccessor currentOrganizationAccessor,
     IAttemptLimiter attemptLimiter,
     IPasswordHasher passwordHasher,
+    IEmailVerificationService emailVerificationService,
     ILogger<TenantService> logger) : ITenantService
 {
     public const int LookupLimit = 60;
@@ -37,10 +42,12 @@ public class TenantService(
     {
         var loggedInUserId = currentUserAccessor.RequiredUser.Id;
 
-        if (!await attemptLimiter.TryAcquireAsync($"tenant:lookup:{loggedInUserId}", LookupLimit, LookupWindow, cancellationToken))
+        var attempt = await attemptLimiter.TryAcquireAsync(
+            $"tenant:lookup:{loggedInUserId}", LookupLimit, LookupWindow, cancellationToken);
+        if (!attempt.Allowed)
         {
             logger.LogWarning("Tenant lookup rejected: lookup limit reached ({UserId})", loggedInUserId);
-            throw new AppTooManyRequestsException("Too many tenant lookups, please try again later");
+            throw new AppTooManyRequestsException("Too many tenant lookups, please try again later", attempt.RetryAfter);
         }
 
         var phone = PhoneNumber.Normalize(query.Phone);
@@ -54,6 +61,7 @@ public class TenantService(
             FullName = user.FullName,
             MaskedPhone = string.IsNullOrEmpty(user.Phone) ? null : PhoneNumber.Mask(user.Phone),
             MaskedEmail = user.Email is null ? null : EmailAddress.Mask(user.Email),
+            EmailVerified = user.EmailVerifiedAt is not null,
             HasTenantProfile = await tenantProfileRepository.ExistsByUserIdAsync(user.Id, cancellationToken),
             IsActive = user.IsActive
         };
@@ -72,10 +80,10 @@ public class TenantService(
         await organizationScopeAccessor.EnsureScopeAsync(
             organizationId, PermissionResources.Tenant, PermissionActions.Create, cancellationToken: cancellationToken);
 
-        var phone = PhoneNumber.Normalize(request.Phone)!;
-        var email = EmailAddress.Normalize(request.Email);
+        var phone = PhoneNumber.CreateOptional(request.Phone);
+        var email = EmailAddress.CreateOptional(request.Email);
 
-        if (await userRepository.ExistsByEmailOrPhoneAsync(email, phone, cancellationToken))
+        if (await userRepository.ExistsByEmailOrPhoneAsync(email?.Value, phone?.Value, cancellationToken))
         {
             logger.LogWarning("Create tenant failed: phone or email already in use (organization {OrganizationId})", organizationId);
             throw new AppConflictException(DuplicateUserMessage);
@@ -83,7 +91,7 @@ public class TenantService(
 
         try
         {
-            var (user, profile) = await unitOfWork.ExecuteInTransactionAsync(async ct =>
+            var (user, profile, confirmation) = await unitOfWork.ExecuteInTransactionAsync(async ct =>
             {
                 var created = User.Register(email, phone, passwordHasher.Hash(request.Password), request.FullName, currentUserAccessor.RequiredUser.Id);
 
@@ -93,12 +101,19 @@ public class TenantService(
                     ? null
                     : await tenantProfileService.UpsertAsync(created.Id, request.Profile, ct);
 
-                return (created, createdProfile);
+                var confirmationEmail = await emailVerificationService.StageAsync(created, MessageKind.EmailConfirmation, ct);
+
+                return (created, createdProfile, confirmationEmail);
             }, cancellationToken);
 
             logger.LogInformation("Tenant created ({UserId}, organization {OrganizationId})", user.Id, organizationId);
 
-            return user.Adapt<TenantResponse>() with { Profile = profile };
+            if (confirmation is not null)
+            {
+                emailVerificationService.Queue(confirmation);
+            }
+
+            return user.ToNewTenantResponse(profile);
         }
         catch (UniqueConstraintViolationException ex) when (ex.ConstraintName is UniqueIndexNames.UserEmail or UniqueIndexNames.UserPhone)
         {
@@ -107,45 +122,58 @@ public class TenantService(
         }
     }
 
+    public async Task<PagedResult<TenantListItemResponse>> GetAllAsync(
+        TenantListQuery query, CancellationToken cancellationToken = default)
+    {
+        var organizationId = query.OrganizationId ?? currentOrganizationAccessor.OrganizationId;
+
+        var scope = await organizationScopeAccessor.GetScopeAsync(
+            PermissionResources.Tenant, PermissionActions.Read, cancellationToken);
+
+        if (organizationId is not null)
+        {
+            scope.EnsureAllows(organizationId.Value);
+        }
+
+        var allowedOrganizationIds = organizationId is null && !scope.IsUnrestricted ? scope.OrganizationIds : null;
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+
+        return await tenantQueries.SearchAsync(query, organizationId, allowedOrganizationIds, today, cancellationToken);
+    }
+
     public async Task<TenantResponse> GetByIdAsync(Guid userId, CancellationToken cancellationToken = default)
     {
-        var user = await userRepository.GetByIdAsync(userId, cancellationToken)
-            ?? throw new AppNotFoundException(NotFoundMessages.Tenant(userId));
-
         var scope = await organizationScopeAccessor.GetScopeAsync(PermissionResources.Tenant, PermissionActions.Read, cancellationToken);
 
-        var leases = await leaseRepository.ListByTenantUserIdAsync(userId, scope.IsUnrestricted ? null : scope.OrganizationIds, cancellationToken);
+        var tenant = await tenantQueries.GetAsync(userId, scope.IsUnrestricted ? null : scope.OrganizationIds, cancellationToken);
 
-        if (leases.Count == 0 && !scope.IsUnrestricted)
+        if (tenant is null || (tenant.Leases.Count == 0 && !scope.IsUnrestricted))
         {
             throw new AppNotFoundException(NotFoundMessages.Tenant(userId));
         }
 
-        var profile = await tenantProfileService.GetByUserIdAsync(userId, cancellationToken);
-
-        return user.Adapt<TenantResponse>() with
-        {
-            Profile = profile,
-            Leases = leases.Adapt<List<TenantLeaseResponse>>()
-        };
+        return tenant;
     }
 
     public async Task<TenantProfileResponse> UpdateProfileAsync(
         Guid userId, UpdateTenantProfileRequest request, CancellationToken cancellationToken = default)
     {
-        var user = await userRepository.GetByIdAsync(userId, cancellationToken)
-            ?? throw new AppNotFoundException(NotFoundMessages.Tenant(userId));
-
         var scope = await organizationScopeAccessor.GetScopeAsync(
             PermissionResources.Tenant, PermissionActions.Update, cancellationToken);
 
-        if (!scope.IsUnrestricted
-            && !await leaseRepository.ExistsTenantInOrganizationsAsync(userId, scope.OrganizationIds, cancellationToken))
+        var profile = await unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
-            throw new AppNotFoundException(NotFoundMessages.Tenant(userId));
-        }
+            _ = await userRepository.GetByIdForShareAsync(userId, ct)
+                ?? throw new AppNotFoundException(NotFoundMessages.Tenant(userId));
 
-        var profile = await tenantProfileService.UpsertAsync(userId, request, cancellationToken);
+            if (!scope.IsUnrestricted
+                && !await leaseRepository.ExistsTenantInOrganizationsAsync(userId, scope.OrganizationIds, ct))
+            {
+                throw new AppNotFoundException(NotFoundMessages.Tenant(userId));
+            }
+
+            return await tenantProfileService.UpsertAsync(userId, request, ct);
+        }, cancellationToken);
 
         logger.LogInformation("Tenant profile updated by staff ({UserId})", userId);
 

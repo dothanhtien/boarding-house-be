@@ -34,13 +34,14 @@ docker/
   pgadmin/                        # supporting config for the pgadmin service (servers.json, pgpass)
 src/                              # dependencies point inward: Api → Application, Infrastructure → Application → Domain
   BoardingHouse.Domain/           # entities, enums, auditing base classes — no packages
-  BoardingHouse.Application/      # use-case services, DTOs + validators, Mapster configs,
-                                  # repository/cache/storage/token interfaces — no EF Core / ASP.NET Core
+  BoardingHouse.Application/      # use-case services, DTOs + validators, response mappings, read-model (Queries/)
+                                  # + repository/cache/storage/token interfaces — no EF Core / ASP.NET Core
   BoardingHouse.Infrastructure/
     Persistence/                  # AppDbContext, EF Core configurations, migrations, audit interceptor, UnitOfWork,
                                   # DatabaseCommandHostExtensions (--migrate/--seed-* CLI + dev auto-migrate/seed)
       Seed/                       # RbacSeeder (default roles/permissions), AdminSeeder
-    Repositories/                 # EF Core repositories
+    Queries/                      # read models: I<Area>Queries projecting straight into response DTOs
+    Repositories/                 # EF Core repositories (writes)
     Services/                     # TokenService (JWT), BCrypt password hasher, Redis caches, Cloudinary storage
   BoardingHouse.Api/
     Controllers/                  # thin controllers calling I<Area>Service, wrapped in ApiResponse<T>
@@ -232,7 +233,7 @@ except starting an online payment):
 | --- | --- |
 | `GET /api/me/tenancy` | `activeLeaseCount`, `totalLeaseCount`: call it after login to decide whether to show the tenant space |
 | `GET /api/me/leases`, `GET /api/me/leases/{id}` | the caller's leases (never drafts), with their stays and roommates' names |
-| `GET /api/me/leases/{id}/utility-readings` | meter readings of the months the caller lived there |
+| `GET /api/me/leases/{id}/utility-readings` | meter readings of the months the caller lived there (a move-out reading counts for the month it was taken) |
 | `GET /api/me/invoices`, `GET /api/me/invoices/{id}` | invoices of those months (cancelled ones only with `status=cancelled`) |
 | `GET /api/me/invoices/{id}/payment-qr` | the VietQR code for the amount left to pay |
 | `GET /api/me/invoices/{id}/online-payment-gateways` | gateways the organization accepts online (e.g. `[{ "gateway": "momo" }, { "gateway": "vnPay" }]`) |
@@ -255,6 +256,24 @@ Staff with `dashboard:read` (every default role except tenants) get one organiza
 
 Months are the first day of a month, in UTC. Overdue counts use the stored invoice status, so they match
 `GET /api/invoices?status=overdue`.
+
+## Tasks
+
+One to-do list per organization (`task:read`, from `organizationId` or the `X-Organization-Id` header):
+
+| Endpoint | Does |
+| --- | --- |
+| `GET /api/tasks?kind=&status=&propertyId=&assigneeId=&assignedToMe=&includeSnoozed=&search=&sortBy=dueDate\|priority\|createdAt` | open tasks by due date (snoozed ones hidden) |
+| `GET /api/tasks/summary` | open / overdue / due today / assigned to me, and open tasks per kind (menu badge = overdue + due today) |
+| `GET /api/tasks/{id}` | one task with its status history |
+| `POST /api/tasks`, `PATCH /api/tasks/{id}`, `POST /api/tasks/{id}/start\|complete\|cancel` | manual tasks; assign, re-prioritize and snooze any task (`task:create` / `task:update`) |
+
+System tasks (`missing-utility-reading`, `overdue-invoice`, `expiring-lease`) come from the data: the `sync-tasks`
+job (every 15 minutes) opens them and resolves them once the work is done or their source leaves the sync window (a
+missing reading is only tracked for the previous, current and next month); they cannot be completed or cancelled by
+hand. A write that changes a task's source (a reading, payment, invoice, lease or lease utility service) also syncs
+that room's tasks right away, so they open or close without waiting for the job. Each kind is listed only to callers
+who can read its source (`utility-reading:read`, `invoice:read`, `lease:read`).
 
 ## Online payments (VNPay)
 
@@ -359,6 +378,140 @@ only what differs is listed here.
 4. **Return page** — MoMo sends the tenant back to `RedirectUrl?invoiceId=<id>&partnerCode=...&signature=...`; post
    every query parameter to `POST /api/me/payments/momo/return`, exactly like VNPay.
 
+## Email
+
+Every message goes through `IMessageDispatcher` (Application `Services/Messaging/`), which applies `Email:Mode` and the
+development redirect, then writes one `message_deliveries` row per attempt: recipient, subject,
+the **verbatim body** (verification links included), status `SENT` / `FAILED` / `SIMULATED`, provider message id,
+error. The table is kept forever and has no API yet: query it in pgAdmin. Mail is sent after the business commit,
+outside any transaction; a provider failure is logged, never thrown.
+
+| Setting | Env var (`docker-compose.deploy.yml`) | Default | Meaning |
+| --- | --- | --- | --- |
+| `Email:Mode` | `EMAIL_MODE` | `Smtp` | `Disabled`: nothing sent or logged. `DryRun`: every flow runs and is logged as `SIMULATED`, no mail leaves the server (refused in `Production`). `Smtp`: sent. |
+| `Email:From` / `FromName` | `EMAIL_FROM` / `EMAIL_FROM_NAME` | — (a placeholder in `Development`) / `Boarding House` | Sender. With Gmail: the account itself or a "Send mail as" alias. Required unless `Disabled`. |
+| `Email:RedirectAllTo` | `EMAIL_REDIRECT_ALL_TO` | empty (off) | Sends every mail to this one inbox, subject prefixed `[DEV → <recipient>]`, header `X-Original-To`; the log keeps the real recipient. Refused in `Production`. Set it in Coolify only, never in a file. |
+| `Email:Smtp:Host` / `Port` / `Security` | `EMAIL_SMTP_HOST` / `_PORT` / `_SECURITY` | `smtp.gmail.com` / `587` / `StartTls` (Gmail) | `Security`: `None`, `StartTls` or `SslOnConnect`. Checked at startup only when `Mode = Smtp`. |
+| `Email:Smtp:Username` / `Password` | `EMAIL_SMTP_USERNAME` / `EMAIL_SMTP_PASSWORD` | empty (no login) | Gmail: the address and an **App Password** (2-Step Verification on, then Google Account → Security → App passwords). Secret: env var only. |
+
+- **Local** (`docker compose up api`): Gmail, with the address, App Password and your own inbox in `.env` (see
+  `.env.example`). Keep `ASPNETCORE_ENVIRONMENT=Development` and `EMAIL_REDIRECT_ALL_TO` set: test data must never
+  mail real people.
+- **Dev server**: `EMAIL_MODE=DryRun` (read the links in `message_deliveries.body`), or `Smtp` through Gmail with
+  `EMAIL_REDIRECT_ALL_TO` set to your own inbox. Outside `Production`, `Smtp` with a login and no redirect logs a
+  startup warning: test data would mail real people.
+- **Gmail quota**: about 500 recipients a day for a personal account, 2,000 for Workspace; over it Google blocks
+  sending for up to 24 hours (the mails fail and are logged `FAILED`).
+
+### Notification emails
+
+Notifications (`notifications`: one row per user and channel) are saved with the change they tell about; the
+`dispatch-notifications` job mails the `EMAIL` ones within a minute, 30 per run. A failed mail is tried 5 times (after 1
+minute, 5 minutes, 30 minutes, 2 hours), then marked `FAILED` with `last_error`. When no
+mail can go out, every mail that is due waits and the attempt does not count: until the next day for the daily quota of
+Gmail, 15 minutes when it throttles or cannot be reached. With `Email:Mode = Disabled` they stay `PENDING` and go out once
+it is turned back on. Only a verified email, or one entered by staff, gets any; with `Auth:RequireEmailVerification =
+false`, a self-registered email gets them without being verified.
+
+Invoices and leases get a "View details" button that opens the frontend:
+
+| Setting | Env var | Default | Notes |
+| --- | --- | --- | --- |
+| `App:PortalBaseUrl` | `APP_PORTAL_BASE_URL` | `http://localhost:3000` in `Development` | Root of the frontend: absolute `https` URL (`http` only on localhost). Required unless `Email:Mode = Disabled`. |
+
+A user reads their in-app notifications, of every organization, through `/api/me/notifications` (`GET`, `GET
+unread-count`, `POST {id}/read`, `POST read-all`).
+
+### Realtime signal
+
+`/hubs/notifications` is a SignalR hub that tells a signed-in user's open tabs that their notifications changed (a new
+one, or one read in another tab). The message, `NotificationsChanged`, has no content: the client reads
+`/api/me/notifications` again.
+
+- WebSockets only: connect with `skipNegotiation: true` and the WebSockets transport. The browser sends the
+  `accessToken` cookie; only the `Cors:AllowedOrigins` origins may connect (none when the list is empty).
+- The connection closes when the access token expires (15 minutes): refresh the token, connect again, then read the
+  notifications again, because signals sent in between are lost.
+- Signals go out after the commit and are never retried, so a client also polls, only less often.
+- It works for one API instance. A second one needs `Microsoft.AspNetCore.SignalR.StackExchangeRedis`, or a signal only
+  reaches the tabs connected to the instance that sent it.
+
+### Sending invoices
+
+An invoice is sent by hand (`POST /api/invoices/{id}/send`), for a property and month at once (`POST
+/api/properties/{propertyId}/invoices/send`, only those never sent), or when it is created if the organization turned on
+`autoSendInvoices`. It goes to the tenants who can open it in the portal and have not moved out, else to the last ones who
+left (`GET /api/invoices/{id}/recipients`); when nobody can receive it, it stays unsent (`409` by hand). `sentAt` is the
+first send; every send is in `GET /api/invoices/{id}/reminders`.
+
+## Email verification
+
+A user who registers with an email (`POST /api/auth/register`) cannot log in **with that email** until they open the
+link mailed to them. Users created by an admin or staff, and users who registered with a phone only, are not affected.
+A user created with an email by an admin (`POST /api/users`) or by staff (`POST /api/tenants`) gets a "Confirm your
+email address" mail with the same kind of link: they can log in at once, and opening it only sets `emailVerifiedAt`
+(`emailVerified` in the tenant lookup / detail). This mail is sent whatever `Auth:RequireEmailVerification` says.
+An admin who changes a user's email (`PATCH /api/users/{id}`) mails a link to the new address the same way (a
+self-registered user still waiting gets the "Verify" mail, and can log in with the new email once they open it).
+
+| Endpoint | Body | Result |
+| --- | --- | --- |
+| `POST /api/auth/register` | as before | `200`, `awaitingEmailVerification: true`; mails `{EmailVerification:LinkUrl}?token=...` |
+| `POST /api/auth/verify-email` | `{ "token": "..." }` | `204` (does not log in); `400` "Verification link is invalid or expired" for an unknown, used or expired token |
+| `POST /api/auth/verify-email/resend` | `{ "email": "..." }` | always `204` (mail sent by a background job, only to an account whose email is not verified yet); `429` past the limits |
+| `POST /api/auth/login` | as before | `403` with `errorCode: "email_not_verified"` when the password is right but the email is not verified yet |
+
+- The link opens the **frontend** page, which shows a button that posts the token: the API has no `GET` that verifies
+  (mail scanners open every link they see). A link works once, for 24 hours; a new one retires the previous one.
+- Limits: one mail per address every 60 seconds and 5 per 24 hours, 20 per IP per hour. Resend counts the same for
+  an address with or without an account; the mail sent at registration counts toward its address too, so right after
+  registering a resend gets `429`. `429` carries `Retry-After` (seconds), `retryAfterSeconds` and
+  `errorCode: "rate_limited"`. Registration over a limit still creates the account, without a mail.
+- An account that registered itself and never verified its email is released
+  `EmailVerification:UnverifiedAccountRetention` (7 days) after it was created or last edited by an admin, by the
+  `release-unverified-accounts` job, unless it ever logged in (by phone) or is used by a lease, an organization, a
+  role or a tenant profile: it is soft-deleted, so its email and phone can register again.
+
+| Setting | Env var (`docker-compose.deploy.yml`) | Default | Meaning |
+| --- | --- | --- | --- |
+| `Auth:RequireEmailVerification` | `AUTH_REQUIRE_EMAIL_VERIFICATION` | `true` (`false` in `docker-compose.deploy.yml`) | Turns the rule on. Needs `Email:Mode` `DryRun` or `Smtp`, otherwise the API does not start. |
+| `EmailVerification:LinkUrl` | `EMAIL_VERIFICATION_LINK_URL` | `http://localhost:3000/verify-email` in `Development` | Frontend verification page: absolute `https` URL (`http` only on localhost). Required unless `Email:Mode = Disabled`. |
+| `EmailVerification:Limits:ResendCooldown` / `DailyPerEmail` / `HourlyPerIp` | — | `00:01:00` / `5` / `20` | The limits above. |
+| `EmailVerification:UnverifiedAccountRetention` | — | `7.00:00:00` | How long an unverified self-registered account keeps its email / phone after its creation or last edit (at least 1 day). |
+
+## Passwords and sign-in limits
+
+| Endpoint | Body | Result |
+| --- | --- | --- |
+| `POST /api/auth/password/forgot` | `{ "email": "..." }` | always `204`; a background job mails `{PasswordReset:LinkUrl}?token=...` if an active account uses that email; `429` past the limits |
+| `POST /api/auth/password/reset` | `{ "token": "...", "password": "...", "passwordConfirmation": "..." }` | `204` (does not log in); `400` "Password reset link is invalid or expired" for an unknown, used or expired token |
+| `PUT /api/auth/me/password` | `{ "currentPassword": "...", "newPassword": "...", "newPasswordConfirmation": "..." }` | `204` with new auth cookies for this session; `400` with `errors.currentPassword` when the current password is wrong |
+| `PATCH /api/auth/me` | `{ "fullName": "..." }` | `200` with the user; email and phone are changed by staff (`PATCH /api/users/{id}`) |
+
+- A reset link works once, for 1 hour; a new one retires the previous one. It also verifies the email it was sent
+  to, so a self-registered user who lost the verification mail can get in this way. Mails are limited like
+  verification links (60 seconds per address, 5 per 24 hours, 20 per IP per hour, counted apart from them). The mail
+  is logged whole in `message_deliveries`, link included, like every other mail.
+- Changing or resetting a password signs out every other session at once: refresh tokens are revoked
+  (`PASSWORD_CHANGED` / `PASSWORD_RESET`), and access tokens issued before the change are refused (claim `pwv`,
+  `users.password_changed_at` to the millisecond).
+- Sign-in: 5 wrong passwords in 15 minutes for one email or phone from one IP, 50 for it from every IP together, or
+  20 from one IP, refuse the next attempts with `429` (`Retry-After`, `errorCode: "rate_limited"`), even with the
+  right password; parallel attempts cannot get past them. Wrong passwords typed from another IP do not lock the owner
+  out below 50. A successful sign-in clears the count of that email / phone for that IP; a password reset clears it
+  for every email, phone and IP of the account. A right password never counts, even when the request then fails.
+  Wrong current passwords on `PUT /api/auth/me/password` count the same.
+- A refresh token used again within 30 seconds of its rotation (two tabs, a retry after a timeout) gets a new session
+  while the token it was rotated to is still active; later, or once that session ended, it signs the user out
+  everywhere.
+
+| Setting | Env var (`docker-compose.deploy.yml`) | Default | Meaning |
+| --- | --- | --- | --- |
+| `PasswordReset:LinkUrl` | `PASSWORD_RESET_LINK_URL` | `http://localhost:3000/reset-password` in `Development` | Frontend page that sets the new password: absolute `https` URL (`http` only on localhost). Required unless `Email:Mode = Disabled`. |
+| `PasswordReset:Limits:ResendCooldown` / `DailyPerEmail` / `HourlyPerIp` | — | `00:01:00` / `5` / `20` | Limits on reset mails. |
+| `Auth:LoginLimits:FailuresPerIdentifierFromIp` / `FailuresPerIdentifier` / `FailuresPerIp` / `Window` | — | `5` / `50` / `20` / `00:15:00` | Limits on wrong passwords. |
+| `Auth:RefreshTokenReuseGracePeriod` | — | `00:00:30` | How long a rotated refresh token sent again still gets another session (up to 5 times, e.g. tabs refreshing together). |
+
 ## Background jobs
 
 Recurring jobs run on [Hangfire](https://www.hangfire.io/) inside the API process, with Postgres as storage. Hangfire
@@ -379,6 +532,13 @@ Jobs (all cron expressions are in **UTC**, the same "today" as the rest of the b
 | `mark-overdue-invoices` | `15 0 * * *` (00:15 UTC daily) | Moves every `PENDING` / `PARTIAL` invoice whose `due_date` is before today to `OVERDUE` and adds its late fee once (property late fee, else organization). |
 | `generate-due-invoices` | `30 0 * * *` (00:30 UTC daily) | In organizations with `auto_generate_invoices`, creates this month's invoice of every lease whose billing day is today or earlier and that has none yet; records one `invoice_generation_runs` row per organization with the leases it skipped and why. |
 | `void-expired-online-payments` | `*/10 * * * *` (every 10 minutes) | Voids online gateway payments (VNPay, MoMo) still `PENDING` 30 minutes after they were created (15-minute link + 15 minutes for a late IPN), so the tenant can start a new one. |
+| `sync-tasks` | `*/15 * * * *` (every 15 minutes) | Opens, refreshes and resolves every organization's system tasks (missing utility readings, overdue invoices, leases ending within 30 days). |
+| `release-unverified-accounts` | `0 18 * * *` (18:00 UTC daily, 01:00 Vietnam time) | Soft-deletes self-registered accounts whose email was not verified within `EmailVerification:UnverifiedAccountRetention` of their creation or last edit and that nothing uses, so their email / phone can register again. |
+| `dispatch-notifications` | `* * * * *` (every minute) | Mails the `EMAIL` notifications that are due (see [Notification emails](#notification-emails)). |
+| `purge-notifications` | `30 18 * * *` (18:30 UTC daily, 01:30 Vietnam time) | Deletes in-app notifications read more than 90 days ago and email ones sent more than 30 days ago. |
+| `remind-upcoming-invoices` | `45 0 * * *` (00:45 UTC daily) | In organizations with `invoiceReminderDaysBefore`, sends once more every invoice already sent and not paid in full that is due within that many days. |
+| `notify-expiring-leases` | `50 0 * * *` (00:50 UTC daily) | Tells the organization's admins and the representative tenant about active leases without a renewal, 30 and 7 days before they end. |
+| `notify-due-tasks` | `55 0 * * *` (00:55 UTC daily) | Tells the assignee (or the admins) about open tasks due today, and once more when overdue. |
 
 - **Dashboard** (`/hangfire`) requires the `background-job:manage` permission — by default only `platform_admin` has
   it. Log in first (e.g. `POST /api/auth/login` from Scalar on the same host) so the browser sends the `accessToken`
@@ -402,7 +562,11 @@ tests pass, `.github/workflows/ci.yml` builds the image, pushes it to `ghcr.io/d
 run the tests. The one-off `migrate` service runs `--migrate --seed-rbac` before `api` starts, and `api` only starts
 if it succeeds. Variables: see `.env.dev.example`; real values live in Coolify.
 
-- Roll back: set `API_IMAGE_TAG` to an older commit SHA in Coolify and redeploy.
+- Roll back: set `API_IMAGE_TAG` to an older commit SHA in Coolify and redeploy. Hangfire keeps the recurring jobs the
+  older image does not know and logs a `JobLoadException` each time one is due (the other jobs still run): delete them
+  on `/hangfire` (*Recurring Jobs*, needs `BACKGROUND_JOBS_DASHBOARD_ENABLED=true`); a newer image registers them again
+  when it starts. Before notifications, these are `dispatch-notifications` and `purge-notifications`; `PENDING` emails
+  wait for the newer image.
 - Health: `GET /health` (anonymous, liveness only, not logged unless it fails).
 - Behind Traefik, the client IP comes from `X-Forwarded-For`, trusted only from `ForwardedHeaders:KnownNetworks`
   (CIDR list; empty = loopback only).

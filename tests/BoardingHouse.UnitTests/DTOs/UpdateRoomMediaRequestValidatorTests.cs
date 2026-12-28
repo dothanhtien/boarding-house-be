@@ -1,4 +1,4 @@
-using BoardingHouse.Domain.Entities;
+using BoardingHouse.Domain.Properties;
 using BoardingHouse.Application.DTOs.Rooms;
 
 namespace BoardingHouse.UnitTests.DTOs;

@@ -23,11 +23,11 @@ public class UtilityReadingRoomMetersQueryValidatorTests
     }
 
     [Fact]
-    public void Validate_MissingReadingMonth_HasReadingMonthError()
+    public void Validate_MissingReadingMonth_IsValid()
     {
         var result = _validator.Validate(new UtilityReadingRoomMetersQuery());
 
-        Assert.Contains(result.Errors, e => e.PropertyName == nameof(UtilityReadingRoomMetersQuery.ReadingMonth));
+        Assert.True(result.IsValid);
     }
 
     [Fact]

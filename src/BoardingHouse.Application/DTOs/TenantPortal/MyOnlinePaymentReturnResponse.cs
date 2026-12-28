@@ -1,5 +1,5 @@
 using BoardingHouse.Application.Services.PaymentGateways;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Payments;
 
 namespace BoardingHouse.Application.DTOs.TenantPortal;
 

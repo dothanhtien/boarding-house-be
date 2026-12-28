@@ -1,3 +1,5 @@
+using BoardingHouse.Domain.Utilities;
+
 namespace BoardingHouse.Application.DTOs.UtilityReadings;
 
 public record UtilityReadingResponse
@@ -8,7 +10,8 @@ public record UtilityReadingResponse
     public required string ServiceName { get; init; }
     public required string Unit { get; init; }
     public required DateOnly ReadOn { get; init; }
-    public required DateOnly ReadingMonth { get; init; }
+    public required UtilityReadingType Type { get; init; }
+    public DateOnly? ReadingMonth { get; init; }                // Null for a move-in / move-out reading
     public Guid? BilledLeaseId { get; init; }
     public string? BilledLeaseCode { get; init; }
     public decimal? PreviousValue { get; init; }

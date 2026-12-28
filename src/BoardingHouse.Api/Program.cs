@@ -36,6 +36,7 @@ try
         .AddPermissionAuthorization()
         .AddJwtAuthentication(builder.Configuration)
         .AddFrontendCors(builder.Configuration)
+        .AddRealtime(builder.Configuration)
         .AddReverseProxySupport(builder.Configuration);
 
     var app = builder.Build();
@@ -49,10 +50,7 @@ try
 
     app.UseForwardedHeaders();
 
-    app.UseExceptionHandler();
-
     app.UseMiddleware<CorrelationIdMiddleware>();
-    app.UseMiddleware<CurrentOrganizationMiddleware>();
 
     app.UseSerilogRequestLogging(options =>
     {
@@ -65,6 +63,10 @@ try
             diagnosticContext.Set("CorrelationId", httpContext.Items["CorrelationId"]);
         };
     });
+
+    app.UseExceptionHandler();
+
+    app.UseMiddleware<CurrentOrganizationMiddleware>();
 
     if (app.Environment.IsDevelopment())
     {
@@ -82,6 +84,7 @@ try
     app.MapHealthChecks("/health").AllowAnonymous();
 
     app.MapControllers();
+    app.MapRealtimeHubs();
 
     if (app.Services.GetRequiredService<IOptions<BackgroundJobsOptions>>().Value.DashboardEnabled)
     {

@@ -63,10 +63,14 @@ public static class ApiServiceCollectionExtensions
             options.AddDocumentTransformer<BearerSecuritySchemeTransformer>();
             options.AddOperationTransformer<CamelCaseParameterNameTransformer>();
             options.AddSchemaTransformer<OptionalSchemaTransformer>();
+            options.CreateSchemaReferenceId = OptionalSchemaTransformer.CreateSchemaReferenceId;
         });
 
         return services;
     }
+
+    public static string[] GetFrontendOrigins(this IConfiguration configuration) =>
+        configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
 
     public static IServiceCollection AddFrontendCors(this IServiceCollection services, IConfiguration configuration)
     {
@@ -74,7 +78,7 @@ public static class ApiServiceCollectionExtensions
         {
             options.AddPolicy(FrontendCorsPolicy, policy =>
             {
-                policy.WithOrigins(configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [])
+                policy.WithOrigins(configuration.GetFrontendOrigins())
                     .AllowAnyHeader()
                     .AllowAnyMethod()
                     .AllowCredentials();

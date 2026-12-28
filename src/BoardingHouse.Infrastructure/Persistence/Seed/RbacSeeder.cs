@@ -3,8 +3,7 @@ using Serilog;
 using BoardingHouse.Application.Common;
 using BoardingHouse.Application.Services.Caching;
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Identity;
 
 namespace BoardingHouse.Infrastructure.Persistence.Seed;
 
@@ -61,7 +60,15 @@ public class RbacSeeder
         (PermissionResources.Payment, PermissionActions.Create, "Record a cash or bank transfer payment for an invoice"),
         (PermissionResources.Payment, PermissionActions.Confirm, "Confirm a payment (adds it to the invoice paid amount)"),
         (PermissionResources.Payment, PermissionActions.Void, "Void a payment (a confirmed one is taken off the invoice paid amount)"),
+        (PermissionResources.DepositReturn, PermissionActions.Read, "View deposit returns"),
+        (PermissionResources.DepositReturn, PermissionActions.Create, "Open the deposit return of an ended lease"),
+        (PermissionResources.DepositReturn, PermissionActions.Update, "Edit the deduction and note of a pending deposit return"),
+        (PermissionResources.DepositReturn, PermissionActions.Cancel, "Cancel a pending deposit return"),
+        (PermissionResources.DepositReturn, PermissionActions.Complete, "Complete a deposit return (records the refund paid to the tenant)"),
         (PermissionResources.Dashboard, PermissionActions.Read, "View the dashboard (rooms, leases, invoices, collections, receivables)"),
+        (PermissionResources.Task, PermissionActions.Read, "View tasks (each kind also needs read access to its source)"),
+        (PermissionResources.Task, PermissionActions.Create, "Create a manual task"),
+        (PermissionResources.Task, PermissionActions.Update, "Edit, assign, snooze, start, complete or cancel a task"),
     ];
 
     internal static readonly (string Slug, string Name, string Description, RoleScope Scope, string[] Permissions)[] RoleSeeds =
@@ -71,7 +78,7 @@ public class RbacSeeder
             [
                 "user:read", "role:read", "organization:read", "organization-setting:read",
                 "organization-member:read", "property:read", "room:read", "utility-service:read", "utility-reading:read", "lease:read", "tenant:read",
-                "invoice:read", "payment:read", "dashboard:read"]),
+                "invoice:read", "payment:read", "deposit-return:read", "dashboard:read", "task:read"]),
         (RoleSlugs.OrganizationAdmin, "Organization Admin", "Full rights within the organization", RoleScope.Organization,
             [
                 "organization:read", "organization:update", "organization-setting:read", "organization-setting:update",
@@ -83,12 +90,14 @@ public class RbacSeeder
                 "lease:read", "lease:create", "lease:update", "lease:delete", "lease:activate", "lease:terminate",
                 "invoice:read", "invoice:create", "invoice:update", "invoice:cancel",
                 "payment:read", "payment:create", "payment:confirm", "payment:void",
+                "deposit-return:read", "deposit-return:create", "deposit-return:update", "deposit-return:cancel", "deposit-return:complete",
                 "tenant:read", "tenant:create", "tenant:update",
-                "dashboard:read"]),
+                "dashboard:read",
+                "task:read", "task:create", "task:update"]),
         (RoleSlugs.OrganizationStaff, "Organization staff", "Manage day-to-day operations within the organization", RoleScope.Organization,
             [
                 "organization:read", "organization-setting:read",
-                "organization-member:read", "organization-member:create", "organization-member:update", "organization-member:delete",
+                "organization-member:read",
                 "property:read", "property:create", "property:update", "property:delete",
                 "room:read", "room:create", "room:update", "room:delete",
                 "utility-service:read", "utility-service:create", "utility-service:update", "utility-service:delete",
@@ -96,8 +105,10 @@ public class RbacSeeder
                 "lease:read", "lease:create", "lease:update", "lease:delete", "lease:activate", "lease:terminate",
                 "invoice:read", "invoice:create", "invoice:update",
                 "payment:read", "payment:create", "payment:confirm",
+                "deposit-return:read", "deposit-return:create", "deposit-return:update", "deposit-return:cancel",
                 "tenant:read", "tenant:create", "tenant:update",
-                "dashboard:read"]),
+                "dashboard:read",
+                "task:read", "task:create", "task:update"]),
     ];
 
     public static async Task SeedAsync(
@@ -106,7 +117,7 @@ public class RbacSeeder
         CancellationToken cancellationToken = default)
     {
         var (permissionsByKey, _) = await SeedPermissionsAsync(context, rolePermissionCache, cancellationToken);
-        var permissionNamesById = permissionsByKey.Values.ToDictionary(p => p.Id, p => $"{p.Resource}:{p.Action}");
+        var permissionNamesById = permissionsByKey.Values.ToDictionary(p => p.Id, p => p.Key);
 
         foreach (var seed in RoleSeeds)
         {
@@ -114,7 +125,16 @@ public class RbacSeeder
                 ? permissionsByKey.Values
                 : seed.Permissions.Select(p => ResolvePermission(p, seed.Slug, permissionsByKey));
 
-            await SeedRoleAsync(context, seed.Slug, seed.Name, seed.Description, seed.Scope, permissions, permissionNamesById, rolePermissionCache, cancellationToken);
+            await SeedRoleAsync(
+                context,
+                seed.Slug,
+                seed.Name,
+                seed.Description,
+                seed.Scope,
+                permissions,
+                permissionNamesById,
+                rolePermissionCache,
+                cancellationToken);
         }
     }
 
@@ -132,16 +152,10 @@ public class RbacSeeder
         {
             if (existingKeys.Contains((seed.Resource, seed.Action))) continue;
 
-            var permission = new Permission
-            {
-                Resource = seed.Resource,
-                Action = seed.Action,
-                Description = seed.Description,
-                CreatedBy = SentinelActors.System
-            };
+            var permission = Permission.Create(seed.Resource, seed.Action, seed.Description, SentinelActors.System);
             context.Permissions.Add(permission);
             existing.Add(permission);
-            added.Add($"{seed.Resource}:{seed.Action}");
+            added.Add(permission.Key);
         }
 
         var desiredKeys = PermissionSeeds.Select(s => (s.Resource, s.Action)).ToHashSet();
@@ -175,7 +189,7 @@ public class RbacSeeder
             {
                 Log.Warning(
                     "RBAC permissions revoked: {Permissions} (affecting {RoleCount} role(s))",
-                    toRevoke.Select(p => $"{p.Resource}:{p.Action}"),
+                    toRevoke.Select(p => p.Key),
                     affectedRoleIds.Count);
             }
 
@@ -207,14 +221,12 @@ public class RbacSeeder
 
         if (parts.Length != 2)
         {
-            throw new InvalidOperationException(
-                $"Invalid permission \"{key}\" in RoleSeeds[\"{roleSlug}\"] - Expected format \"resource:action\"");
+            throw new InvalidOperationException($"Invalid permission \"{key}\" in RoleSeeds[\"{roleSlug}\"] - Expected format \"resource:action\"");
         }
 
         if (!permissionsByKey.TryGetValue((parts[0], parts[1]), out var permission))
         {
-            throw new InvalidOperationException(
-                $"Permission \"{key}\" in RoleSeeds[\"{roleSlug}\"] not found in PermissionSeeds.");
+            throw new InvalidOperationException($"Permission \"{key}\" in RoleSeeds[\"{roleSlug}\"] not found in PermissionSeeds.");
         }
 
         return permission;
@@ -238,48 +250,21 @@ public class RbacSeeder
 
         if (role is null)
         {
-            role = new Role
-            {
-                Slug = slug,
-                Name = name,
-                Description = description,
-                Scope = scope,
-                IsSystem = true,
-                CreatedBy = SentinelActors.System
-            };
+            role = Role.CreateSystem(slug, name, description, scope, SentinelActors.System);
             context.Roles.Add(role);
         }
 
-        var desiredPermissionIds = permissions.Select(p => p.Id).ToHashSet();
-        var grantedPermissionIds = role.RolePermissions.Select(rp => rp.PermissionId).ToHashSet();
-
-        var grantedNames = new List<string>();
-
-        foreach (var permission in permissions)
-        {
-            if (!grantedPermissionIds.Add(permission.Id)) continue;
-
-            role.RolePermissions.Add(new RolePermission
-            {
-                RoleId = role.Id,
-                PermissionId = permission.Id,
-                CreatedAt = DateTimeOffset.UtcNow,
-                CreatedBy = SentinelActors.System
-            });
-            grantedNames.Add($"{permission.Resource}:{permission.Action}");
-        }
+        var now = DateTimeOffset.UtcNow;
+        var grantedNames = permissions
+            .Where(permission => role.Grant(permission, SentinelActors.System, now))
+            .Select(permission => permission.Key)
+            .ToList();
 
         var granted = grantedNames.Count > 0;
 
-        var toRevoke = role.RolePermissions
-            .Where(rp => !desiredPermissionIds.Contains(rp.PermissionId))
-            .ToList();
-
-        var revokedNames = toRevoke
+        var revokedNames = role.RevokeAllExcept(permissions.Select(p => p.Id).ToHashSet())
             .Select(rp => permissionNamesById.GetValueOrDefault(rp.PermissionId, rp.PermissionId.ToString()))
             .ToList();
-
-        context.RolePermissions.RemoveRange(toRevoke);
 
         try
         {
@@ -300,7 +285,7 @@ public class RbacSeeder
                 Log.Warning("RBAC permissions revoked from role {RoleSlug}: {Permissions}", slug, revokedNames);
             }
 
-            if (rolePermissionCache is not null && (granted || toRevoke.Count > 0))
+            if (rolePermissionCache is not null && (granted || revokedNames.Count > 0))
             {
                 await rolePermissionCache.InvalidateAsync(role.Id, cancellationToken);
             }

@@ -4,8 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using BoardingHouse.Application.Services.PaymentGateways;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Payments;
 
 namespace BoardingHouse.Infrastructure.Services.PaymentGateways.MoMo;
 
@@ -116,8 +115,15 @@ public class MoMoGateway(HttpClient httpClient, IOptions<MoMoOptions> options) :
             amount,
             isSuccess,
             ToJson(Masked(fields)),
-            IsInProgress: resultCode is not null && InProgressCodes.Contains(resultCode));
+            IsInProgress: resultCode is not null && InProgressCodes.Contains(resultCode),
+            PaidAt: ParseTime(fields.GetValueOrDefault("responseTime")));
     }
+
+    private static DateTimeOffset? ParseTime(string? unixMilliseconds) =>
+        long.TryParse(unixMilliseconds, NumberStyles.None, CultureInfo.InvariantCulture, out var value)
+            && value <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds()
+                ? DateTimeOffset.FromUnixTimeMilliseconds(value)
+                : null;
 
     public bool VerifyCallback(GatewayCallback callback, GatewayCredentials credentials)
     {
@@ -128,10 +134,8 @@ public class MoMoGateway(HttpClient httpClient, IOptions<MoMoOptions> options) :
             && MoMoSignature.Verify(fields, accessKey, credentials.Secret);
     }
 
-    // MoMo only needs to know the IPN arrived (204 within its time limit): a decided outcome (even a bad signature or
-    // amount) is in payment_transactions, and sending it again changes nothing. Error is the exception: processing
-    // failed and was rolled back (an unreadable body is PaymentNotFound, ParseCallback never throws), so a non-2xx
-    // lets MoMo deliver the IPN again instead of losing it.
+    // 204 for every decided outcome, even a rejected one: a resend changes nothing. Only Error (rolled back) is
+    // non-2xx, so MoMo sends the IPN again.
     public GatewayHttpResponse BuildCallbackResponse(GatewayCallbackOutcome outcome) =>
         outcome == GatewayCallbackOutcome.Error
             ? new((int)HttpStatusCode.InternalServerError, ContentType: null, Body: null)

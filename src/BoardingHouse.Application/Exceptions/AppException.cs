@@ -15,6 +15,9 @@ public enum AppErrorKind
 public abstract class AppException(string message, AppErrorKind kind) : Exception(message)
 {
     public AppErrorKind Kind { get; } = kind;
+
+    /// <summary>Stable code a client can branch on instead of the message (<see cref="ErrorCodes"/>).</summary>
+    public string? ErrorCode { get; init; }
 }
 
 public class AppNotFoundException(string message) : AppException(message, AppErrorKind.NotFound);
@@ -33,6 +36,17 @@ public class AppForbiddenException(string message) : AppException(message, AppEr
 
 public class AppInternalException(string message) : AppException(message, AppErrorKind.Internal);
 
-public class AppTooManyRequestsException(string message) : AppException(message, AppErrorKind.TooManyRequests);
+public class AppTooManyRequestsException : AppException
+{
+    public AppTooManyRequestsException(string message, TimeSpan? retryAfter = null)
+        : base(message, AppErrorKind.TooManyRequests)
+    {
+        RetryAfter = retryAfter;
+        ErrorCode = ErrorCodes.RateLimited;
+    }
+
+    /// <summary>Sent as the <c>Retry-After</c> header when known.</summary>
+    public TimeSpan? RetryAfter { get; }
+}
 
 public class AppBadGatewayException(string message) : AppException(message, AppErrorKind.BadGateway);

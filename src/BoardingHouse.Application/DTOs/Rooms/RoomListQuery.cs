@@ -1,5 +1,5 @@
-using BoardingHouse.Domain.Entities.Enums;
 using BoardingHouse.Application.Common.Listing;
+using BoardingHouse.Domain.Properties;
 
 namespace BoardingHouse.Application.DTOs.Rooms;
 

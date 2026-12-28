@@ -1,8 +1,10 @@
 using BoardingHouse.Domain.Common;
-using BoardingHouse.Domain.Entities;
-using BoardingHouse.Domain.Entities.Enums;
+using BoardingHouse.Domain.Leasing;
+using BoardingHouse.Domain.Organizations;
+using BoardingHouse.Domain.Properties;
+using BoardingHouse.Domain.Utilities;
 using BoardingHouse.Domain.Invoicing;
-using BoardingHouse.UnitTests.Common;
+using BoardingHouse.UnitTests.Fixtures;
 
 namespace BoardingHouse.UnitTests.Invoicing;
 
@@ -67,7 +69,7 @@ public class InvoiceCalculatorTests
         Lease lease,
         BillingMonth? month = null,
         DateOnly? today = null,
-        bool hasDepositItem = false,
+        decimal depositBilledInChain = 0,
         bool hasInvoiceForMonth = false,
         IReadOnlyList<InvoiceLine>? customLines = null,
         decimal discount = 0,
@@ -83,9 +85,13 @@ public class InvoiceCalculatorTests
             BillingMonth = billingMonth,
             Today = today ?? June.FirstDay,
             LeaseServices = lease.UtilityServices.ToList(),
+            Services = lease.UtilityServices.Select(s => s.Service!)
+                .Concat(_readings.Select(r => r.Service!))
+                .DistinctBy(s => s.Id)
+                .ToDictionary(s => s.Id),
             UninvoicedReadings = _readings,
             MonthReadings = _monthReadings.Where(r => r.ReadingMonth == billingMonth).ToList(),
-            HasDepositItem = hasDepositItem,
+            DepositBilledInChain = depositBilledInChain,
             HasInvoiceForMonth = hasInvoiceForMonth,
             CustomLines = customLines ?? [],
             DiscountAmount = discount
@@ -459,16 +465,18 @@ public class InvoiceCalculatorTests
         var lease = TestLeases.Active(May.FirstDay, depositAmount: 3_000_000, room: _room);
 
         Assert.DoesNotContain(
-            Calculate(lease, hasDepositItem: true).Lines, l => l.SourceType == InvoiceItemSourceType.Deposit);
+            Calculate(lease, depositBilledInChain: 3_000_000).Lines, l => l.SourceType == InvoiceItemSourceType.Deposit);
     }
 
     [Fact]
-    public void Calculate_RenewalLease_DoesNotBillTheDeposit()
+    public void Calculate_RenewalLease_BillsTheDepositOnlyWhenTheChainNeverDid()
     {
         var lease = TestLeases.Active(
             May.FirstDay, depositAmount: 3_000_000, previousLeaseId: Guid.NewGuid(), room: _room);
 
-        Assert.DoesNotContain(Calculate(lease).Lines, l => l.SourceType == InvoiceItemSourceType.Deposit);
+        Assert.DoesNotContain(
+            Calculate(lease, depositBilledInChain: 2_000_000).Lines, l => l.SourceType == InvoiceItemSourceType.Deposit);
+        Assert.Equal(3_000_000, Calculate(lease).Lines.Single(l => l.SourceType == InvoiceItemSourceType.Deposit).Amount);
     }
 
     [Fact]
@@ -477,6 +485,32 @@ public class InvoiceCalculatorTests
         var lease = TestLeases.Active(May.FirstDay, room: _room);
 
         Assert.DoesNotContain(Calculate(lease).Lines, l => l.SourceType == InvoiceItemSourceType.Deposit);
+    }
+
+    [Fact]
+    public void Calculate_LeaseEndedThisMonth_BillsTheRentButNotTheDeposit()
+    {
+        var lease = TestLeases.Active(June.FirstDay, depositAmount: 6_000_000, room: _room);
+        TestLeases.Terminate(lease, new DateOnly(2026, 6, 20));
+
+        var line = Assert.Single(Calculate(lease, today: new DateOnly(2026, 6, 25)).Lines);
+
+        Assert.Equal(InvoiceItemSourceType.Rent, line.SourceType);
+        Assert.Equal(2_000_000, line.Amount);
+    }
+
+    [Fact]
+    public void Calculate_LeaseTerminatedBeforeItsStartDate_HasNothingToInvoice()
+    {
+        var internet = Service("Internet", UtilityBillingMethod.Fixed, 100_000);
+        var lease = TestLeases.Active(
+            new DateOnly(2026, 6, 10), depositAmount: 6_000_000, room: _room, utilityServices: [new(internet, null, 1)]);
+        TestLeases.TerminateBeforeStart(lease, new DateOnly(2026, 6, 5));
+
+        var calculation = Calculate(lease, today: new DateOnly(2026, 6, 10));
+
+        Assert.Empty(calculation.Lines);
+        Assert.Contains(InvoiceIssueCode.NoItems, Codes(calculation.Errors));
     }
 
     [Fact]
@@ -722,8 +756,8 @@ public class InvoiceCalculatorTests
     [InlineData(null, null, "2026-06-10")]
     public void ResolveDueDate_AddsTheGraceDays(int? propertyGraceDays, int? organizationGraceDays, string expected)
     {
-        TestEntities.Set(_property, new { LateFeeGraceDays = propertyGraceDays });
-        TestEntities.Set(_settings, new { LateFeeGraceDays = organizationGraceDays });
+        TestEntities.Set(_property, new { LateFee = new LateFeePolicy(null, null, propertyGraceDays) });
+        TestEntities.Set(_settings, new { LateFee = new LateFeePolicy(null, null, organizationGraceDays) });
         var lease = TestLeases.Active(May.FirstDay, billingDay: 10, room: _room);
 
         Assert.Equal(DateOnly.Parse(expected), Calculate(lease).DueDate);
@@ -732,7 +766,7 @@ public class InvoiceCalculatorTests
     [Fact]
     public void ResolveDueDate_TodayAfterTheBillingDay_StartsFromToday()
     {
-        TestEntities.Set(_property, new { LateFeeGraceDays = (int?)3 });
+        TestEntities.Set(_property, new { LateFee = new LateFeePolicy(null, null, 3) });
         var lease = TestLeases.Active(May.FirstDay, billingDay: 5, room: _room);
 
         Assert.Equal(new DateOnly(2026, 6, 23), Calculate(lease, today: new DateOnly(2026, 6, 20)).DueDate);
@@ -748,8 +782,8 @@ public class InvoiceCalculatorTests
         LateFeeType? organizationType, int? organizationValue,
         LateFeeType? expectedType, int? expectedValue)
     {
-        TestEntities.Set(_property, new { LateFeeType = propertyType, LateFeeValue = (decimal?)propertyValue });
-        TestEntities.Set(_settings, new { LateFeeType = organizationType, LateFeeValue = (decimal?)organizationValue });
+        TestEntities.Set(_property, new { LateFee = new LateFeePolicy(propertyType, propertyValue, null) });
+        TestEntities.Set(_settings, new { LateFee = new LateFeePolicy(organizationType, organizationValue, null) });
 
         var policy = InvoiceCalculator.ResolveLateFee(_property, _settings);
 
@@ -760,8 +794,8 @@ public class InvoiceCalculatorTests
     [Fact]
     public void ResolveLateFee_PropertyWithOnlyGraceDays_UsesTheOrganizationPair()
     {
-        TestEntities.Set(_property, new { LateFeeGraceDays = (int?)3 });
-        TestEntities.Set(_settings, new { LateFeeType = (LateFeeType?)LateFeeType.Fixed, LateFeeValue = (decimal?)50_000 });
+        TestEntities.Set(_property, new { LateFee = new LateFeePolicy(null, null, 3) });
+        TestEntities.Set(_settings, new { LateFee = new LateFeePolicy(LateFeeType.Fixed, 50_000, null) });
 
         var policy = InvoiceCalculator.ResolveLateFee(_property, _settings);
 
@@ -771,7 +805,7 @@ public class InvoiceCalculatorTests
     [Fact]
     public void ResolveLateFee_WithoutProperty_UsesTheOrganizationPair()
     {
-        TestEntities.Set(_settings, new { LateFeeType = (LateFeeType?)LateFeeType.Percent, LateFeeValue = (decimal?)5 });
+        TestEntities.Set(_settings, new { LateFee = new LateFeePolicy(LateFeeType.Percent, 5, null) });
 
         Assert.Equal(_settings.LateFee, InvoiceCalculator.ResolveLateFee(null, _settings));
     }
@@ -780,5 +814,52 @@ public class InvoiceCalculatorTests
     public void ResolveLateFee_WithoutPropertyOrSettings_ReturnsNone()
     {
         Assert.Equal(LateFeePolicy.None, InvoiceCalculator.ResolveLateFee(null, null));
+    }
+
+    [Theory]
+    [InlineData(5, 2026, 12, 5)]
+    [InlineData(31, 2026, 2, 28)]
+    [InlineData(31, 2026, 4, 30)]
+    public void BillingDateOf_ClampsToTheLastDayOfTheMonth(int billingDay, int year, int month, int expectedDay)
+    {
+        var date = InvoiceCalculator.BillingDateOf(BillingMonth.Of(new DateOnly(year, month, 1)), billingDay);
+
+        Assert.Equal(new DateOnly(year, month, expectedDay), date);
+    }
+
+    [Fact]
+    public void ResolveBillingDay_FallsBackFromLeaseToPropertyToOrganizationToStartDate()
+    {
+        var start = new DateOnly(2026, 9, 17);
+
+        Assert.Equal(3, InvoiceCalculator.ResolveBillingDay(3, 10, 20, start));
+        Assert.Equal(10, InvoiceCalculator.ResolveBillingDay(null, 10, 20, start));
+        Assert.Equal(20, InvoiceCalculator.ResolveBillingDay(null, null, 20, start));
+        Assert.Equal(17, InvoiceCalculator.ResolveBillingDay(null, null, null, start));
+    }
+
+    [Fact]
+    public void Calculate_MonthAfterTheStay_BillsOnlyTheMoveOutReadingWithItsDay()
+    {
+        var electricity = Service("Electricity", UtilityBillingMethod.Metered, 3_500);
+        var lease = TestLeases.Active(May.FirstDay, room: _room, utilityServices: [new(electricity, null, 1)]);
+        TestLeases.Terminate(lease, new DateOnly(2026, 6, 15));
+        _readings.Add(TestEntities.New<UtilityReading>(new
+        {
+            RoomId = lease.RoomId,
+            ServiceId = electricity.Id,
+            Service = electricity,
+            Type = UtilityReadingType.MoveOut,
+            ReadOn = new DateOnly(2026, 6, 16),
+            BilledLeaseId = lease.Id,
+            PreviousValue = 150m,
+            CurrentValue = 180m,
+            CreatedBy = SentinelActors.System
+        }));
+
+        var calculation = Calculate(lease, July, today: July.FirstDay);
+
+        Assert.Empty(calculation.Errors);
+        Assert.Equal(["Electricity: 150 → 180 (30 kWh) (move-out 16/06/2026)"], Descriptions(calculation));
     }
 }
