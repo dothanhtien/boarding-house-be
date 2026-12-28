@@ -28,7 +28,7 @@ public class MissingUtilityReadingTaskProvider(AppDbContext context) : ITaskProv
         var currentMonth = BillingMonth.Of(today);
         var tasks = new List<TaskSystemDetails>();
 
-        // Next month too: with a billing day of 1–3 its lead window starts in the current month
+        // Next month too: a period starting on day 1–3 is reminded from the end of this month
         foreach (var month in new[] { currentMonth.AddMonths(-1), currentMonth, currentMonth.AddMonths(1) })
         {
             foreach (var lease in await ListLeasesOfMonthAsync(organizationId, month, roomId, cancellationToken))
@@ -37,6 +37,8 @@ public class MissingUtilityReadingTaskProvider(AppDbContext context) : ITaskProv
 
                 var billingDate = BillingPeriod.Of(month, lease.StartDate).From;
                 if (billingDate.AddDays(-LeadDays) > today) continue;
+
+                if (lease.EndDate < billingDate) continue;
 
                 tasks.Add(new TaskSystemDetails(
                     Kind,
@@ -86,12 +88,7 @@ public class MissingUtilityReadingTaskProvider(AppDbContext context) : ITaskProv
                 RoomNumber = l.Room!.RoomNumber,
                 PropertyId = l.Room.PropertyId,
                 StartDate = l.StartDate,
-                LeaseBillingDay = l.BillingDay,
-                PropertyBillingDay = l.Room.Property!.DefaultBillingDay,
-                OrganizationBillingDay = context.OrganizationSettings
-                    .Where(s => s.OrganizationId == l.OrganizationId)
-                    .Select(s => s.DefaultBillingDay)
-                    .FirstOrDefault(),
+                EndDate = l.EndDate,
                 // The soft-delete filter on the required Service navigation drops deleted services (IsBillable)
                 MissingServices = context.LeaseUtilityServices
                     .Where(s => s.LeaseId == l.Id
@@ -116,9 +113,7 @@ public class MissingUtilityReadingTaskProvider(AppDbContext context) : ITaskProv
         public required string RoomNumber { get; init; }
         public required Guid PropertyId { get; init; }
         public required DateOnly StartDate { get; init; }
-        public int? LeaseBillingDay { get; init; }
-        public int? PropertyBillingDay { get; init; }
-        public int? OrganizationBillingDay { get; init; }
+        public DateOnly? EndDate { get; init; }
         public required List<string> MissingServices { get; init; }
     }
 }
