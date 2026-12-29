@@ -53,26 +53,6 @@ public class CreatePropertyRequestValidatorTests
         result.ShouldHaveValidationErrorFor(x => x.Ward);
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(29)]
-    public void Validate_DefaultBillingDayOutOfRange_HasError(int day)
-    {
-        var result = _validator.TestValidate(ValidRequest() with { DefaultBillingDay = day });
-
-        result.ShouldHaveValidationErrorFor(x => x.DefaultBillingDay);
-    }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(28)]
-    public void Validate_DefaultBillingDayWithinRange_HasNoError(int day)
-    {
-        var result = _validator.TestValidate(ValidRequest() with { DefaultBillingDay = day });
-
-        result.ShouldNotHaveValidationErrorFor(x => x.DefaultBillingDay);
-    }
-
     [Fact]
     public void Validate_LateFeeTypeWithoutValue_HasError()
     {

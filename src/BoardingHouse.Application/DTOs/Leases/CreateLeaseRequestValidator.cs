@@ -19,10 +19,6 @@ public class CreateLeaseRequestValidator : AbstractValidator<CreateLeaseRequest>
             .GreaterThan(x => x.StartDate).WithMessage("EndDate must be after StartDate")
             .When(x => x.EndDate is not null);
 
-        RuleFor(x => x.BillingDay)
-            .InclusiveBetween(1, 28).WithMessage("BillingDay must be between 1 and 28")
-            .When(x => x.BillingDay is not null);
-
         RuleFor(x => x.MonthlyRent)
             .GreaterThan(0).WithMessage("MonthlyRent must be greater than 0")
             .PrecisionScale(18, 2, ignoreTrailingZeros: true)

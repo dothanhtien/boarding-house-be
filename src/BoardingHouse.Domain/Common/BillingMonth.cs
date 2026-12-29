@@ -16,6 +16,9 @@ public readonly record struct BillingMonth
 
     public static bool IsFirstDay(DateOnly date) => date.Day == 1;
 
+    // Day 29–31 falls on the last day of shorter months
+    public DateOnly DayOrLast(int day) => FirstDay.AddDays(Math.Min(day, LastDay.Day) - 1);
+
     public BillingMonth AddMonths(int months) => new(FirstDay.AddMonths(months));
 
     public int MonthsUntil(BillingMonth other) =>

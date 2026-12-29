@@ -22,7 +22,7 @@ public class OrganizationSettingsServiceTests
     {
         var organizationId = Guid.NewGuid();
         var createdByTheOther = OrganizationSettings.DefaultsFor(organizationId);
-        TestEntities.Set(createdByTheOther, new { DefaultBillingDay = 5 });
+        TestEntities.Set(createdByTheOther, new { InvoiceReminderDaysBefore = 5 });
 
         var settingsRepository = new Mock<IOrganizationSettingsRepository>();
         settingsRepository
@@ -53,7 +53,7 @@ public class OrganizationSettingsServiceTests
 
         var response = await service.UpsertAsync(organizationId, new UpdateOrganizationSettingsRequest { VatRate = 8 });
 
-        Assert.Equal((5, 8), (response.DefaultBillingDay, response.VatRate));
+        Assert.Equal((5, 8), (response.InvoiceReminderDaysBefore, response.VatRate));
         Assert.Equal(8, createdByTheOther.VatRate);
         unitOfWork.Verify(u => u.DiscardChanges(), Times.Once);
         unitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));

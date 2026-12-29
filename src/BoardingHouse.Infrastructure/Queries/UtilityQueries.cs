@@ -207,15 +207,16 @@ public class UtilityQueries(AppDbContext context, IStorageProvider storageProvid
                 .ToListAsync(cancellationToken))
             .ToDictionary(s => (s.LeaseId, s.ServiceId));
 
-        var tenantCount = 0;
-        if (lease is not null && readingMonth is { } chargedMonth)
-        {
-            tenantCount = await context.LeaseTenants.CountAsync(
-                t => t.LeaseId == lease.Id
-                    && (t.JoinedDate ?? t.Lease!.StartDate) <= chargedMonth.LastDay
-                    && (t.LeftDate == null || t.LeftDate >= chargedMonth.FirstDay),
-                cancellationToken);
-        }
+        // Must charge the same period and tenants as InvoiceCalculator: change them together
+        var chargedLease = lease is null || readingMonth is null
+            ? null
+            : await context.Leases
+                .AsNoTracking()
+                .IgnoreQueryFilters()
+                .Include(l => l.Tenants.Where(t => t.DeletedAt == null))
+                .FirstAsync(l => l.Id == lease.Id, cancellationToken);
+        var chargedPeriod = readingMonth is { } chargedMonth ? chargedLease?.GetOccupiedPeriod(chargedMonth) : null;
+        var tenantCount = chargedPeriod is { } period ? chargedLease!.CountTenantsIn(period) : 0;
 
         var meteredIds = services.Select(s => s.Id).ToHashSet();
         var meterServices = services
@@ -259,10 +260,10 @@ public class UtilityQueries(AppDbContext context, IStorageProvider storageProvid
                     };
                 })
                 .ToList(),
-            OtherCharges = lease is null || readingMonth is null
+            OtherCharges = chargedPeriod is null
                 ? []
                 : leaseServices.Values
-                    .Where(s => s.LeaseId == lease.Id
+                    .Where(s => s.LeaseId == chargedLease!.Id
                         && s.IsBillable(s.Service!)
                         && s.Service!.BillingMethod != UtilityBillingMethod.Metered
                         && !meterIds.Contains(s.ServiceId))

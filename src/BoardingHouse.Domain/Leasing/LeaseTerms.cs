@@ -5,6 +5,5 @@ public sealed record LeaseTerms(
     string LeaseCode,
     DateOnly StartDate,
     DateOnly? EndDate,
-    int? BillingDay,
     decimal MonthlyRent,
     decimal DepositAmount);

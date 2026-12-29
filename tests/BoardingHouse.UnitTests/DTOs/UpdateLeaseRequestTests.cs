@@ -13,7 +13,6 @@ public class UpdateLeaseRequestTests
             nameof(UpdateLeaseRequest.LeaseCode),
             nameof(UpdateLeaseRequest.StartDate),
             nameof(UpdateLeaseRequest.EndDate),
-            nameof(UpdateLeaseRequest.BillingDay),
             nameof(UpdateLeaseRequest.MonthlyRent),
             nameof(UpdateLeaseRequest.DepositAmount),
             nameof(UpdateLeaseRequest.Tenants)

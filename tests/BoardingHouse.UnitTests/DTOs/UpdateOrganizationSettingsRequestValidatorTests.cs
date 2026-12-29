@@ -23,33 +23,9 @@ public class UpdateOrganizationSettingsRequestValidatorTests
     [Fact]
     public void Validate_OnlyOneFieldProvided_IsValid()
     {
-        var result = _validator.TestValidate(new UpdateOrganizationSettingsRequest { DefaultBillingDay = 5 });
+        var result = _validator.TestValidate(new UpdateOrganizationSettingsRequest { InvoiceReminderDaysBefore = 5 });
 
         result.ShouldNotHaveAnyValidationErrors();
-    }
-
-    [Fact]
-    public void Validate_DefaultBillingDayZero_HasError()
-    {
-        var result = _validator.TestValidate(ValidRequest() with { DefaultBillingDay = 0 });
-
-        result.ShouldHaveValidationErrorFor(x => x.DefaultBillingDay);
-    }
-
-    [Fact]
-    public void Validate_DefaultBillingDay29_HasError()
-    {
-        var result = _validator.TestValidate(ValidRequest() with { DefaultBillingDay = 29 });
-
-        result.ShouldHaveValidationErrorFor(x => x.DefaultBillingDay);
-    }
-
-    [Fact]
-    public void Validate_DefaultBillingDay28_HasNoError()
-    {
-        var result = _validator.TestValidate(ValidRequest() with { DefaultBillingDay = 28 });
-
-        result.ShouldNotHaveValidationErrorFor(x => x.DefaultBillingDay);
     }
 
     [Fact]

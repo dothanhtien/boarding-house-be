@@ -107,7 +107,7 @@ public class PropertyRepositoryIntegrationTests(PostgresContainerFixture fixture
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var lease = Lease.CreateDraft(
-            organization.Id, room, previousLeaseId: null, "HD-001", today, today.AddYears(1), billingDay: null,
+            organization.Id, room, previousLeaseId: null, "HD-001", today, today.AddYears(1).AddDays(-1),
             monthlyRent: 1_000_000, depositAmount: 1_000_000,
             [new TenantChange { UserId = representative.Id, IsRepresentative = true }],
             new Dictionary<Guid, User> { [representative.Id] = representative }, [], DateTimeOffset.UtcNow, actor);

@@ -436,6 +436,20 @@ one, or one read in another tab). The message, `NotificationsChanged`, has no co
 - It works for one API instance. A second one needs `Microsoft.AspNetCore.SignalR.StackExchangeRedis`, or a signal only
   reaches the tabs connected to the instance that sent it.
 
+### Billing periods
+
+Rent and the fixed / per-tenant services are paid in advance, from the day of the month the lease started: a lease that
+starts on 16/06 pays 16/06 – 15/07 on 16/06, then 16/07 – 15/08 on 16/07, with the electricity and water read before that
+day. A period is never prorated: one day in it is billed as a whole month (use the invoice discount to charge less).
+
+- `billingMonth` is the month the period starts in: `2026-06-01` = 16/06 – 15/07. The readings on that invoice are the
+  ones of the same `readingMonth`.
+- A lease that starts on day 29–31 starts its period on the last day of a shorter month.
+- The invoice of the first period is created right after the lease is activated, the next ones by `generate-due-invoices`
+  (the first one too when the lease starts after today), both only with `auto_generate_invoices`.
+- `endDate` cannot be the first day of a period (16/06/2026 – 16/06/2027 would bill 13 months: use 15/06/2027), and a
+  renewal starts after the last period the previous lease paid or was invoiced for (cancel that invoice to start earlier).
+
 ### Sending invoices
 
 An invoice is sent by hand (`POST /api/invoices/{id}/send`), for a property and month at once (`POST
@@ -530,7 +544,7 @@ Jobs (all cron expressions are in **UTC**, the same "today" as the rest of the b
 | --- | --- | --- |
 | `expire-leases` | `5 0 * * *` (00:05 UTC daily) | Moves every `ACTIVE` lease whose `end_date` is before today to `EXPIRED`, moves its tenants out on `end_date` and frees the room. |
 | `mark-overdue-invoices` | `15 0 * * *` (00:15 UTC daily) | Moves every `PENDING` / `PARTIAL` invoice whose `due_date` is before today to `OVERDUE` and adds its late fee once (property late fee, else organization). |
-| `generate-due-invoices` | `30 0 * * *` (00:30 UTC daily) | In organizations with `auto_generate_invoices`, creates this month's invoice of every lease whose billing day is today or earlier and that has none yet; records one `invoice_generation_runs` row per organization with the leases it skipped and why. |
+| `generate-due-invoices` | `30 0 * * *` (00:30 UTC daily) | In organizations with `auto_generate_invoices`, creates the invoice of every lease whose current period (see [Billing periods](#billing-periods)) has none yet; records one `invoice_generation_runs` row per organization and month with the leases it skipped and why. |
 | `void-expired-online-payments` | `*/10 * * * *` (every 10 minutes) | Voids online gateway payments (VNPay, MoMo) still `PENDING` 30 minutes after they were created (15-minute link + 15 minutes for a late IPN), so the tenant can start a new one. |
 | `sync-tasks` | `*/15 * * * *` (every 15 minutes) | Opens, refreshes and resolves every organization's system tasks (missing utility readings, overdue invoices, leases ending within 30 days). |
 | `release-unverified-accounts` | `0 18 * * *` (18:00 UTC daily, 01:00 Vietnam time) | Soft-deletes self-registered accounts whose email was not verified within `EmailVerification:UnverifiedAccountRetention` of their creation or last edit and that nothing uses, so their email / phone can register again. |

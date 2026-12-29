@@ -5,9 +5,11 @@ using BoardingHouse.Application.Common.CurrentUser;
 using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.DTOs.Leases;
 using BoardingHouse.Application.Exceptions;
+using BoardingHouse.Application.Jobs;
 using BoardingHouse.Application.Persistence;
 using BoardingHouse.Application.Queries;
 using BoardingHouse.Application.Repositories;
+using BoardingHouse.Application.Services.BackgroundJobs;
 using BoardingHouse.Application.Services.Tasks;
 using BoardingHouse.Domain.Identity;
 using BoardingHouse.Domain.Leasing;
@@ -22,11 +24,13 @@ public class LeaseService(
     ILeaseQueries leaseQueries,
     IUtilityServiceRepository utilityServiceRepository,
     IDepositReturnRepository depositReturnRepository,
+    IInvoiceRepository invoiceRepository,
     IUnitOfWork unitOfWork,
     IOrganizationScopeAccessor organizationScopeAccessor,
     ICurrentUserAccessor currentUserAccessor,
     ICurrentOrganizationAccessor currentOrganizationAccessor,
     ITaskSynchronizer taskSynchronizer,
+    IBackgroundJobQueue backgroundJobQueue,
     ILogger<LeaseService> logger) : ILeaseService
 {
     public async Task<PagedResult<LeaseResponse>> GetAllAsync(LeaseListQuery query, CancellationToken cancellationToken = default)
@@ -97,7 +101,6 @@ public class LeaseService(
                     request.LeaseCode ?? GenerateLeaseCode(),
                     request.StartDate,
                     request.EndDate,
-                    request.BillingDay,
                     request.MonthlyRent,
                     request.DepositAmount,
                     tenants.Select(t => new TenantChange
@@ -167,7 +170,6 @@ public class LeaseService(
                     request.LeaseCode.OrKeep(current.LeaseCode)!,
                     request.StartDate.OrKeep(current.StartDate),
                     request.EndDate.OrKeep(current.EndDate),
-                    request.BillingDay.OrKeep(current.BillingDay),
                     request.MonthlyRent.OrKeep(current.MonthlyRent),
                     request.DepositAmount.OrKeep(current.DepositAmount));
 
@@ -274,9 +276,13 @@ public class LeaseService(
                         throw new AppConflictException("Room already has an active lease");
                     }
 
+                    var chainIds = await leaseRepository.ListRenewalChainIdsAsync(existing.Id, ct);
+                    // One month back: a closed lease is paid until the end of its last period, which may reach this start date
                     existing.EnsureStartsAfterStaysOf(
-                        await leaseRepository.ListClosedByRoomIdSinceAsync(room.Id, existing.StartDate, ct),
-                        await leaseRepository.ListRenewalChainIdsAsync(existing.Id, ct));
+                        await leaseRepository.ListClosedByRoomIdSinceAsync(room.Id, existing.StartDate.AddMonths(-1), ct),
+                        chainIds);
+                    existing.EnsureStartsAfterBilledRent(
+                        await invoiceRepository.ListBilledRentsAsync(chainIds, existing.StartDate, ct));
                 }
 
                 var tenantUsers = await userRepository.ListByIdsAsync(existing.Tenants.Select(t => t.UserId).ToList(), ct);
@@ -287,6 +293,7 @@ public class LeaseService(
             }, cancellationToken);
 
             logger.LogInformation("Lease activated ({LeaseId})", lease.Id);
+            QueueFirstInvoice(lease);
             await taskSynchronizer.TrySyncRoomAsync(lease.OrganizationId, lease.RoomId);
             return await GetDetailAsync(lease.Id, cancellationToken);
         }
@@ -294,6 +301,20 @@ public class LeaseService(
         {
             logger.LogWarning("Activate lease failed: room already has an active lease ({LeaseId})", id);
             throw new AppConflictException("Room already has an active lease");
+        }
+    }
+
+    // Only logged: the lease is active, and the daily job creates the invoice anyway
+    private void QueueFirstInvoice(Lease lease)
+    {
+        try
+        {
+            backgroundJobQueue.Enqueue<GenerateDueInvoicesJob>(
+                job => job.RunForLeaseAsync(lease.OrganizationId, lease.Id, CancellationToken.None));
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "First invoice of lease {LeaseId} not queued", lease.Id);
         }
     }
 

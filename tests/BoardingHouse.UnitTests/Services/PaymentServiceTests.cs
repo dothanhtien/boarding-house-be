@@ -158,7 +158,7 @@ public class PaymentServiceTests
     {
         var property = Property.Create(
             Guid.NewGuid(),
-            new PropertyDetails("Sunrise House", null, null, null, null, null, IsActive: true, DefaultBillingDay: null, LateFeePolicy.None),
+            new PropertyDetails("Sunrise House", null, null, null, null, null, IsActive: true, LateFeePolicy.None),
             SentinelActors.System);
         var room = TestRooms.New(propertyId: property.Id, roomNumber: "101");
         TestEntities.Set(room, new { Property = property });
@@ -315,7 +315,7 @@ public class PaymentServiceTests
         TestEntities.Set(invoice, new { DueDate = Today.AddDays(-1) });
         var property = Property.Create(
             Guid.NewGuid(),
-            new PropertyDetails("Sunrise House", null, null, null, null, null, IsActive: true, DefaultBillingDay: null,
+            new PropertyDetails("Sunrise House", null, null, null, null, null, IsActive: true,
                 new LateFeePolicy(LateFeeType.Fixed, 100_000, null)),
             SentinelActors.System);
         _propertyRepository

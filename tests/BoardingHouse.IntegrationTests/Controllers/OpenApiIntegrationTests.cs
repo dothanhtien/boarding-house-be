@@ -31,7 +31,6 @@ public class OpenApiIntegrationTests(PostgresApiFactory factory) : IClassFixture
     [InlineData("startDate", false, "string", "date")]
     [InlineData("endDate", true, "string", "date")]
     [InlineData("monthlyRent", false, "number", null)]
-    [InlineData("billingDay", true, "integer", null)]
     [InlineData("previousLeaseId", true, "string", "uuid")]
     public async Task OptionalField_IsShownAsTheWrappedType(string field, bool nullable, string type, string? format)
     {

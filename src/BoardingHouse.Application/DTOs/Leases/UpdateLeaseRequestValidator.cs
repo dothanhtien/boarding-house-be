@@ -14,11 +14,6 @@ public class UpdateLeaseRequestValidator : AbstractValidator<UpdateLeaseRequest>
             .When(x => x.LeaseCode.IsSet)
             .OverridePropertyName("LeaseCode");
 
-        RuleFor(x => x.BillingDay.Value)
-            .InclusiveBetween(1, 28).WithMessage("BillingDay must be between 1 and 28")
-            .When(x => x.BillingDay is { IsSet: true, Value: not null })
-            .OverridePropertyName("BillingDay");
-
         RuleFor(x => x.MonthlyRent.Value)
             .GreaterThan(0).WithMessage("MonthlyRent must be greater than 0")
             .PrecisionScale(18, 2, ignoreTrailingZeros: true)

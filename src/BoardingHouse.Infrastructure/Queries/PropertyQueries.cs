@@ -32,7 +32,6 @@ public class PropertyQueries(AppDbContext context) : IPropertyQueries
         Ward = p.Ward,
         Address = p.Address,
         IsActive = p.IsActive,
-        DefaultBillingDay = p.DefaultBillingDay,
         LateFeeType = EF.Property<LateFeeType?>(p, "_lateFeeType"),
         LateFeeValue = EF.Property<decimal?>(p, "_lateFeeValue"),
         LateFeeGraceDays = EF.Property<int?>(p, "_lateFeeGraceDays"),

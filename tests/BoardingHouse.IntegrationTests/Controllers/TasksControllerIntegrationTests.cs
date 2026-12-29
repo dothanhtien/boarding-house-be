@@ -95,10 +95,10 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
 
         Lease AddLease(
             Room room, Guid organizationId, string leaseCode, LeaseStatus status, DateOnly startDate, DateOnly? endDate,
-            int? billingDay, Guid? previousLeaseId = null, params UtilityService[] services)
+            Guid? previousLeaseId = null, params UtilityService[] services)
         {
             var lease = Lease.CreateDraft(
-                organizationId, room, previousLeaseId, leaseCode, startDate, endDate, billingDay,
+                organizationId, room, previousLeaseId, leaseCode, startDate, endDate,
                 monthlyRent: 3_000_000, depositAmount: 0,
                 [new TenantChange { UserId = tenant.Id, IsRepresentative = true }],
                 new Dictionary<Guid, User> { [tenant.Id] = tenant },
@@ -108,20 +108,20 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
             return lease;
         }
 
-        var september = new DateOnly(2026, 9, 1);
+        var september5 = new DateOnly(2026, 9, 5);
         var orgId = organization.Id;
-        var leaseA = AddLease(AddRoom(property, "101"), orgId, "HD-A", LeaseStatus.Active, september, null, 5,
+        var leaseA = AddLease(AddRoom(property, "101"), orgId, "HD-A", LeaseStatus.Active, september5, null,
             services: [electricity, internet, water]);
         TestEntities.Set(leaseA.UtilityServices.Single(s => s.ServiceId == water.Id), new { IsActive = false });
-        var leaseB = AddLease(AddRoom(property, "102"), orgId, "HD-B", LeaseStatus.Active, september, null, 20,
+        var leaseB = AddLease(AddRoom(property, "102"), orgId, "HD-B", LeaseStatus.Active, new DateOnly(2026, 9, 20), null,
             services: [electricity]);
-        AddLease(AddRoom(property, "103"), orgId, "HD-C", LeaseStatus.Active, December.FirstDay, null, 5, services: [electricity]);
-        AddLease(AddRoom(property, "104"), orgId, "HD-D", LeaseStatus.Draft, september, null, 5, services: [electricity]);
-        var leaseF = AddLease(AddRoom(property, "105"), orgId, "HD-F", LeaseStatus.Active, september, new DateOnly(2026, 12, 31), 5);
+        AddLease(AddRoom(property, "103"), orgId, "HD-C", LeaseStatus.Active, December.FirstDay, null, services: [electricity]);
+        AddLease(AddRoom(property, "104"), orgId, "HD-D", LeaseStatus.Draft, september5, null, services: [electricity]);
+        var leaseF = AddLease(AddRoom(property, "105"), orgId, "HD-F", LeaseStatus.Active, september5, new DateOnly(2026, 12, 31));
         var room106 = AddRoom(property, "106");
-        var leaseG = AddLease(room106, orgId, "HD-G", LeaseStatus.Active, september, new DateOnly(2026, 12, 20), 5);
-        AddLease(room106, orgId, "HD-G2", LeaseStatus.Draft, new DateOnly(2026, 12, 21), null, 5, previousLeaseId: leaseG.Id);
-        AddLease(AddRoom(otherProperty, "901"), otherOrganization.Id, "HD-X", LeaseStatus.Active, september, null, 5,
+        var leaseG = AddLease(room106, orgId, "HD-G", LeaseStatus.Active, september5, new DateOnly(2026, 12, 20));
+        AddLease(room106, orgId, "HD-G2", LeaseStatus.Draft, new DateOnly(2026, 12, 21), null, previousLeaseId: leaseG.Id);
+        AddLease(AddRoom(otherProperty, "901"), otherOrganization.Id, "HD-X", LeaseStatus.Active, september5, null,
             services: [otherElectricity]);
 
         context.Add(UtilityReading.Record(
@@ -263,7 +263,7 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
         Assert.Contains(tasks, t => t.SourceKey == $"missing-utility-reading:{_leaseBId}:2026-12" && t.IsOpen);
     }
 
-    // An ACTIVE lease that started last month, billing day 1, with electricity and no reading: its task for the current
+    // An ACTIVE lease that started on the first of last month, with electricity and no reading: its task for the current
     // (real) month is always open. RecordAsync syncs with the real date, so this test cannot use SyncDay.
     private async Task<(Guid RoomId, Guid LeaseId)> SeedLeaseOfCurrentMonthAsync(BillingMonth month)
     {
@@ -275,7 +275,7 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
         var room = TestRooms.New(_propertyId, "201", createdBy: _staffId);
         var lease = Lease.CreateDraft(
             _organizationId, room, previousLeaseId: null, "HD-R", month.AddMonths(-1).FirstDay, endDate: null,
-            billingDay: 1, monthlyRent: 3_000_000, depositAmount: 0,
+            monthlyRent: 3_000_000, depositAmount: 0,
             [new TenantChange { UserId = tenant.Id, IsRepresentative = true }],
             new Dictionary<Guid, User> { [tenant.Id] = tenant },
             [new LeaseUtilityServiceSelection(electricity, null, 1)], DateTimeOffset.UtcNow, _staffId);
@@ -286,10 +286,37 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
         return (room.Id, lease.Id);
     }
 
+    // Period of December: 16/12 – 15/01
+    [Theory]
+    [InlineData(12, null, false)]
+    [InlineData(13, null, true)]
+    [InlineData(13, 15, false)]
+    [InlineData(13, 16, true)]
+    public async Task Sync_LeaseStartedMidMonth_AsksForTheReadingBeforeTheNextPeriod(int day, int? endDay, bool expected)
+    {
+        var (_, leaseId) = await SeedLeaseOfCurrentMonthAsync(December);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            TestEntities.Set(await context.Leases.SingleAsync(l => l.Id == leaseId), new
+            {
+                StartDate = new DateOnly(2026, 11, 16),
+                EndDate = endDay is { } end ? new DateOnly(2026, 12, end) : (DateOnly?)null
+            });
+            await context.SaveChangesAsync();
+        }
+
+        await SyncAsync(new DateOnly(2026, 12, day));
+
+        var task = (await TasksOfAsync(_organizationId))
+            .SingleOrDefault(t => t.SourceKey == $"missing-utility-reading:{leaseId}:2026-12");
+        Assert.Equal(expected ? new DateOnly(2026, 12, 16) : null, task?.DueDate);
+    }
+
     [Theory]
     [InlineData(27, false)]
     [InlineData(28, true)]
-    public async Task Sync_BillingDayOne_ShowsNextMonthWithinTheLeadWindow(int day, bool expected)
+    public async Task Sync_PeriodFromTheFirst_ShowsNextMonthWithinTheLeadWindow(int day, bool expected)
     {
         var (_, leaseId) = await SeedLeaseOfCurrentMonthAsync(December);
 

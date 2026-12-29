@@ -77,9 +77,18 @@ public sealed record MeterChain(
         }
     }
 
-    // After a gap the room may have stood empty: that segment is not the renewal's to pay
-    private bool IsRenewedWithoutGap(Lease closed) =>
-        FindRenewal(closed)?.StartDate <= closed.ClosedOn!.Value.AddDays(1);
+    // After a gap the room may have stood empty: that segment is not the renewal's to pay. Days owed as rent are
+    // no gap, even after the lease closed
+    private bool IsRenewedWithoutGap(Lease closed)
+    {
+        var heldUntil = closed.ClosedOn!.Value;
+        if (!closed.EndedBeforeStart && closed.PaidUntil > heldUntil)
+        {
+            heldUntil = closed.PaidUntil.Value;
+        }
+
+        return FindRenewal(closed)?.StartDate <= heldUntil.AddDays(1);
+    }
 
     // A renewal cancelled before its start date settles nothing: the one that renews it in turn counts, if any
     private Lease? FindRenewal(Lease closed)

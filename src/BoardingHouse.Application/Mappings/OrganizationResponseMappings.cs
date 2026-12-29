@@ -30,7 +30,6 @@ public static class OrganizationResponseMappings
     public static OrganizationSettingsResponse ToResponse(this OrganizationSettings settings) => new()
     {
         OrganizationId = settings.OrganizationId,
-        DefaultBillingDay = settings.DefaultBillingDay,
         LateFeeType = settings.LateFee.Type,
         LateFeeValue = settings.LateFee.Value,
         LateFeeGraceDays = settings.LateFee.GraceDays,

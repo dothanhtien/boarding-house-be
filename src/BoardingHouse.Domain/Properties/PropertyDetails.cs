@@ -10,5 +10,4 @@ public sealed record PropertyDetails(
     string? Ward,
     string? Address,
     bool IsActive,
-    int? DefaultBillingDay,
     LateFeePolicy LateFee);

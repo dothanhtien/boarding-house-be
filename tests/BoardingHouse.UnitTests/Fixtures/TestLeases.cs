@@ -44,7 +44,6 @@ internal static class TestLeases
         DateOnly? endDate = null,
         decimal monthlyRent = 3_000_000,
         decimal depositAmount = 0,
-        int? billingDay = null,
         Guid? previousLeaseId = null,
         Room? room = null,
         IReadOnlyList<LeaseUtilityServiceSelection>? utilityServices = null,
@@ -56,7 +55,7 @@ internal static class TestLeases
         }
 
         return NewDraft(
-            startDate, endDate, monthlyRent, depositAmount, billingDay, previousLeaseId, room, utilityServices, tenants).Lease;
+            startDate, endDate, monthlyRent, depositAmount, previousLeaseId, room, utilityServices, tenants).Lease;
     }
 
     public static Lease Active(
@@ -64,14 +63,13 @@ internal static class TestLeases
         DateOnly? endDate = null,
         decimal monthlyRent = 3_000_000,
         decimal depositAmount = 0,
-        int? billingDay = null,
         Guid? previousLeaseId = null,
         Room? room = null,
         IReadOnlyList<LeaseUtilityServiceSelection>? utilityServices = null,
         params TenantSpec[] tenants)
     {
         var (lease, people) = NewDraft(
-            startDate, endDate, monthlyRent, depositAmount, billingDay, previousLeaseId, room, utilityServices, tenants);
+            startDate, endDate, monthlyRent, depositAmount, previousLeaseId, room, utilityServices, tenants);
 
         Activate(lease, At(startDate), startDate, SentinelActors.System);
 
@@ -118,7 +116,6 @@ internal static class TestLeases
         DateOnly? endDate,
         decimal monthlyRent,
         decimal depositAmount,
-        int? billingDay,
         Guid? previousLeaseId,
         Room? room,
         IReadOnlyList<LeaseUtilityServiceSelection>? utilityServices,
@@ -145,7 +142,6 @@ internal static class TestLeases
             "HD-TEST",
             startDate,
             endDate,
-            billingDay,
             monthlyRent,
             depositAmount,
             people

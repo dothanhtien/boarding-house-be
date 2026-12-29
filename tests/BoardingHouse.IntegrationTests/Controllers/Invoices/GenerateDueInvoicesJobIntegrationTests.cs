@@ -8,7 +8,6 @@ using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Utilities;
 using BoardingHouse.Domain.Invoicing;
 using BoardingHouse.Application.DTOs.Organizations;
-using BoardingHouse.Application.DTOs.Properties;
 using BoardingHouse.Application.Jobs;
 using static BoardingHouse.IntegrationTests.Fixtures.TestJson;
 
@@ -34,18 +33,11 @@ public class GenerateDueInvoicesJobIntegrationTests(PostgresApiFactory factory) 
     private Task EnableAutoGenerateInvoicesAsync(Guid? organizationId = null) =>
         UpdateOrganizationSettingsAsync(new UpdateOrganizationSettingsRequest { AutoGenerateInvoices = true }, organizationId);
 
-    private async Task SetPropertyDefaultBillingDayAsync(int day)
-    {
-        var response = await Client.PatchAsJsonAsync(
-            $"/api/properties/{PropertyId}", new UpdatePropertyRequest { DefaultBillingDay = day }, JsonOptions);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
     [Fact]
     public async Task GenerateDueInvoicesJob_LeaseWithAMoveOutReading_BillsItTheMonthAfterTheStay()
     {
         await EnableAutoGenerateInvoicesAsync();
-        var lease = await CreateLeaseMovedOutLastMonthAsync(billingDay: 1);
+        var lease = await CreateLeaseMovedOutLastMonthAsync();
 
         await RunGenerateDueInvoicesJobAsync(DayOfCurrentMonth(1));
 
@@ -55,10 +47,10 @@ public class GenerateDueInvoicesJobIntegrationTests(PostgresApiFactory factory) 
     }
 
     [Fact]
-    public async Task GenerateDueInvoicesJob_BillingDayReached_CreatesTheInvoiceOnceAsTheSystem()
+    public async Task GenerateDueInvoicesJob_MoveInDayReached_CreatesTheInvoiceOnceAsTheSystem()
     {
         await EnableAutoGenerateInvoicesAsync();
-        var lease = await CreateActiveLeaseAsync(billingDay: 5);
+        var lease = await CreateActiveLeaseAsync(startDate: PreviousMonth.AddDays(4));
 
         await RunGenerateDueInvoicesJobAsync(DayOfCurrentMonth(5));
         await RunGenerateDueInvoicesJobAsync(DayOfCurrentMonth(5));
@@ -80,7 +72,7 @@ public class GenerateDueInvoicesJobIntegrationTests(PostgresApiFactory factory) 
     {
         await EnableAutoGenerateInvoicesAsync();
         var startDate = Today.AddDays(10);
-        var lease = await CreateActiveLeaseAsync(depositAmount: 6_000_000, startDate: startDate, billingDay: 1);
+        var lease = await CreateActiveLeaseAsync(depositAmount: 6_000_000, startDate: startDate);
         await TerminateAsync(lease.Id);
 
         await RunGenerateDueInvoicesJobAsync(startDate);
@@ -90,22 +82,10 @@ public class GenerateDueInvoicesJobIntegrationTests(PostgresApiFactory factory) 
     }
 
     [Fact]
-    public async Task GenerateDueInvoicesJob_BeforeTheBillingDay_CreatesNothing()
+    public async Task GenerateDueInvoicesJob_MissedMoveInDay_CatchesUpLaterInTheMonth()
     {
         await EnableAutoGenerateInvoicesAsync();
-        var lease = await CreateActiveLeaseAsync(billingDay: 5);
-
-        await RunGenerateDueInvoicesJobAsync(DayOfCurrentMonth(4));
-
-        Assert.Equal(0, await CountInvoicesAsync(lease.Id));
-        Assert.Empty(await GetGenerationRunsAsync());
-    }
-
-    [Fact]
-    public async Task GenerateDueInvoicesJob_MissedBillingDay_CatchesUpLaterInTheMonth()
-    {
-        await EnableAutoGenerateInvoicesAsync();
-        var lease = await CreateActiveLeaseAsync(billingDay: 5);
+        var lease = await CreateActiveLeaseAsync(startDate: PreviousMonth.AddDays(4));
 
         await RunGenerateDueInvoicesJobAsync(DayOfCurrentMonth(10));
 
@@ -116,7 +96,7 @@ public class GenerateDueInvoicesJobIntegrationTests(PostgresApiFactory factory) 
     [Fact]
     public async Task GenerateDueInvoicesJob_AutoGenerateOff_CreatesNothing()
     {
-        var lease = await CreateActiveLeaseAsync(billingDay: 5);
+        var lease = await CreateActiveLeaseAsync(startDate: PreviousMonth.AddDays(4));
         await UpdateOrganizationSettingsAsync(new UpdateOrganizationSettingsRequest { VatRate = 0 });
 
         await RunGenerateDueInvoicesJobAsync(DayOfCurrentMonth(10));
@@ -131,7 +111,7 @@ public class GenerateDueInvoicesJobIntegrationTests(PostgresApiFactory factory) 
     {
         await EnableAutoGenerateInvoicesAsync();
         await UpdateOrganizationSettingsAsync(new UpdateOrganizationSettingsRequest { AutoGenerateInvoices = false });
-        var lease = await CreateActiveLeaseAsync(billingDay: 5);
+        var lease = await CreateActiveLeaseAsync(startDate: PreviousMonth.AddDays(4));
 
         await RunGenerateDueInvoicesJobAsync(DayOfCurrentMonth(10));
 
@@ -142,10 +122,10 @@ public class GenerateDueInvoicesJobIntegrationTests(PostgresApiFactory factory) 
     public async Task GenerateDueInvoicesJob_OnlyOrganizationsThatOptedIn_AreBilled()
     {
         await EnableAutoGenerateInvoicesAsync();
-        var lease = await CreateActiveLeaseAsync(billingDay: 5);
+        var lease = await CreateActiveLeaseAsync(startDate: PreviousMonth.AddDays(4));
         var otherOrganizationId = await Client.CreateOrganizationAsync("Other Org", ActorId);
         var otherPropertyId = await Client.CreatePropertyAsync(otherOrganizationId, "Other Property");
-        var otherLease = await CreateActiveLeaseAsync(roomId: await Client.CreateRoomAsync(otherPropertyId, "101"), billingDay: 5);
+        var otherLease = await CreateActiveLeaseAsync(roomId: await Client.CreateRoomAsync(otherPropertyId, "101"), startDate: PreviousMonth.AddDays(4));
 
         await RunGenerateDueInvoicesJobAsync(DayOfCurrentMonth(5));
 
@@ -158,7 +138,7 @@ public class GenerateDueInvoicesJobIntegrationTests(PostgresApiFactory factory) 
     public async Task GenerateDueInvoicesJob_DeletedOrganization_IsNotBilled()
     {
         await EnableAutoGenerateInvoicesAsync();
-        var lease = await CreateActiveLeaseAsync(billingDay: 5);
+        var lease = await CreateActiveLeaseAsync(startDate: PreviousMonth.AddDays(4));
         using (var scope = Factory.Services.CreateScope())
         {
             var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -174,63 +154,11 @@ public class GenerateDueInvoicesJobIntegrationTests(PostgresApiFactory factory) 
     }
 
     [Fact]
-    public async Task GenerateDueInvoicesJob_PropertyDefaultBillingDay_IsUsedWhenTheLeaseHasNone()
-    {
-        await EnableAutoGenerateInvoicesAsync();
-        await SetPropertyDefaultBillingDayAsync(5);
-        var lease = await CreateActiveLeaseAsync();
-
-        await RunGenerateDueInvoicesJobAsync(DayOfCurrentMonth(4));
-        Assert.Equal(0, await CountInvoicesAsync(lease.Id));
-
-        await RunGenerateDueInvoicesJobAsync(DayOfCurrentMonth(5));
-        Assert.Equal(1, await CountInvoicesAsync(lease.Id));
-    }
-
-    [Fact]
-    public async Task GenerateDueInvoicesJob_OrganizationDefaultBillingDay_IsUsedWhenThePropertyHasNone()
-    {
-        await UpdateOrganizationSettingsAsync(new UpdateOrganizationSettingsRequest { AutoGenerateInvoices = true, DefaultBillingDay = 5 });
-        var lease = await CreateActiveLeaseAsync();
-
-        await RunGenerateDueInvoicesJobAsync(DayOfCurrentMonth(4));
-        Assert.Equal(0, await CountInvoicesAsync(lease.Id));
-
-        await RunGenerateDueInvoicesJobAsync(DayOfCurrentMonth(5));
-        Assert.Equal(1, await CountInvoicesAsync(lease.Id));
-    }
-
-    [Fact]
-    public async Task GenerateDueInvoicesJob_LeaseBillingDay_WinsOverTheDefaults()
-    {
-        await UpdateOrganizationSettingsAsync(new UpdateOrganizationSettingsRequest { AutoGenerateInvoices = true, DefaultBillingDay = 3 });
-        await SetPropertyDefaultBillingDayAsync(4);
-        var lease = await CreateActiveLeaseAsync(billingDay: 5);
-
-        await RunGenerateDueInvoicesJobAsync(DayOfCurrentMonth(4));
-
-        Assert.Equal(0, await CountInvoicesAsync(lease.Id));
-    }
-
-    // No billing day anywhere: the day of the start date (here the 1st) is the billing day
-    [Fact]
-    public async Task GenerateDueInvoicesJob_NoBillingDayAnywhere_UsesTheStartDay()
-    {
-        await EnableAutoGenerateInvoicesAsync();
-        var lease = await CreateActiveLeaseAsync();
-
-        await RunGenerateDueInvoicesJobAsync(DayOfCurrentMonth(1));
-
-        Assert.Equal(1, await CountInvoicesAsync(lease.Id));
-    }
-
-    // Billing day reached, but the tenants only move in later this month: no invoice before the start date
-    [Fact]
     public async Task GenerateDueInvoicesJob_LeaseStartingLaterThisMonth_WaitsForTheStartDate()
     {
         await EnableAutoGenerateInvoicesAsync();
         var lease = await CreateDraftLeaseAsync(
-            startDate: DayOfCurrentMonth(20), roomId: await Client.CreateRoomAsync(PropertyId, "102"), billingDay: 5);
+            startDate: DayOfCurrentMonth(20), roomId: await Client.CreateRoomAsync(PropertyId, "102"));
         Assert.Equal(HttpStatusCode.OK, (await Client.PostAsync($"/api/leases/{lease.Id}/activate", null)).StatusCode);
 
         await RunGenerateDueInvoicesJobAsync(DayOfCurrentMonth(10));
@@ -245,9 +173,9 @@ public class GenerateDueInvoicesJobIntegrationTests(PostgresApiFactory factory) 
     public async Task GenerateDueInvoicesJob_SeveralProperties_RecordsOneRunAndNumbersByPropertyThenRoom()
     {
         await EnableAutoGenerateInvoicesAsync();
-        var mainProperty = await CreateActiveLeaseAsync(billingDay: 5);
+        var mainProperty = await CreateActiveLeaseAsync(startDate: PreviousMonth.AddDays(4));
         var firstPropertyId = await Client.CreatePropertyAsync(OrganizationId, "A Property");
-        var firstProperty = await CreateActiveLeaseAsync(roomId: await Client.CreateRoomAsync(firstPropertyId, "201"), billingDay: 5);
+        var firstProperty = await CreateActiveLeaseAsync(roomId: await Client.CreateRoomAsync(firstPropertyId, "201"), startDate: PreviousMonth.AddDays(4));
 
         await RunGenerateDueInvoicesJobAsync(DayOfCurrentMonth(5));
 
@@ -263,7 +191,7 @@ public class GenerateDueInvoicesJobIntegrationTests(PostgresApiFactory factory) 
     {
         await EnableAutoGenerateInvoicesAsync();
         var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
-        var lease = await CreateActiveLeaseAsync([electricity.Id], billingDay: 5);
+        var lease = await CreateActiveLeaseAsync([electricity.Id], startDate: PreviousMonth.AddDays(4));
 
         await RunGenerateDueInvoicesJobAsync(DayOfCurrentMonth(5));
 
@@ -283,7 +211,7 @@ public class GenerateDueInvoicesJobIntegrationTests(PostgresApiFactory factory) 
     public async Task GenerateDueInvoicesJob_CancelledInvoice_IsGeneratedAgain()
     {
         await EnableAutoGenerateInvoicesAsync();
-        var lease = await CreateActiveLeaseAsync(billingDay: 5);
+        var lease = await CreateActiveLeaseAsync(startDate: PreviousMonth.AddDays(4));
         var invoice = await CreateOkAsync(Request(lease.Id));
         await CancelOkAsync(invoice.Id);
 
@@ -292,25 +220,12 @@ public class GenerateDueInvoicesJobIntegrationTests(PostgresApiFactory factory) 
         Assert.Equal(2, await CountInvoicesAsync(lease.Id));
     }
 
-    // Terminated today (any day of the month): it still stays at least one day, so its billing day still bills it
-    [Fact]
-    public async Task GenerateDueInvoicesJob_LeaseTerminatedThisMonth_IsStillBilledOnItsBillingDay()
-    {
-        await EnableAutoGenerateInvoicesAsync();
-        var lease = await CreateActiveLeaseAsync(billingDay: 28);
-        await TerminateAsync(lease.Id);
-
-        await RunGenerateDueInvoicesJobAsync(DayOfCurrentMonth(28));
-
-        Assert.Equal(1, await CountInvoicesAsync(lease.Id));
-    }
-
     [Fact]
     public async Task GenerateDueInvoicesJob_AutoSendOn_SendsWhatItCreatesAsTheSystem()
     {
         await UpdateOrganizationSettingsAsync(
             new UpdateOrganizationSettingsRequest { AutoGenerateInvoices = true, AutoSendInvoices = true });
-        var lease = await CreateActiveLeaseAsync(billingDay: 5);
+        var lease = await CreateActiveLeaseAsync(startDate: PreviousMonth.AddDays(4));
 
         await RunGenerateDueInvoicesJobAsync(DayOfCurrentMonth(5));
 

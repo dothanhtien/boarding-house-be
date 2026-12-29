@@ -8,11 +8,6 @@ public class UpdateOrganizationSettingsRequestValidator : AbstractValidator<Upda
 {
     public UpdateOrganizationSettingsRequestValidator()
     {
-        RuleFor(x => x.DefaultBillingDay.Value)
-            .InclusiveBetween(1, 28).WithMessage("Default billing day must be between 1 and 28")
-            .When(x => x.DefaultBillingDay is { IsSet: true, Value: not null })
-            .OverridePropertyName("DefaultBillingDay");
-
         RuleFor(x => x)
             .Must(x =>
             {

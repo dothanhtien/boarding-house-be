@@ -7,9 +7,6 @@ namespace BoardingHouse.Application.DTOs.Organizations;
 public record UpdateOrganizationSettingsRequest
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<int?> DefaultBillingDay { get; init; }
-
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<LateFeeType?> LateFeeType { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

@@ -85,7 +85,6 @@ public class PropertyService(
                 request.Ward,
                 request.Address,
                 IsActive: true,
-                request.DefaultBillingDay,
                 new LateFeePolicy(request.LateFeeType, request.LateFeeValue, request.LateFeeGraceDays)),
             currentUserAccessor.RequiredUser.Id);
 
@@ -132,7 +131,6 @@ public class PropertyService(
             request.Ward.OrKeep(current.Ward),
             request.Address.OrKeep(current.Address),
             request.IsActive.OrKeep(current.IsActive),
-            request.DefaultBillingDay.OrKeep(current.DefaultBillingDay),
             new LateFeePolicy(
                 request.LateFeeType.OrKeep(current.LateFee.Type),
                 request.LateFeeValue.OrKeep(current.LateFee.Value),

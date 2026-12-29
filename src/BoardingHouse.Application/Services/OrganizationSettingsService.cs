@@ -75,7 +75,6 @@ public class OrganizationSettingsService(
         var current = settings.Details;
         settings.Update(
             new OrganizationSettingsDetails(
-                request.DefaultBillingDay.OrKeep(current.DefaultBillingDay),
                 new LateFeePolicy(
                     request.LateFeeType.OrKeep(current.LateFee.Type),
                     request.LateFeeValue.OrKeep(current.LateFee.Value),

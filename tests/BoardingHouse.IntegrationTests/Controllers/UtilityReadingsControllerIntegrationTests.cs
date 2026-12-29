@@ -585,6 +585,44 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
     }
 
     [Fact]
+    public async Task GetRoomMeters_PerTenantCharge_CountsTenantsByBillingPeriodLikeTheInvoice()
+    {
+        var garbage = await CreateUtilityServiceAsync("Garbage", 20_000, UtilityBillingMethod.PerTenant, "person");
+        var lease = await CreateActiveLeaseAsync(
+            [new CreateLeaseUtilityServiceRequest { ServiceId = garbage.Id }], startDate: CurrentMonth.AddMonths(-1).AddDays(15));
+        var leftUserId = (await factory.RegisterUserAsync("Tenant")).UserId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var leftTenant = new LeaseTenant(
+                lease.Id, leftUserId, isRepresentative: false, joinedDate: null, SentinelActors.System);
+            leftTenant.SetLeftDate(CurrentMonth.AddDays(4));
+            context.LeaseTenants.Add(leftTenant);
+            await context.SaveChangesAsync();
+        }
+
+        Assert.Equal(2, Assert.Single((await GetMetersOkAsync(CurrentMonth.AddMonths(-1))).OtherCharges).Quantity);
+        Assert.Equal(1, Assert.Single((await GetMetersOkAsync(CurrentMonth)).OtherCharges).Quantity);
+    }
+
+    [Fact]
+    public async Task GetRoomMeters_LeaseEndsBeforeThePeriodOfTheMonth_HasNoOtherCharges()
+    {
+        var internet = await CreateUtilityServiceAsync("Internet", 100_000, UtilityBillingMethod.Fixed, "month");
+        var lease = await CreateActiveLeaseAsync(
+            [new CreateLeaseUtilityServiceRequest { ServiceId = internet.Id }], startDate: CurrentMonth.AddMonths(-1).AddDays(15));
+        using (var scope = factory.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().Leases
+                .Where(l => l.Id == lease.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(l => l.EndDate, CurrentMonth.AddDays(9)));
+        }
+
+        Assert.Single((await GetMetersOkAsync(CurrentMonth.AddMonths(-1))).OtherCharges);
+        Assert.Empty((await GetMetersOkAsync(CurrentMonth)).OtherCharges);
+    }
+
+    [Fact]
     public async Task GetRoomMeters_LastRepresentableMonth_ReturnsOk()
     {
         await CreateActiveLeaseAsync([]);
@@ -1372,13 +1410,17 @@ public class UtilityReadingsControllerIntegrationTests(PostgresApiFactory factor
     public async Task Record_RenewalOfTheClosedLease_BillsTheRenewalWithoutAMoveOut()
     {
         var electricity = await CreateUtilityServiceAsync("Electricity", 3_500, UtilityBillingMethod.Metered, "kWh");
-        var first = await CreateActiveLeaseAsync([new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id }]);
+        var tomorrow = Today.AddDays(1);
+        // Today is the last day of a period: the renewal can start tomorrow (December has every day of the month)
+        var first = await CreateActiveLeaseAsync(
+            [new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id }],
+            startDate: new DateOnly(Today.Year - 1, 12, tomorrow.Day));
         await PostReadingsOkAsync(ReadYesterday(CurrentMonth, Item(electricity.Id, 150, 100)));
         await TerminateAsync(first.Id);
         var renewal = await CreateActiveLeaseAsync(
             [new CreateLeaseUtilityServiceRequest { ServiceId = electricity.Id }],
             previousLeaseId: first.Id,
-            startDate: Today.AddDays(1));
+            startDate: tomorrow);
 
         var reading = Meter(await PostReadingsOkAsync(Readings(CurrentMonth.AddMonths(1), Item(electricity.Id, 200))), electricity.Id).Reading!;
         var refusedMoveOut = await PostReadingsAsync(MoveOut(first.Id, Item(electricity.Id, 210)));

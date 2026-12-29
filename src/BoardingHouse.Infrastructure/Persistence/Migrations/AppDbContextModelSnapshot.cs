@@ -936,10 +936,6 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         .HasColumnName("id")
                         .HasDefaultValueSql("gen_random_uuid()");
 
-                    b.Property<int?>("BillingDay")
-                        .HasColumnType("integer")
-                        .HasColumnName("billing_day");
-
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -1044,8 +1040,6 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
 
                     b.ToTable("leases", null, t =>
                         {
-                            t.HasCheckConstraint("ck_leases_billing_day", "billing_day IS NULL OR (billing_day BETWEEN 1 AND 28)");
-
                             t.HasCheckConstraint("ck_leases_deposit_amount", "deposit_amount >= 0");
 
                             t.HasCheckConstraint("ck_leases_end_date", "end_date IS NULL OR end_date > start_date");
@@ -1772,10 +1766,6 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         .HasDefaultValue("VND")
                         .HasColumnName("currency");
 
-                    b.Property<int?>("DefaultBillingDay")
-                        .HasColumnType("integer")
-                        .HasColumnName("default_billing_day");
-
                     b.Property<int?>("InvoiceReminderDaysBefore")
                         .HasColumnType("integer")
                         .HasColumnName("invoice_reminder_days_before");
@@ -1811,8 +1801,6 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                     b.ToTable("organization_settings", null, t =>
                         {
                             t.HasCheckConstraint("ck_organization_settings_bank_bin_account", "bank_bin IS NULL OR bank_account_number IS NOT NULL");
-
-                            t.HasCheckConstraint("ck_organization_settings_default_billing_day", "default_billing_day IS NULL OR (default_billing_day BETWEEN 1 AND 28)");
 
                             t.HasCheckConstraint("ck_organization_settings_invoice_reminder_days_before", "invoice_reminder_days_before IS NULL OR (invoice_reminder_days_before BETWEEN 1 AND 15)");
 
@@ -2277,10 +2265,6 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
 
-                    b.Property<int?>("DefaultBillingDay")
-                        .HasColumnType("integer")
-                        .HasColumnName("default_billing_day");
-
                     b.Property<DateTimeOffset?>("DeletedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("deleted_at");
@@ -2356,8 +2340,6 @@ namespace BoardingHouse.Infrastructure.Persistence.Migrations
 
                     b.ToTable("properties", null, t =>
                         {
-                            t.HasCheckConstraint("CK_Properties_DefaultBillingDay", "default_billing_day IS NULL OR (default_billing_day BETWEEN 1 AND 28)");
-
                             t.HasCheckConstraint("CK_Properties_LateFee", "(late_fee_type IS NULL) = (late_fee_value IS NULL)");
                         });
                 });
