@@ -263,6 +263,18 @@ public class LeaseTests
             () => lease.Update(terms, tenantChanges: null, NoUsers, TestLeases.RoomOf(lease), Today, ActorId));
     }
 
+    [Fact]
+    public void Update_DraftSavedBeforeTheEndDateRule_IsAllowedUntilItsTermsChange()
+    {
+        var lease = NewLease(LeaseStatus.Draft);
+        TestEntities.Set(lease, new { EndDate = (DateOnly?)StartDate.AddYears(1) });
+
+        lease.Update(lease.CurrentTerms, tenantChanges: null, NoUsers, TestLeases.RoomOf(lease), Today, ActorId);
+
+        Assert.Throws<DomainException>(() => lease.Update(
+            lease.CurrentTerms with { MonthlyRent = 4_000_000 }, null, NoUsers, TestLeases.RoomOf(lease), Today, ActorId));
+    }
+
     // Leases signed before this rule keep their end date, and their tenants can still be edited
     [Fact]
     public void Update_ActiveLeaseWithEndDateOnTheFirstDayOfAPeriod_IsAllowed()
@@ -684,6 +696,47 @@ public class LeaseTests
         lease.EnsureStartsAfterStaysOf([backedOut], [backedOut.Id]);
 
         Assert.True(backedOut.EndedBeforeStart);
+    }
+
+    [Theory]
+    [InlineData("2026-08-15", true)]
+    [InlineData("2026-08-16", false)]
+    public void EnsureStartsAfterBilledRent_WaitsForTheEndOfTheLatestInvoicedPeriod(string startDate, bool refused)
+    {
+        var leaseStart = new DateOnly(2026, 6, 16);
+        var renewal = TestLeases.Draft(DateOnly.Parse(startDate));
+
+        var ex = Record.Exception(() => renewal.EnsureStartsAfterBilledRent(
+        [
+            new BilledRent("INV-JULY", BillingPeriod.Of(BillingMonth.Of(new DateOnly(2026, 7, 1)), leaseStart)),
+            new BilledRent("INV-JUNE", BillingPeriod.Of(BillingMonth.Of(leaseStart), leaseStart))
+        ]));
+
+        if (!refused)
+        {
+            Assert.Null(ex);
+            return;
+        }
+
+        Assert.Equal(DomainErrorKind.Conflict, Assert.IsType<DomainException>(ex).Kind);
+        Assert.Contains("INV-JULY", ex.Message);
+        Assert.Contains("2026-08-16", ex.Message);
+    }
+
+    [Fact]
+    public void EnsureStartsAfterBilledRent_NothingInvoiced_Passes() =>
+        TestLeases.Draft(new DateOnly(2026, 7, 16)).EnsureStartsAfterBilledRent([]);
+
+    [Fact]
+    public void Activate_DraftSavedBeforeTheEndDateRule_ThrowsAndStaysDraft()
+    {
+        var lease = TestLeases.Draft(new DateOnly(2026, 6, 16));
+        TestEntities.Set(lease, new { EndDate = (DateOnly?)new DateOnly(2027, 6, 16) });
+
+        var ex = Assert.Throws<DomainException>(() => TestLeases.Activate(lease, Now, Today, ActorId));
+
+        Assert.Contains("use 2027-06-15", ex.Message);
+        Assert.Equal(LeaseStatus.Draft, lease.Status);
     }
 
     [Fact]

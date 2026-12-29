@@ -448,7 +448,7 @@ day. A period is never prorated: one day in it is billed as a whole month (use t
 - The invoice of the first period is created right after the lease is activated, the next ones by `generate-due-invoices`
   (the first one too when the lease starts after today), both only with `auto_generate_invoices`.
 - `endDate` cannot be the first day of a period (16/06/2026 – 16/06/2027 would bill 13 months: use 15/06/2027), and a
-  renewal starts after the last period the previous lease paid.
+  renewal starts after the last period the previous lease paid or was invoiced for (cancel that invoice to start earlier).
 
 ### Sending invoices
 

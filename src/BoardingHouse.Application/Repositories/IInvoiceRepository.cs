@@ -1,5 +1,6 @@
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Invoicing;
+using BoardingHouse.Domain.Leasing;
 using BoardingHouse.Domain.Payments;
 
 namespace BoardingHouse.Application.Repositories;
@@ -7,6 +8,9 @@ namespace BoardingHouse.Application.Repositories;
 public interface IInvoiceRepository : IRepository<Invoice>
 {
     Task<bool> ExistsLiveForLeaseMonthAsync(Guid leaseId, BillingMonth billingMonth, CancellationToken cancellationToken = default);
+
+    Task<List<BilledRent>> ListBilledRentsAsync(
+        IReadOnlyCollection<Guid> leaseIds, DateOnly day, CancellationToken cancellationToken = default);
 
     Task<decimal> SumLiveDepositItemsAsync(
         IReadOnlyCollection<Guid> leaseIds, CancellationToken cancellationToken = default);

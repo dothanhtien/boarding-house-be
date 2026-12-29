@@ -29,6 +29,7 @@ public class LeaseServiceTests
             Mock.Of<ILeaseQueries>(),
             Mock.Of<IUtilityServiceRepository>(),
             Mock.Of<IDepositReturnRepository>(),
+            Mock.Of<IInvoiceRepository>(),
             _unitOfWork.Object,
             Mock.Of<IOrganizationScopeAccessor>(),
             Mock.Of<ICurrentUserAccessor>(),

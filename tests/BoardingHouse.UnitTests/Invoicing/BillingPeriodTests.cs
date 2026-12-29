@@ -47,4 +47,12 @@ public class BillingPeriodTests
         Assert.Equal(
             DateOnly.Parse(expectedFrom),
             BillingPeriod.Containing(DateOnly.Parse(day), DateOnly.Parse(leaseStart)).From);
+
+    [Fact]
+    public void Of_LastRepresentableMonth_EndsOnTheLastRepresentableDay()
+    {
+        var period = BillingPeriod.Of(BillingMonth.Of(DateOnly.MaxValue), new DateOnly(2026, 6, 16));
+
+        Assert.Equal(new BillingPeriod(new DateOnly(9999, 12, 16), DateOnly.MaxValue), period);
+    }
 }

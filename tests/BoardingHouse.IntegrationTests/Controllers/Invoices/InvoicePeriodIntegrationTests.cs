@@ -59,6 +59,31 @@ public class InvoicePeriodIntegrationTests(PostgresApiFactory factory) : Invoice
             .ToList();
 
     [Fact]
+    public async Task Activate_RenewalInsideAPeriodTheOldLeaseWasInvoicedFor_Returns409UntilThatInvoiceIsCancelled()
+    {
+        // The period of today is invoiced, then the lease is closed as if the tenant had left the day before it started
+        var start = Today.AddMonths(-1);
+        var periodStart = BillingPeriod.Containing(Today, start).From;
+        var lease = await ActivateLeaseAsync(start);
+        var invoice = await CreateOkAsync(Request(lease.Id, BillingMonth.Of(periodStart).FirstDay));
+        var terminate = await Client.PostAsJsonAsync(
+            $"/api/leases/{lease.Id}/terminate",
+            new TerminateLeaseRequest { Reason = "New rent", LeftDate = periodStart.AddDays(-1) },
+            JsonOptions);
+        Assert.Equal(HttpStatusCode.OK, terminate.StatusCode);
+        var renewal = await CreateDraftLeaseAsync(startDate: periodStart, previousLeaseId: lease.Id);
+
+        var refused = await Client.PostAsync($"/api/leases/{renewal.Id}/activate", null);
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Contains(invoice.InvoiceNumber, await refused.Content.ReadAsStringAsync());
+
+        var cancel = await Client.PostAsJsonAsync(
+            $"/api/invoices/{invoice.Id}/cancel", new CancelInvoiceRequest { Reason = "Renewed" }, JsonOptions);
+        Assert.Equal(HttpStatusCode.OK, cancel.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Client.PostAsync($"/api/leases/{renewal.Id}/activate", null)).StatusCode);
+    }
+
+    [Fact]
     public async Task DailyJob_BillsAWholeMonthOnTheMoveInDayOfEveryMonth()
     {
         await SetAutoGenerateAsync(true);
@@ -86,9 +111,12 @@ public class InvoicePeriodIntegrationTests(PostgresApiFactory factory) : Invoice
         var lease = await ActivateLeaseAsync(Today);
 
         await Factory.RunBackgroundJobsAsync();
+        Assert.Equal([(BillingMonth.Of(Today), Today, 3_000_000m)], await InvoicesAsync(lease.Id));
+        var invoiceId = Assert.Single(await GetInvoicesOfLeaseAsync(lease.Id)).Id;
+
         await RunDailyJobAsync(Today);
 
-        Assert.Equal([(BillingMonth.Of(Today), Today, 3_000_000m)], await InvoicesAsync(lease.Id));
+        Assert.Equal(invoiceId, Assert.Single(await GetInvoicesOfLeaseAsync(lease.Id)).Id);
     }
 
     [Fact]

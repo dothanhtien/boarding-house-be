@@ -5,7 +5,13 @@ namespace BoardingHouse.Domain.Common;
 public readonly record struct BillingPeriod(DateOnly From, DateOnly To)
 {
     public static BillingPeriod Of(BillingMonth month, DateOnly leaseStartDate) =>
-        new(month.DayOrLast(leaseStartDate.Day), month.AddMonths(1).DayOrLast(leaseStartDate.Day).AddDays(-1));
+        new(month.DayOrLast(leaseStartDate.Day), LastDayOf(month, leaseStartDate));
+
+    // 9999-12 has no next month, and a request may ask for it
+    private static DateOnly LastDayOf(BillingMonth month, DateOnly leaseStartDate) =>
+        month.LastDay == DateOnly.MaxValue
+            ? DateOnly.MaxValue
+            : month.AddMonths(1).DayOrLast(leaseStartDate.Day).AddDays(-1);
 
     public static BillingPeriod Containing(DateOnly day, DateOnly leaseStartDate)
     {

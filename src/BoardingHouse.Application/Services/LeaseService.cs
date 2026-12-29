@@ -24,6 +24,7 @@ public class LeaseService(
     ILeaseQueries leaseQueries,
     IUtilityServiceRepository utilityServiceRepository,
     IDepositReturnRepository depositReturnRepository,
+    IInvoiceRepository invoiceRepository,
     IUnitOfWork unitOfWork,
     IOrganizationScopeAccessor organizationScopeAccessor,
     ICurrentUserAccessor currentUserAccessor,
@@ -275,10 +276,13 @@ public class LeaseService(
                         throw new AppConflictException("Room already has an active lease");
                     }
 
+                    var chainIds = await leaseRepository.ListRenewalChainIdsAsync(existing.Id, ct);
                     // One month back: a closed lease is paid until the end of its last period, which may reach this start date
                     existing.EnsureStartsAfterStaysOf(
                         await leaseRepository.ListClosedByRoomIdSinceAsync(room.Id, existing.StartDate.AddMonths(-1), ct),
-                        await leaseRepository.ListRenewalChainIdsAsync(existing.Id, ct));
+                        chainIds);
+                    existing.EnsureStartsAfterBilledRent(
+                        await invoiceRepository.ListBilledRentsAsync(chainIds, existing.StartDate, ct));
                 }
 
                 var tenantUsers = await userRepository.ListByIdsAsync(existing.Tenants.Select(t => t.UserId).ToList(), ct);

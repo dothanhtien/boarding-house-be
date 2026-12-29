@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using BoardingHouse.Application.Repositories;
 using BoardingHouse.Domain.Common;
 using BoardingHouse.Domain.Invoicing;
+using BoardingHouse.Domain.Leasing;
 using BoardingHouse.Infrastructure.Persistence;
 using BoardingHouse.Infrastructure.Queries;
 using BoardingHouse.Domain.Payments;
@@ -15,6 +16,21 @@ public class InvoiceRepository(AppDbContext context) : Repository<Invoice>(conte
         Context.Invoices.AnyAsync(
             i => i.LeaseId == leaseId && i.BillingMonth == billingMonth && i.Status != InvoiceStatus.Cancelled,
             cancellationToken);
+
+    public async Task<List<BilledRent>> ListBilledRentsAsync(
+        IReadOnlyCollection<Guid> leaseIds, DateOnly day, CancellationToken cancellationToken = default)
+    {
+        // A period ends in the month after the one it starts in at the latest
+        var since = BillingMonth.Of(day).AddMonths(-1);
+        var rents = await InvoiceItemQueries.Live(Context)
+            .Where(i => i.SourceType == InvoiceItemSourceType.Rent
+                && leaseIds.Contains(i.Invoice!.LeaseId)
+                && i.Invoice.BillingMonth >= since)
+            .Select(i => new { i.Invoice!.InvoiceNumber, i.Invoice.BillingMonth, i.Invoice.Lease!.StartDate })
+            .ToListAsync(cancellationToken);
+
+        return rents.Select(r => new BilledRent(r.InvoiceNumber, BillingPeriod.Of(r.BillingMonth, r.StartDate))).ToList();
+    }
 
     public Task<decimal> SumLiveDepositItemsAsync(
         IReadOnlyCollection<Guid> leaseIds, CancellationToken cancellationToken = default) =>
