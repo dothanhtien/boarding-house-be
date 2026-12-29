@@ -24,19 +24,11 @@ public class UpdateLeaseRequestValidatorTests
     }
 
     [Fact]
-    public void Validate_BillingDaySetNull_HasNoError()
+    public void Validate_EndDateSetNull_HasNoError()
     {
-        var result = _validator.TestValidate(new UpdateLeaseRequest { BillingDay = null });
+        var result = _validator.TestValidate(new UpdateLeaseRequest { EndDate = null });
 
         result.ShouldNotHaveAnyValidationErrors();
-    }
-
-    [Fact]
-    public void Validate_BillingDayOutOfRange_HasError()
-    {
-        var result = _validator.TestValidate(new UpdateLeaseRequest { BillingDay = 29 });
-
-        result.ShouldHaveValidationErrorFor(x => x.BillingDay);
     }
 
     [Fact]

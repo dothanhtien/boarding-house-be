@@ -304,7 +304,6 @@ public class TenantPortalQueries(AppDbContext context, IStorageProvider storageP
         Status = l.Status,
         StartDate = l.StartDate,
         EndDate = l.EndDate,
-        BillingDay = l.BillingDay,
         MonthlyRent = l.MonthlyRent,
         DepositAmount = l.DepositAmount,
         SignedAt = l.SignedAt,

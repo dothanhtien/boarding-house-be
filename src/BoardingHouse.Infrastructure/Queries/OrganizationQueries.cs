@@ -96,7 +96,6 @@ public class OrganizationQueries(AppDbContext context) : IOrganizationQueries
             .Select(s => new OrganizationSettingsResponse
             {
                 OrganizationId = s.OrganizationId,
-                DefaultBillingDay = s.DefaultBillingDay,
                 LateFeeType = EF.Property<LateFeeType?>(s, "_lateFeeType"),
                 LateFeeValue = EF.Property<decimal?>(s, "_lateFeeValue"),
                 LateFeeGraceDays = EF.Property<int?>(s, "_lateFeeGraceDays"),

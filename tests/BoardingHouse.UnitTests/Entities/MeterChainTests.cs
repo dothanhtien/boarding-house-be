@@ -334,13 +334,26 @@ public class MeterChainTests
     }
 
     [Fact]
-    public void Periodic_RenewalAfterAGap_AsksForTheMoveOut()
+    public void Resolve_RenewalRightAfterThePaidPeriod_KeepsTheSameTenantOnTheMeter()
     {
         var expired = TestLeases.Active(new DateOnly(2026, 1, 1), endDate: June10);
         TestLeases.Expire(expired);
-        var renewal = TestEntities.Set(ActiveLease(June20), new { PreviousLeaseId = (Guid?)expired.Id });
+        var renewal = TestLeases.Active(July1, previousLeaseId: expired.Id);
+        var chain = Chain(Reading(June1, expired.Id), renewal, [expired]);
+        var readOn = new DateOnly(2026, 7, 15);
 
-        var resolution = Periodic(Chain(Reading(June1, expired.Id), renewal, [expired]), July1);
+        Assert.Equal(BilledLeaseResolution.Billed(renewal.Id), Periodic(chain, readOn));
+        Assert.Equal(BilledLeaseResolution.Fail(UtilityReadingIssue.AlreadyMovedIn), MoveIn(chain, readOn));
+    }
+
+    [Fact]
+    public void Periodic_RenewalAfterThePaidPeriod_AsksForTheMoveOut()
+    {
+        var expired = TestLeases.Active(new DateOnly(2026, 1, 1), endDate: June10);
+        TestLeases.Expire(expired);
+        var renewal = TestEntities.Set(ActiveLease(new DateOnly(2026, 7, 2)), new { PreviousLeaseId = (Guid?)expired.Id });
+
+        var resolution = Periodic(Chain(Reading(June1, expired.Id), renewal, [expired]), new DateOnly(2026, 7, 15));
 
         Assert.Equal(BilledLeaseResolution.Fail(UtilityReadingIssue.MoveOutMissing, expired), resolution);
     }

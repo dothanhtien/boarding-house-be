@@ -13,7 +13,6 @@ public record PropertyResponse
     public string? Ward { get; init; }
     public string? Address { get; init; }
     public required bool IsActive { get; init; }
-    public int? DefaultBillingDay { get; init; }
     public LateFeeType? LateFeeType { get; init; }
     public decimal? LateFeeValue { get; init; }
     public int? LateFeeGraceDays { get; init; }

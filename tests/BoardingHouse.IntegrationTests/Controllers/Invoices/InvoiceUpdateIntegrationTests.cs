@@ -139,7 +139,7 @@ public class InvoiceUpdateIntegrationTests(PostgresApiFactory factory) : Invoice
             }
         });
 
-        Assert.Equal([$"Rent {CurrentMonth:MM/yyyy}", "Faucet repair", "Cleaning", "Refund"], invoice.Items.Select(i => i.Description));
+        Assert.Equal([$"Rent {CurrentPeriod}", "Faucet repair", "Cleaning", "Refund"], invoice.Items.Select(i => i.Description));
         Assert.Equal([0, 1, 2, 3], invoice.Items.Select(i => i.SortOrder));
         Assert.Equal([3_000_000m, 50_000m, 50_000m, -10_000m], invoice.Items.Select(i => i.Amount));
         Assert.Equal(3_090_000, invoice.Subtotal);

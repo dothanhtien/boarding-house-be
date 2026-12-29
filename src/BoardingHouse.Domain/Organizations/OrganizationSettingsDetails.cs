@@ -1,7 +1,6 @@
 namespace BoardingHouse.Domain.Organizations;
 
 public sealed record OrganizationSettingsDetails(
-    int? DefaultBillingDay,
     LateFeePolicy LateFee,
     decimal? VatRate,
     string? BankAccountNumber,

@@ -9,7 +9,7 @@ namespace BoardingHouse.UnitTests.Entities;
 public class LeaseTests
 {
     private static readonly DateOnly StartDate = new(2026, 1, 1);
-    private static readonly DateOnly EndDate = new(2027, 1, 1);
+    private static readonly DateOnly EndDate = new(2026, 12, 31);
     private static readonly DateTimeOffset Now = new(2026, 10, 15, 3, 0, 0, TimeSpan.Zero);
     private static readonly DateOnly Today = DateOnly.FromDateTime(Now.UtcDateTime);
     private static readonly Guid ActorId = Guid.NewGuid();
@@ -66,7 +66,7 @@ public class LeaseTests
         var users = tenants.Select(t => t.User).ToArray();
         var lease = Lease.CreateDraft(
             Guid.NewGuid(), room, previousLeaseId: null, "HD-TEST", StartDate, EndDate,
-            billingDay: null, monthlyRent: 3_000_000, depositAmount: 3_000_000,
+            monthlyRent: 3_000_000, depositAmount: 3_000_000,
             tenants.Select(t => NewTenantChange(t.User, t.IsRepresentative, t.JoinedDate)).ToList(),
             UsersOf(users),
             utilityServices, Now, SentinelActors.System);
@@ -174,7 +174,7 @@ public class LeaseTests
         var user = NewUser();
 
         var lease = Lease.CreateDraft(
-            Guid.NewGuid(), room, previousLeaseId: null, "HD-1", StartDate, EndDate, billingDay: 5,
+            Guid.NewGuid(), room, previousLeaseId: null, "HD-1", StartDate, EndDate,
             monthlyRent: null, depositAmount: null, [NewTenantChange(user, isRepresentative: true)], UsersOf(user),
             utilityServices: [], Now, ActorId);
         var history = Assert.Single(lease.StatusHistories);
@@ -193,7 +193,7 @@ public class LeaseTests
         var room = TestRooms.New();
 
         var ex = Assert.Throws<DomainException>(() => Lease.CreateDraft(
-            Guid.NewGuid(), room, null, "HD-1", StartDate, EndDate, null, monthlyRent: null, depositAmount: 1, [], NoUsers, [], Now, ActorId));
+            Guid.NewGuid(), room, null, "HD-1", StartDate, EndDate, monthlyRent: null, depositAmount: 1, [], NoUsers, [], Now, ActorId));
 
         Assert.Equal("MonthlyRent is required because the room has no listed rent", ex.Message);
     }
@@ -205,7 +205,7 @@ public class LeaseTests
         var (first, second) = (NewUser(), NewUser());
 
         Assert.Throws<DomainException>(() => Lease.CreateDraft(
-            Guid.NewGuid(), room, null, "HD-1", StartDate, EndDate, null, 1, 1,
+            Guid.NewGuid(), room, null, "HD-1", StartDate, EndDate, 1, 1,
             [NewTenantChange(first, isRepresentative: true), NewTenantChange(second)], UsersOf(first, second), [], Now, ActorId));
     }
 
@@ -217,7 +217,7 @@ public class LeaseTests
         var inactive = NewUser(isActive: false);
 
         Assert.Throws<DomainException>(() => Lease.CreateDraft(
-            Guid.NewGuid(), room, null, "HD-1", StartDate, EndDate, null, 1, 1,
+            Guid.NewGuid(), room, null, "HD-1", StartDate, EndDate, 1, 1,
             [NewTenantChange(inactive, isRepresentative: true)], UsersOf(inactive), [], Now, ActorId));
     }
 
@@ -229,15 +229,67 @@ public class LeaseTests
         var user = NewUser();
 
         Assert.Throws<DomainException>(() => Lease.CreateDraft(
-            Guid.NewGuid(), room, null, "HD-1", StartDate, EndDate, null, 1, 1,
+            Guid.NewGuid(), room, null, "HD-1", StartDate, EndDate, 1, 1,
             [NewTenantChange(user, isRepresentative: true, joinedDate: EndDate)], UsersOf(user), [], Now, ActorId));
+    }
+
+    [Theory]
+    [InlineData("2026-06-16", "2027-06-16", false)]
+    [InlineData("2026-06-16", "2027-06-15", true)]
+    [InlineData("2026-06-16", "2027-06-17", true)]
+    [InlineData("2026-01-31", "2026-02-28", false)]
+    [InlineData("2026-01-31", "2026-02-27", true)]
+    public void CreateDraft_EndDateOnTheFirstDayOfAPeriod_Throws(string startDate, string endDate, bool allowed)
+    {
+        var ex = Record.Exception(() => TestLeases.Draft(DateOnly.Parse(startDate), DateOnly.Parse(endDate)));
+
+        if (allowed)
+        {
+            Assert.Null(ex);
+            return;
+        }
+
+        Assert.Equal(DomainErrorKind.Validation, Assert.IsType<DomainException>(ex).Kind);
+        Assert.Contains($"use {DateOnly.Parse(endDate).AddDays(-1):yyyy-MM-dd}", ex.Message);
+    }
+
+    [Fact]
+    public void Update_DraftLeaseWithEndDateOnTheFirstDayOfAPeriod_Throws()
+    {
+        var lease = NewLease(LeaseStatus.Draft);
+        var terms = lease.CurrentTerms with { EndDate = StartDate.AddYears(1) };
+
+        Assert.Throws<DomainException>(
+            () => lease.Update(terms, tenantChanges: null, NoUsers, TestLeases.RoomOf(lease), Today, ActorId));
+    }
+
+    [Fact]
+    public void Update_DraftSavedBeforeTheEndDateRule_IsAllowedUntilItsTermsChange()
+    {
+        var lease = NewLease(LeaseStatus.Draft);
+        TestEntities.Set(lease, new { EndDate = (DateOnly?)StartDate.AddYears(1) });
+
+        lease.Update(lease.CurrentTerms, tenantChanges: null, NoUsers, TestLeases.RoomOf(lease), Today, ActorId);
+
+        Assert.Throws<DomainException>(() => lease.Update(
+            lease.CurrentTerms with { MonthlyRent = 4_000_000 }, null, NoUsers, TestLeases.RoomOf(lease), Today, ActorId));
+    }
+
+    // Leases signed before this rule keep their end date, and their tenants can still be edited
+    [Fact]
+    public void Update_ActiveLeaseWithEndDateOnTheFirstDayOfAPeriod_IsAllowed()
+    {
+        var lease = NewLease(LeaseStatus.Active);
+        TestEntities.Set(lease, new { EndDate = (DateOnly?)StartDate.AddYears(1) });
+
+        lease.Update(lease.CurrentTerms, tenantChanges: null, NoUsers, TestLeases.RoomOf(lease), Today, ActorId);
     }
 
     [Fact]
     public void Update_DraftLease_ChangesTerms()
     {
         var lease = NewLease(LeaseStatus.Draft);
-        var terms = lease.CurrentTerms with { MonthlyRent = 4_000_000, EndDate = new DateOnly(2027, 6, 1) };
+        var terms = lease.CurrentTerms with { MonthlyRent = 4_000_000, EndDate = new DateOnly(2027, 5, 31) };
 
         lease.Update(terms, tenantChanges: null, NoUsers, TestLeases.RoomOf(lease), Today, ActorId);
 
@@ -613,9 +665,10 @@ public class LeaseTests
     [Theory]
     [InlineData("2026-06-19", false, true)]
     [InlineData("2026-06-20", false, false)]
-    [InlineData("2026-06-20", true, true)]
-    [InlineData("2026-06-21", true, false)]
-    public void EnsureStartsAfterStaysOf_ComparesWithTheLastDayOfTheClosedLease(string startDate, bool isRenewal, bool overlaps)
+    [InlineData("2026-06-21", true, true)]
+    [InlineData("2026-06-30", true, true)]
+    [InlineData("2026-07-01", true, false)]
+    public void EnsureStartsAfterStaysOf_ComparesWithTheStayOrForARenewalWithThePaidPeriod(string startDate, bool isRenewal, bool overlaps)
     {
         var closed = TestLeases.Active(new DateOnly(2026, 1, 1), endDate: new DateOnly(2026, 12, 31));
         TestLeases.Terminate(closed, new DateOnly(2026, 6, 20));
@@ -630,7 +683,7 @@ public class LeaseTests
         }
 
         Assert.Equal(DomainErrorKind.Conflict, Assert.IsType<DomainException>(ex).Kind);
-        Assert.Contains("2026-06-20", ex.Message);
+        Assert.Contains(isRenewal ? "must start on 2026-07-01" : "2026-06-20", ex.Message);
     }
 
     [Fact]
@@ -643,6 +696,47 @@ public class LeaseTests
         lease.EnsureStartsAfterStaysOf([backedOut], [backedOut.Id]);
 
         Assert.True(backedOut.EndedBeforeStart);
+    }
+
+    [Theory]
+    [InlineData("2026-08-15", true)]
+    [InlineData("2026-08-16", false)]
+    public void EnsureStartsAfterBilledRent_WaitsForTheEndOfTheLatestInvoicedPeriod(string startDate, bool refused)
+    {
+        var leaseStart = new DateOnly(2026, 6, 16);
+        var renewal = TestLeases.Draft(DateOnly.Parse(startDate));
+
+        var ex = Record.Exception(() => renewal.EnsureStartsAfterBilledRent(
+        [
+            new BilledRent("INV-JULY", BillingPeriod.Of(BillingMonth.Of(new DateOnly(2026, 7, 1)), leaseStart)),
+            new BilledRent("INV-JUNE", BillingPeriod.Of(BillingMonth.Of(leaseStart), leaseStart))
+        ]));
+
+        if (!refused)
+        {
+            Assert.Null(ex);
+            return;
+        }
+
+        Assert.Equal(DomainErrorKind.Conflict, Assert.IsType<DomainException>(ex).Kind);
+        Assert.Contains("INV-JULY", ex.Message);
+        Assert.Contains("2026-08-16", ex.Message);
+    }
+
+    [Fact]
+    public void EnsureStartsAfterBilledRent_NothingInvoiced_Passes() =>
+        TestLeases.Draft(new DateOnly(2026, 7, 16)).EnsureStartsAfterBilledRent([]);
+
+    [Fact]
+    public void Activate_DraftSavedBeforeTheEndDateRule_ThrowsAndStaysDraft()
+    {
+        var lease = TestLeases.Draft(new DateOnly(2026, 6, 16));
+        TestEntities.Set(lease, new { EndDate = (DateOnly?)new DateOnly(2027, 6, 16) });
+
+        var ex = Assert.Throws<DomainException>(() => TestLeases.Activate(lease, Now, Today, ActorId));
+
+        Assert.Contains("use 2027-06-15", ex.Message);
+        Assert.Equal(LeaseStatus.Draft, lease.Status);
     }
 
     [Fact]
@@ -956,22 +1050,11 @@ public class LeaseTests
         Assert.Empty(lease.UtilityServices);
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(29)]
-    public void CreateDraft_BillingDayOutOfRange_Throws(int billingDay)
-    {
-        var ex = Assert.Throws<DomainException>(() => Lease.CreateDraft(
-            Guid.NewGuid(), TestRooms.New(), null, "HD-1", StartDate, EndDate, billingDay, 1, 1, [], NoUsers, [], Now, ActorId));
-
-        Assert.Equal("BillingDay must be between 1 and 28", ex.Message);
-    }
-
     [Fact]
     public void CreateDraft_EndDateNotAfterStartDate_Throws()
     {
         var ex = Assert.Throws<DomainException>(() => Lease.CreateDraft(
-            Guid.NewGuid(), TestRooms.New(), null, "HD-1", StartDate, StartDate, null, 1, 1, [], NoUsers, [], Now, ActorId));
+            Guid.NewGuid(), TestRooms.New(), null, "HD-1", StartDate, StartDate, 1, 1, [], NoUsers, [], Now, ActorId));
 
         Assert.Equal("EndDate must be after StartDate", ex.Message);
     }
@@ -982,7 +1065,7 @@ public class LeaseTests
     public void CreateDraft_InvalidAmounts_Throws(decimal monthlyRent, decimal depositAmount, string message)
     {
         var ex = Assert.Throws<DomainException>(() => Lease.CreateDraft(
-            Guid.NewGuid(), TestRooms.New(), null, "HD-1", StartDate, EndDate, null, monthlyRent, depositAmount,
+            Guid.NewGuid(), TestRooms.New(), null, "HD-1", StartDate, EndDate, monthlyRent, depositAmount,
             [], NoUsers, [], Now, ActorId));
 
         Assert.Equal(message, ex.Message);
@@ -1080,9 +1163,9 @@ public class LeaseTests
     [Fact]
     public void LastDayOfStay_ActiveLease_IsTheEndDate()
     {
-        var lease = TestLeases.Active(May1, endDate: new DateOnly(2027, 5, 1));
+        var lease = TestLeases.Active(May1, endDate: new DateOnly(2027, 4, 30));
 
-        Assert.Equal(new DateOnly(2027, 5, 1), lease.LastDayOfStay);
+        Assert.Equal(new DateOnly(2027, 4, 30), lease.LastDayOfStay);
     }
 
     [Fact]
@@ -1103,7 +1186,7 @@ public class LeaseTests
     [Fact]
     public void LastDayOfStay_TerminatedLease_IsTheDayItWasTerminated()
     {
-        var lease = TestLeases.Active(May1, endDate: new DateOnly(2027, 1, 1));
+        var lease = TestLeases.Active(May1, endDate: new DateOnly(2026, 12, 31));
         TestLeases.Terminate(lease, new DateOnly(2026, 6, 10));
 
         Assert.Equal(new DateOnly(2026, 6, 10), lease.LastDayOfStay);
@@ -1113,7 +1196,7 @@ public class LeaseTests
     public void LastDayOfStay_TenantLeftBeforeTermination_IsStillTheDayItWasTerminated()
     {
         var lease = TestLeases.Active(
-            May1, endDate: new DateOnly(2027, 1, 1), tenants: [new(), new(LeftDate: new DateOnly(2026, 5, 20))]);
+            May1, endDate: new DateOnly(2026, 12, 31), tenants: [new(), new(LeftDate: new DateOnly(2026, 5, 20))]);
         TestLeases.Terminate(lease, new DateOnly(2026, 6, 10));
 
         Assert.Equal(new DateOnly(2026, 6, 10), lease.LastDayOfStay);
@@ -1131,7 +1214,7 @@ public class LeaseTests
     [Fact]
     public void ClosedOn_TerminatedLease_IsTheUtcDayOfTheTerminationNotTheLeftDate()
     {
-        var lease = TestLeases.Active(May1, endDate: new DateOnly(2027, 1, 1));
+        var lease = TestLeases.Active(May1, endDate: new DateOnly(2026, 12, 31));
         lease.Terminate(
             new DateTimeOffset(2026, 6, 10, 23, 30, 0, TimeSpan.FromHours(-2)),
             new DateOnly(2026, 6, 10),
@@ -1154,7 +1237,7 @@ public class LeaseTests
     [InlineData("2026-07-01", null, false)]
     [InlineData(null, "2026-05-31", false)]
     [InlineData(null, "2026-06-01", true)]
-    public void CountTenantsIn_CountsTenantsWhoLiveThereAtLeastOneDayOfTheMonth(
+    public void CountTenantsIn_CountsTenantsWhoLiveThereAtLeastOneDayOfThePeriod(
         string? joinedDate, string? leftDate, bool counted)
     {
         var tenant = new TestLeases.TenantSpec(
@@ -1162,6 +1245,6 @@ public class LeaseTests
             leftDate is null ? null : DateOnly.Parse(leftDate));
         var lease = TestLeases.Active(May1, tenants: [new(), tenant]);
 
-        Assert.Equal(counted ? 2 : 1, lease.CountTenantsIn(June));
+        Assert.Equal(counted ? 2 : 1, lease.CountTenantsIn(new BillingPeriod(June.FirstDay, June.LastDay)));
     }
 }

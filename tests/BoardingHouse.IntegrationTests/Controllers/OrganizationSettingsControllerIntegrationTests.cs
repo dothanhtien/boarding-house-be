@@ -76,7 +76,6 @@ public class OrganizationSettingsControllerIntegrationTests(PostgresApiFactory f
         Assert.Equal("VND", settings.Currency);
         Assert.Null(settings.LateFeeGraceDays);
         Assert.Null(settings.LateFeeType);
-        Assert.Null(settings.DefaultBillingDay);
         Assert.False(settings.AutoGenerateInvoices);
     }
 
@@ -88,7 +87,6 @@ public class OrganizationSettingsControllerIntegrationTests(PostgresApiFactory f
         var response = await _client.PatchAsJsonAsync($"/api/organizations/{organizationId}/settings", new UpdateOrganizationSettingsRequest
         {
             VatRate = 8,
-            DefaultBillingDay = 5,
             LateFeeType = LateFeeType.Fixed,
             LateFeeValue = 50000,
             LateFeeGraceDays = 3
@@ -97,7 +95,6 @@ public class OrganizationSettingsControllerIntegrationTests(PostgresApiFactory f
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var updated = (await response.Content.ReadFromJsonAsync<ApiResponse<OrganizationSettingsResponse>>(JsonOptions))?.Data;
         Assert.Equal(8, updated!.VatRate);
-        Assert.Equal(5, updated.DefaultBillingDay);
         Assert.Equal(LateFeeType.Fixed, updated.LateFeeType);
         Assert.Equal(50000, updated.LateFeeValue);
         Assert.Equal(3, updated.LateFeeGraceDays);
@@ -136,37 +133,6 @@ public class OrganizationSettingsControllerIntegrationTests(PostgresApiFactory f
     }
 
     [Fact]
-    public async Task UpdateSettings_DefaultBillingDayOutOfRange_Returns400()
-    {
-        var organizationId = await CreateOrganizationAsync();
-
-        var response = await _client.PatchAsJsonAsync($"/api/organizations/{organizationId}/settings", new UpdateOrganizationSettingsRequest
-        {
-            DefaultBillingDay = 0
-        });
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task UpdateSettings_DefaultBillingDayAtBoundaries_Returns200()
-    {
-        var organizationId = await CreateOrganizationAsync();
-
-        var firstResponse = await _client.PatchAsJsonAsync($"/api/organizations/{organizationId}/settings", new UpdateOrganizationSettingsRequest
-        {
-            DefaultBillingDay = 1
-        });
-        var lastResponse = await _client.PatchAsJsonAsync($"/api/organizations/{organizationId}/settings", new UpdateOrganizationSettingsRequest
-        {
-            DefaultBillingDay = 28
-        });
-
-        Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
-        Assert.Equal(HttpStatusCode.OK, lastResponse.StatusCode);
-    }
-
-    [Fact]
     public async Task GetSettings_UnknownOrganizationId_Returns404()
     {
         var response = await _client.GetAsync($"/api/organizations/{Guid.NewGuid()}/settings");
@@ -200,7 +166,7 @@ public class OrganizationSettingsControllerIntegrationTests(PostgresApiFactory f
         await _client.PatchAsJsonAsync($"/api/organizations/{organizationId}/settings", new UpdateOrganizationSettingsRequest
         {
             VatRate = 8,
-            DefaultBillingDay = 5
+            InvoiceReminderDaysBefore = 5
         });
 
         var response = await _client.PatchAsJsonAsync($"/api/organizations/{organizationId}/settings", new UpdateOrganizationSettingsRequest
@@ -211,7 +177,7 @@ public class OrganizationSettingsControllerIntegrationTests(PostgresApiFactory f
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var updated = (await response.Content.ReadFromJsonAsync<ApiResponse<OrganizationSettingsResponse>>(JsonOptions))?.Data;
         Assert.Equal(10, updated!.VatRate);
-        Assert.Equal(5, updated.DefaultBillingDay);
+        Assert.Equal(5, updated.InvoiceReminderDaysBefore);
     }
 
     [Fact]
@@ -366,7 +332,7 @@ public class OrganizationSettingsControllerIntegrationTests(PostgresApiFactory f
 
         var response = await _client.PatchAsJsonAsync(
             $"/api/organizations/{organizationId}/settings",
-            new UpdateOrganizationSettingsRequest { AutoGenerateInvoices = true, DefaultBillingDay = 32 });
+            new UpdateOrganizationSettingsRequest { AutoGenerateInvoices = true, InvoiceReminderDaysBefore = 32 });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.False((await GetSettingsAsync(organizationId)).AutoGenerateInvoices);

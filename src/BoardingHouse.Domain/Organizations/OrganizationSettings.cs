@@ -17,7 +17,6 @@ public class OrganizationSettings : IAggregateRoot
     public Guid OrganizationId { get; private set; }
     public Organization? Organization { get; private set; }
 
-    public int? DefaultBillingDay { get; private set; }
     private LateFeeType? _lateFeeType;
     private decimal? _lateFeeValue;
     private int? _lateFeeGraceDays;
@@ -47,7 +46,7 @@ public class OrganizationSettings : IAggregateRoot
 
     public OrganizationSettingsDetails Details =>
         new(
-            DefaultBillingDay, LateFee, VatRate, BankAccountNumber, BankName, BankAccountName, AutoGenerateInvoices, BankBin,
+            LateFee, VatRate, BankAccountNumber, BankName, BankAccountName, AutoGenerateInvoices, BankBin,
             AutoSendInvoices, InvoiceReminderDaysBefore);
 
     private OrganizationSettings() { }
@@ -56,8 +55,6 @@ public class OrganizationSettings : IAggregateRoot
 
     public void Update(OrganizationSettingsDetails details, Guid updatedBy, DateTimeOffset now)
     {
-        BillingDayRule.EnsureValid(details.DefaultBillingDay, nameof(DefaultBillingDay));
-
         if (details.VatRate is < 0 or > 100)
         {
             throw new DomainException("VatRate must be between 0 and 100");
@@ -81,7 +78,6 @@ public class OrganizationSettings : IAggregateRoot
             }
         }
 
-        DefaultBillingDay = details.DefaultBillingDay;
         LateFee = details.LateFee;
         VatRate = details.VatRate;
         BankAccountNumber = details.BankAccountNumber;

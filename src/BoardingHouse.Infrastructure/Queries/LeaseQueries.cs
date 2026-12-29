@@ -31,7 +31,6 @@ public class LeaseQueries(AppDbContext context) : ILeaseQueries
         LeaseCode = l.LeaseCode,
         StartDate = l.StartDate,
         EndDate = l.EndDate,
-        BillingDay = l.BillingDay,
         MonthlyRent = l.MonthlyRent,
         DepositAmount = l.DepositAmount,
         Status = l.Status,

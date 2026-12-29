@@ -27,9 +27,6 @@ public class Lease : BaseEntity, IAggregateRoot
     // Null = open-ended lease.
     public DateOnly? EndDate { get; private set; }
 
-    // 1–28; null = property / organization default, then the day of StartDate (InvoiceCalculator.ResolveBillingDay).
-    public int? BillingDay { get; private set; }
-
     public decimal MonthlyRent { get; private set; }
     public decimal DepositAmount { get; private set; }
 
@@ -72,7 +69,6 @@ public class Lease : BaseEntity, IAggregateRoot
         string leaseCode,
         DateOnly startDate,
         DateOnly? endDate,
-        int? billingDay,
         decimal? monthlyRent,
         decimal? depositAmount,
         IReadOnlyList<TenantChange> tenants,
@@ -87,7 +83,7 @@ public class Lease : BaseEntity, IAggregateRoot
         var deposit = depositAmount ?? room.DepositAmount
             ?? throw new DomainException("DepositAmount is required because the room has no listed deposit");
 
-        var terms = new LeaseTerms(previousLeaseId, leaseCode, startDate, endDate, billingDay, rent, deposit);
+        var terms = new LeaseTerms(previousLeaseId, leaseCode, startDate, endDate, rent, deposit);
         EnsureTermsValid(terms);
 
         var lease = new Lease
@@ -132,9 +128,21 @@ public class Lease : BaseEntity, IAggregateRoot
         }
     }
 
+    // From the stay, not the invoices: its last period is owed in full
+    public DateOnly? PaidUntil =>
+        LastDayOfStay is { } lastDay ? BillingPeriod.Containing(lastDay, StartDate).To : null;
+
     public StayPeriod StayOf(LeaseTenant tenant) => new(tenant.JoinedDate ?? StartDate, tenant.LeftDate);
 
-    public int CountTenantsIn(BillingMonth month) => Tenants.Count(t => StayOf(t).Covers(month));
+    // Null when nobody lives in the room under this lease on any day of the period
+    public BillingPeriod? GetOccupiedPeriod(BillingMonth month)
+    {
+        var period = BillingPeriod.Of(month, StartDate);
+
+        return !EndedBeforeStart && new StayPeriod(StartDate, LastDayOfStay).Covers(period) ? period : null;
+    }
+
+    public int CountTenantsIn(BillingPeriod period) => Tenants.Count(t => StayOf(t).Covers(period));
 
     public IReadOnlyList<Guid> GetUserIdsOfReopenedStays(IReadOnlyList<TenantChange> changes, DateOnly today) =>
         _tenants
@@ -155,6 +163,10 @@ public class Lease : BaseEntity, IAggregateRoot
 
         switch (Status)
         {
+            // Unchanged terms may predate a rule: Activate checks them again
+            case LeaseStatus.Draft when terms != CurrentTerms:
+                EnsureTermsValid(terms);
+                break;
             case LeaseStatus.Draft:
                 break;
             case LeaseStatus.Active when terms != CurrentTerms:
@@ -164,8 +176,6 @@ public class Lease : BaseEntity, IAggregateRoot
             default:
                 throw DomainException.Conflict("Only draft or active leases can be edited");
         }
-
-        EnsureTermsValid(terms);
 
         if (terms.PreviousLeaseId == Id)
         {
@@ -374,7 +384,7 @@ public class Lease : BaseEntity, IAggregateRoot
         Status == LeaseStatus.Active ? LatestMoveDate(today) : null;
 
     public LeaseTerms CurrentTerms =>
-        new(PreviousLeaseId, LeaseCode, StartDate, EndDate, BillingDay, MonthlyRent, DepositAmount);
+        new(PreviousLeaseId, LeaseCode, StartDate, EndDate, MonthlyRent, DepositAmount);
 
     public void EnsureCanBeRenewedFor(Guid roomId, bool renewedByAnotherLease)
     {
@@ -407,18 +417,41 @@ public class Lease : BaseEntity, IAggregateRoot
         }
     }
 
-    // A new tenant may move in on the day the last one left; a renewal keeps the same tenant, who would pay that day twice
-    // (renewedLeaseIds: the whole chain, as the lease renewed may itself have been cancelled before its start date)
+    // A new tenant may move in on the day the last one left; a renewal waits for the end of the period already paid
+    // renewedLeaseIds: the whole chain, as the previous lease may have been cancelled before it started
     public void EnsureStartsAfterStaysOf(IEnumerable<Lease> closedLeases, IReadOnlyCollection<Guid> renewedLeaseIds)
     {
-        var overlapping = closedLeases.FirstOrDefault(l => !l.EndedBeforeStart
-            && (l.LastDayOfStay > StartDate || (l.LastDayOfStay == StartDate && renewedLeaseIds.Contains(l.Id))));
+        foreach (var closed in closedLeases.Where(l => !l.EndedBeforeStart))
+        {
+            var lastDay = closed.LastDayOfStay!.Value;
+            var paidUntil = closed.PaidUntil!.Value;
 
-        if (overlapping is not null)
+            if (renewedLeaseIds.Contains(closed.Id) && StartDate <= paidUntil)
+            {
+                throw DomainException.Conflict(
+                    $"Lease '{closed.LeaseCode}' is billed until {paidUntil:yyyy-MM-dd}: " +
+                    $"its renewal must start on {paidUntil.AddDays(1):yyyy-MM-dd} or later");
+            }
+
+            if (lastDay > StartDate)
+            {
+                throw DomainException.Conflict(
+                    $"StartDate {StartDate:yyyy-MM-dd} overlaps lease '{closed.LeaseCode}', " +
+                    $"whose last day in the room was {lastDay:yyyy-MM-dd}");
+            }
+        }
+    }
+
+    // A lease closed with an earlier last day may already have an invoice past it
+    public void EnsureStartsAfterBilledRent(IEnumerable<BilledRent> billedRents)
+    {
+        var latest = billedRents.MaxBy(r => r.Period.To);
+
+        if (latest is not null && StartDate <= latest.Period.To)
         {
             throw DomainException.Conflict(
-                $"StartDate {StartDate:yyyy-MM-dd} overlaps lease '{overlapping.LeaseCode}', " +
-                $"whose last day in the room was {overlapping.LastDayOfStay:yyyy-MM-dd}");
+                $"Invoice '{latest.InvoiceNumber}' already bills this tenant until {latest.Period.To:yyyy-MM-dd}: " +
+                $"cancel it, or start the renewal on {latest.Period.To.AddDays(1):yyyy-MM-dd} or later");
         }
     }
 
@@ -454,6 +487,9 @@ public class Lease : BaseEntity, IAggregateRoot
         {
             throw new DomainException("Cannot activate a lease whose end date has passed");
         }
+
+        // A draft saved before a rule was added has never been checked against it
+        EnsureTermsValid(CurrentTerms);
 
         TransitionTo(LeaseStatus.Active, now, changedBy, reason: null);
         Raise(new LeaseActivated(Id, RoomId));
@@ -582,7 +618,12 @@ public class Lease : BaseEntity, IAggregateRoot
             throw new DomainException("EndDate must be after StartDate");
         }
 
-        BillingDayRule.EnsureValid(terms.BillingDay, nameof(BillingDay));
+        if (terms.EndDate is { } lastDay && BillingPeriod.Containing(lastDay, terms.StartDate).From == lastDay)
+        {
+            throw new DomainException(
+                $"EndDate {lastDay:yyyy-MM-dd} is the first day of a new billing period, which would be billed in full: " +
+                $"use {lastDay.AddDays(-1):yyyy-MM-dd}");
+        }
 
         if (terms.MonthlyRent <= 0)
         {
@@ -601,7 +642,6 @@ public class Lease : BaseEntity, IAggregateRoot
         LeaseCode = terms.LeaseCode;
         StartDate = terms.StartDate;
         EndDate = terms.EndDate;
-        BillingDay = terms.BillingDay;
         MonthlyRent = terms.MonthlyRent;
         DepositAmount = terms.DepositAmount;
     }

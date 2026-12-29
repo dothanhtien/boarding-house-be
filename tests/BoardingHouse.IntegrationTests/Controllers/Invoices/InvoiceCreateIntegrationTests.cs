@@ -54,14 +54,14 @@ public class InvoiceCreateIntegrationTests(PostgresApiFactory factory) : Invoice
         Assert.Equal("101", preview.RoomNumber);
         Assert.Equal(lease.Id, preview.LeaseId);
         Assert.Equal(CurrentMonth, preview.BillingMonth);
-        // Billing day = day of StartDate (1st), already reached: due today (no grace days)
+        // First day of the period (the 1st) already reached: due today (no grace days)
         Assert.Equal(Today, preview.DueDate);
         Assert.Equal(
             [
-                $"Rent {CurrentMonth:MM/yyyy}",
+                $"Rent {CurrentPeriod}",
                 "Deposit",
                 "Electricity: 100 → 220 (120 kWh)",
-                $"Internet {CurrentMonth:MM/yyyy}"
+                $"Internet {CurrentPeriod}"
             ],
             preview.Items.Select(i => i.Description));
         Assert.Equal([3_000_000m, 3_000_000m, 420_000m, 100_000m], preview.Items.Select(i => i.Amount));
@@ -457,7 +457,7 @@ public class InvoiceCreateIntegrationTests(PostgresApiFactory factory) : Invoice
         var previousLease = await CreateActiveLeaseAsync(depositAmount: 3_000_000, startDate: PreviousMonth.AddMonths(-1));
         await CreateOkAsync(Request(previousLease.Id, PreviousMonth));
         await TerminateAsync(previousLease.Id);
-        var startDate = Today.AddDays(1);
+        var startDate = CurrentMonth.AddMonths(1);
         var renewal = await CreateActiveLeaseAsync(
             depositAmount: 3_000_000, startDate: startDate, previousLeaseId: previousLease.Id);
 

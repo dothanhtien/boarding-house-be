@@ -19,10 +19,6 @@ public class CreatePropertyRequestValidator : AbstractValidator<CreatePropertyRe
         RuleFor(x => x.Ward).MaximumLength(100).WithMessage("Ward exceeds 100 characters")
             .When(x => x.Ward is not null);
 
-        RuleFor(x => x.DefaultBillingDay)
-            .InclusiveBetween(1, 28).WithMessage("DefaultBillingDay must be between 1 and 28")
-            .When(x => x.DefaultBillingDay is not null);
-
         RuleFor(x => x)
             .Must(x => (x.LateFeeType is null) == (x.LateFeeValue is null))
             .WithMessage("LateFeeType and LateFeeValue must be set together")

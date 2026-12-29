@@ -52,20 +52,18 @@ public static class InvoiceCalculator
                 $"The lease ended on {lastDayOfStay:yyyy-MM-dd}; it can be invoiced up to {lastMonth.AddMonths(1)}"));
         }
 
-        // Null when the lease does not occupy the room in this month (before it starts, the month after it ends, or never)
-        var stay = month < startMonth || month > endMonth || lease.EndedBeforeStart
-            ? null
-            : BillablePeriod.Of(month, lease.StartDate, lastDayOfStay);
+        // Living one day of the period costs the whole month, on purpose: nothing is prorated
+        var occupied = lease.GetOccupiedPeriod(month);
 
         var billableServices = input.LeaseServices.Where(s => s.IsBillable(input.Services[s.ServiceId])).ToList();
 
-        if (stay is not null)
+        if (occupied is { } rentPeriod)
         {
             lines.Add(new(
-                $"Rent {Month(month)}{stay.Suffix}",
+                $"Rent {Period(rentPeriod)}",
                 1,
                 lease.MonthlyRent,
-                stay.Prorate(lease.MonthlyRent),
+                Money.Round(lease.MonthlyRent),
                 InvoiceItemSourceType.Rent,
                 lease.Id));
 
@@ -80,14 +78,14 @@ public static class InvoiceCalculator
 
         AddMeteredLines(input, lines, warnings);
 
-        if (stay is not null && lease.Status == LeaseStatus.Active && month > startMonth)
+        if (occupied is not null && lease.Status == LeaseStatus.Active && month > startMonth)
         {
             CheckMonthReadings(input, billableServices, errors, warnings);
         }
 
-        if (stay is not null)
+        if (occupied is { } servicePeriod)
         {
-            AddRecurringLines(input, billableServices, stay, lines);
+            AddRecurringLines(input, billableServices, servicePeriod, lines);
         }
 
         lines.AddRange(input.CustomLines);
@@ -119,21 +117,11 @@ public static class InvoiceCalculator
         };
     }
 
-    public static int ResolveBillingDay(Lease lease, Property property, OrganizationSettings? settings) =>
-        ResolveBillingDay(lease.BillingDay, property.DefaultBillingDay, settings?.DefaultBillingDay, lease.StartDate);
-
-    public static int ResolveBillingDay(
-        int? leaseBillingDay, int? propertyBillingDay, int? organizationBillingDay, DateOnly leaseStartDate) =>
-        leaseBillingDay ?? propertyBillingDay ?? organizationBillingDay ?? leaseStartDate.Day;
-
-    // Day 29–31 falls on the last day of shorter months
-    public static DateOnly BillingDateOf(BillingMonth month, int billingDay) =>
-        month.FirstDay.AddDays(Math.Min(billingDay, month.LastDay.Day) - 1);
-
     public static DateOnly ResolveDueDate(
         Lease lease, Property property, OrganizationSettings? settings, BillingMonth month, DateOnly today)
     {
-        var billingDate = BillingDateOf(month, ResolveBillingDay(lease, property, settings));
+        // Rent is paid in advance, on the first day of the period
+        var billingDate = BillingPeriod.Of(month, lease.StartDate).From;
         var graceDays = property.LateFee.GraceDays ?? settings?.LateFee.GraceDays ?? 0;
 
         return (billingDate > today ? billingDate : today).AddDays(graceDays);
@@ -217,11 +205,10 @@ public static class InvoiceCalculator
     private static void AddRecurringLines(
         InvoiceCalculationInput input,
         IEnumerable<LeaseUtilityService> billableServices,
-        BillablePeriod stay,
+        BillingPeriod period,
         List<InvoiceLine> lines)
     {
-        var month = Month(input.BillingMonth);
-        var tenantCount = input.Lease.CountTenantsIn(input.BillingMonth);
+        var tenantCount = input.Lease.CountTenantsIn(period);
 
         foreach (var leaseService in billableServices
             .Where(s => input.Services[s.ServiceId].BillingMethod != UtilityBillingMethod.Metered)
@@ -240,14 +227,16 @@ public static class InvoiceCalculator
                 : quantity > 1 ? $" (x{quantity})" : "";
 
             lines.Add(new(
-                $"{service.Name} {month}{detail}{stay.Suffix}",
+                $"{service.Name} {Period(period)}{detail}",
                 quantity,
                 leaseService.EffectiveUnitPrice(service),
-                stay.Prorate(leaseService.ChargeFor(service, tenantCount)),
+                Money.Round(leaseService.ChargeFor(service, tenantCount)),
                 InvoiceItemSourceType.Utility,
                 service.Id));
         }
     }
+
+    private static string Period(BillingPeriod period) => $"{Day(period.From)} - {Day(period.To)}";
 
     private static string Month(BillingMonth month) => month.FirstDay.ToString("MM/yyyy", CultureInfo.InvariantCulture);
 

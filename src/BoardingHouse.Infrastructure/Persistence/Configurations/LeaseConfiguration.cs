@@ -59,7 +59,6 @@ public class LeaseConfiguration : IEntityTypeConfiguration<Lease>
         builder.ToTable(t =>
         {
             t.HasCheckConstraint("ck_leases_end_date", "end_date IS NULL OR end_date > start_date");
-            t.HasCheckConstraint("ck_leases_billing_day", "billing_day IS NULL OR (billing_day BETWEEN 1 AND 28)");
             t.HasCheckConstraint("ck_leases_monthly_rent", "monthly_rent > 0");
             t.HasCheckConstraint("ck_leases_deposit_amount", "deposit_amount >= 0");
             t.HasCheckConstraint("ck_leases_previous_lease", "previous_lease_id IS NULL OR previous_lease_id <> id");

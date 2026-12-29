@@ -49,23 +49,13 @@ public class LateFeePolicyTests
     {
         var property = Property.Create(
             Guid.NewGuid(),
-            new PropertyDetails("Nhà A", null, null, null, null, null, true, DefaultBillingDay: 5,
+            new PropertyDetails("Nhà A", null, null, null, null, null, true,
                 new LateFeePolicy(LateFeeType.Percent, 5, graceDays: 3)),
             SentinelActors.System);
         var current = property.Details;
 
         Assert.Throws<DomainException>(() =>
             property.Update(current with { LateFee = new LateFeePolicy(current.LateFee.Type, 150, current.LateFee.GraceDays) }));
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(29)]
-    public void PropertyCreate_BillingDayOutOfRange_Throws(int billingDay)
-    {
-        Assert.Throws<DomainException>(() => Property.Create(
-            Guid.NewGuid(), new PropertyDetails("Nhà A", null, null, null, null, null, true, billingDay, LateFeePolicy.None),
-            SentinelActors.System));
     }
 
     [Fact]
@@ -77,13 +67,13 @@ public class LateFeePolicyTests
 
         settings.Update(
             new OrganizationSettingsDetails(
-                10, new LateFeePolicy(LateFeeType.Fixed, 20_000, 2), VatRate: 8, "123", "VCB", "A", AutoGenerateInvoices: true,
+                new LateFeePolicy(LateFeeType.Fixed, 20_000, 2), VatRate: 8, "123", "VCB", "A", AutoGenerateInvoices: true,
                 BankBin: null, AutoSendInvoices: false, InvoiceReminderDaysBefore: null),
             actor,
             now);
 
-        Assert.Equal((10, LateFeeType.Fixed, 20_000m, 8m, actor, now),
-            (settings.DefaultBillingDay, settings.LateFee.Type, settings.LateFee.Value, settings.VatRate, settings.UpdatedBy, settings.UpdatedAt));
+        Assert.Equal((LateFeeType.Fixed, 20_000m, 8m, actor, now),
+            (settings.LateFee.Type, settings.LateFee.Value, settings.VatRate, settings.UpdatedBy, settings.UpdatedAt));
         Assert.True(settings.AutoGenerateInvoices);
     }
 
@@ -94,7 +84,7 @@ public class LateFeePolicyTests
 
         Assert.Throws<DomainException>(() => settings.Update(
             new OrganizationSettingsDetails(
-                null, LateFeePolicy.None, VatRate: 101, null, null, null, AutoGenerateInvoices: false, BankBin: null,
+                LateFeePolicy.None, VatRate: 101, null, null, null, AutoGenerateInvoices: false, BankBin: null,
                 AutoSendInvoices: false, InvoiceReminderDaysBefore: null),
             Guid.NewGuid(), DateTimeOffset.UtcNow));
     }

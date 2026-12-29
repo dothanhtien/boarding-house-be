@@ -219,22 +219,24 @@ public class LeaseRepository(AppDbContext context) : Repository<Lease>(context),
             .ThenBy(l => l.Id)
             .ToListAsync(cancellationToken);
 
-    public Task<List<Lease>> ListDueForBillingAsync(Guid organizationId, DateOnly today, CancellationToken cancellationToken = default)
+    public Task<List<Lease>> ListDueForBillingAsync(
+        Guid organizationId, BillingMonth month, DateOnly today, Guid? leaseId = null, CancellationToken cancellationToken = default)
     {
-        var month = BillingMonth.Of(today);
-        var daysInMonth = month.LastDay.Day;
+        var currentMonth = BillingMonth.Of(today);
+        var daysInCurrentMonth = currentMonth.LastDay.Day;
+        var leases = BillableIn(month).Where(l => l.OrganizationId == organizationId && l.StartDate <= today);
 
-        return BillableIn(month)
-            .Where(l => l.OrganizationId == organizationId && l.StartDate <= today)
-            .Where(l => Math.Min(
-                l.BillingDay
-                    ?? l.Room!.Property!.DefaultBillingDay
-                    ?? Context.OrganizationSettings
-                        .Where(s => s.OrganizationId == organizationId)
-                        .Select(s => s.DefaultBillingDay)
-                        .FirstOrDefault()
-                    ?? l.StartDate.Day,
-                daysInMonth) <= today.Day)
+        if (leaseId is not null)
+        {
+            leases = leases.Where(l => l.Id == leaseId);
+        }
+
+        // Same rule as BillingPeriod.Of, change them together
+        leases = month == currentMonth
+            ? leases.Where(l => Math.Min(l.StartDate.Day, daysInCurrentMonth) <= today.Day)
+            : leases.Where(l => Math.Min(l.StartDate.Day, daysInCurrentMonth) > today.Day);
+
+        return leases
             .OrderBy(l => l.Room!.Property!.Name)
             .ThenBy(l => l.Room!.RoomNumber)
             .ThenBy(l => l.Id)
@@ -245,7 +247,7 @@ public class LeaseRepository(AppDbContext context) : Repository<Lease>(context),
     {
         var firstDay = month.FirstDay;
         var lastDay = month.LastDay;
-        var firstMoment = new DateTimeOffset(firstDay.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var daysInMonth = lastDay.Day;
         var previousFirstDay = month.AddMonths(-1).FirstDay;
         var previousLastDay = month.AddMonths(-1).LastDay;
         var previousFirstMoment = new DateTimeOffset(previousFirstDay.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
@@ -254,18 +256,21 @@ public class LeaseRepository(AppDbContext context) : Repository<Lease>(context),
         return Context.Leases
             .AsNoTracking()
             .Include(l => l.Room)
+            // Lease.GetOccupiedPeriod: the stay reaches the first day of the period, firstDay + Min(start day, daysInMonth) - 1
             .Where(l => l.Status != LeaseStatus.Draft
                 && !Context.Invoices.Any(i =>
                     i.LeaseId == l.Id && i.BillingMonth == month && i.Status != InvoiceStatus.Cancelled)
                 && ((l.StartDate <= lastDay
-                        && (l.EndDate == null || l.EndDate >= firstDay)
+                        && (l.EndDate == null || l.EndDate >= firstDay.AddDays(Math.Min(l.StartDate.Day, daysInMonth) - 1))
                         // Lease.EndedBeforeStart
                         && (l.Status != LeaseStatus.Terminated
                             || DateOnly.FromDateTime(l.TerminatedAt!.Value.UtcDateTime) >= l.StartDate)
                         && (l.Status != LeaseStatus.Terminated
                             || (l.Tenants.Any(t => t.LeftDate != null)
-                                ? l.Tenants.Any(t => t.LeftDate >= firstDay)
-                                : l.TerminatedAt >= firstMoment)))
+                                ? l.Tenants.Any(t =>
+                                    t.LeftDate >= firstDay.AddDays(Math.Min(l.StartDate.Day, daysInMonth) - 1))
+                                : DateOnly.FromDateTime(l.TerminatedAt!.Value.UtcDateTime)
+                                    >= firstDay.AddDays(Math.Min(l.StartDate.Day, daysInMonth) - 1))))
                     || ((l.Status == LeaseStatus.Expired || l.Status == LeaseStatus.Terminated)
                         && l.StartDate <= previousLastDay
                         && (l.EndDate == null || l.EndDate >= previousFirstDay)

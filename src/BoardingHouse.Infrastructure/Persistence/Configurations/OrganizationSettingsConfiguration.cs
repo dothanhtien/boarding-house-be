@@ -23,9 +23,6 @@ public class OrganizationSettingsConfiguration : IEntityTypeConfiguration<Organi
         builder.ToTable(t =>
         {
             t.HasCheckConstraint(
-                "ck_organization_settings_default_billing_day",
-                "default_billing_day IS NULL OR (default_billing_day BETWEEN 1 AND 28)");
-            t.HasCheckConstraint(
                 "ck_organization_settings_late_fee_pair",
                 "(late_fee_type IS NULL) = (late_fee_value IS NULL)");
             t.HasCheckConstraint(

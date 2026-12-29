@@ -40,7 +40,7 @@ public interface ILeaseRepository : IRepository<Lease>
         Guid propertyId, BillingMonth billingMonth, CancellationToken cancellationToken = default);
 
     Task<List<Lease>> ListDueForBillingAsync(
-        Guid organizationId, DateOnly today, CancellationToken cancellationToken = default);
+        Guid organizationId, BillingMonth month, DateOnly today, Guid? leaseId = null, CancellationToken cancellationToken = default);
 
     Task<bool> ExistsByPreviousLeaseIdAsync(
         Guid previousLeaseId, Guid? excludingLeaseId = null, CancellationToken cancellationToken = default);
