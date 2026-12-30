@@ -26,16 +26,16 @@ public static class RateLimitingServiceCollectionExtensions
             limiter.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
             {
                 var isSignedIn = context.RequestServices.GetRequiredService<ICurrentUserAccessor>().User is not null;
-                return FixedWindow(
+                return TokenBucket(
                     RateLimitKeys.ForUserOrAddress(context),
                     isSignedIn ? limits.RequestsPerUser : limits.AnonymousRequestsPerIp,
                     limits.Window);
             });
 
-            limiter.AddPolicy(RateLimitPolicies.Auth, context => FixedWindow(
+            limiter.AddPolicy(RateLimitPolicies.Auth, context => TokenBucket(
                 RateLimitKeys.ForAddress(context.Connection.RemoteIpAddress), limits.AuthRequestsPerIp, limits.Window));
 
-            limiter.AddPolicy(RateLimitPolicies.OnlinePayment, context => FixedWindow(
+            limiter.AddPolicy(RateLimitPolicies.OnlinePayment, context => TokenBucket(
                 RateLimitKeys.ForUserOrAddress(context), limits.OnlinePaymentRequestsPerUser, limits.Window));
 
             limiter.OnRejected = (context, _) => throw new AppTooManyRequestsException(
@@ -46,11 +46,13 @@ public static class RateLimitingServiceCollectionExtensions
         return services;
     }
 
-    private static RateLimitPartition<string> FixedWindow(string key, int permitLimit, TimeSpan window) =>
-        RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
+    // A fixed window would always report its whole length as Retry-After
+    private static RateLimitPartition<string> TokenBucket(string key, int permitLimit, TimeSpan window) =>
+        RateLimitPartition.GetTokenBucketLimiter(key, _ => new TokenBucketRateLimiterOptions
         {
-            PermitLimit = permitLimit,
-            Window = window,
+            TokenLimit = permitLimit,
+            TokensPerPeriod = 1,
+            ReplenishmentPeriod = TimeSpan.FromTicks(Math.Max(1, window.Ticks / permitLimit)),
             QueueLimit = 0
         });
 }

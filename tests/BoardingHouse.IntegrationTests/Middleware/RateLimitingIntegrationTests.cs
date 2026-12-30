@@ -31,11 +31,12 @@ public class RateLimitingIntegrationTests(PostgresApiFactory factory)
         var response = await LoginAsync(client);
 
         Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
-        Assert.True(response.Headers.RetryAfter?.Delta > TimeSpan.Zero);
+        // One of the two requests an hour comes back after half an hour
+        Assert.Equal(TimeSpan.FromMinutes(30), response.Headers.RetryAfter?.Delta);
         Assert.Equal(AllowedOrigin, response.Headers.GetValues("Access-Control-Allow-Origin").Single());
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("rate_limited", problem.GetProperty("errorCode").GetString());
-        Assert.True(problem.GetProperty("retryAfterSeconds").GetInt32() > 0);
+        Assert.Equal(1800, problem.GetProperty("retryAfterSeconds").GetInt32());
         Assert.False(string.IsNullOrEmpty(problem.GetProperty("correlationId").GetString()));
     }
 
@@ -84,6 +85,17 @@ public class RateLimitingIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
+    public async Task Logout_IsNeverLimited()
+    {
+        await using var host = await WithLimitAsync("AnonymousRequestsPerIp", 1);
+        using var client = ClientFrom(host, FirstIp);
+        await client.GetAsync("/api/auth/me");
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await client.GetAsync("/api/auth/me")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync("/api/auth/logout", null)).StatusCode);
+    }
+
+    [Fact]
     public async Task SignedInUsers_OnOneAddress_AreCountedApart()
     {
         await using var host = await WithLimitAsync("RequestsPerUser", 2);
@@ -127,7 +139,7 @@ public class RateLimitingIntegrationTests(PostgresApiFactory factory)
         }
     }
 
-    // A long window, so none of them can end in the middle of a test
+    // A long window, so no request comes back in the middle of a test
     private Task<WebApplicationFactory<Program>> WithLimitAsync(string setting, int limit) =>
         factory.WithTrustedProxyAsync(builder =>
         {

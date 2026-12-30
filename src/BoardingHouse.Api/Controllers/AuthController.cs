@@ -102,6 +102,7 @@ public class AuthController(
         return NoContent();
     }
 
+    [DisableRateLimiting]
     [HttpPost("logout")]
     public async Task<IActionResult> Logout(CancellationToken cancellationToken)
     {

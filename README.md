@@ -528,19 +528,20 @@ self-registered user still waiting gets the "Verify" mail, and can log in with t
 
 ## Rate limiting
 
-Every request counts against a limit, kept in memory (one API instance; a restart clears it). Over a limit: `429` with
-`Retry-After`, `retryAfterSeconds` and `errorCode: "rate_limited"`.
+Every request counts against a limit, kept in memory (one API instance; a restart clears it). Requests come back one by
+one (20 per minute: one every 3 seconds), so a client that saved up its whole limit can send almost twice that in its
+first window. Over a limit: `429` with `Retry-After`, `retryAfterSeconds` and `errorCode: "rate_limited"`.
 
 | Setting | Default | Counts |
 | --- | --- | --- |
-| `RateLimiting:Window` | `00:01:00` | Length of the fixed window of every limit below. |
+| `RateLimiting:Window` | `00:01:00` | Time in which a used-up limit comes back in full, for every limit below. |
 | `RateLimiting:RequestsPerUser` | `300` | Requests of one signed-in user, whatever the address. |
 | `RateLimiting:AnonymousRequestsPerIp` | `300` | Requests without a valid access token, per IP (IPv6: per /64). |
 | `RateLimiting:AuthRequestsPerIp` | `20` | `register`, `login`, `verify-email`, `verify-email/resend`, `password/forgot` and `password/reset` together, per IP. |
 | `RateLimiting:OnlinePaymentRequestsPerUser` | `10` | Online checkouts and gateway return pages together, per user. |
 
-`GET /health` and the payment gateway IPN are never limited. Wrong passwords and mailed links have their own, stricter
-limits (see [Passwords and sign-in limits](#passwords-and-sign-in-limits)).
+`GET /health`, `POST /api/auth/logout` and the payment gateway IPN are never limited. Wrong passwords and mailed links
+have their own, stricter limits (see [Passwords and sign-in limits](#passwords-and-sign-in-limits)).
 
 ## Background jobs
 
