@@ -13,4 +13,8 @@ public class RateLimitingOptions
 
     [Range(1, int.MaxValue)]
     public int AnonymousRequestsPerIp { get; init; } = 300;
+
+    // Not stricter: a whole house may share one address, and wrong passwords have their own limits (LoginLimits)
+    [Range(1, int.MaxValue)]
+    public int AuthRequestsPerIp { get; init; } = 20;
 }

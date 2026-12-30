@@ -53,6 +53,7 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         // Every test request comes from the same unknown address; RateLimitingIntegrationTests sets low limits
         builder.UseSetting("RateLimiting:RequestsPerUser", "100000");
         builder.UseSetting("RateLimiting:AnonymousRequestsPerIp", "100000");
+        builder.UseSetting("RateLimiting:AuthRequestsPerIp", "100000");
 
         builder.ConfigureTestServices(services =>
         {
