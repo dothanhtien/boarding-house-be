@@ -37,7 +37,8 @@ try
         .AddJwtAuthentication(builder.Configuration)
         .AddFrontendCors(builder.Configuration)
         .AddRealtime(builder.Configuration)
-        .AddReverseProxySupport(builder.Configuration);
+        .AddReverseProxySupport(builder.Configuration)
+        .AddRequestRateLimiting(builder.Configuration);
 
     var app = builder.Build();
 
@@ -79,9 +80,13 @@ try
     app.UseCors(ApiServiceCollectionExtensions.FrontendCorsPolicy);
 
     app.UseAuthentication();
+
+    // Needs the signed-in user: limits are per user, not per address
+    app.UseRateLimiter();
+
     app.UseAuthorization();
 
-    app.MapHealthChecks("/health").AllowAnonymous();
+    app.MapHealthChecks("/health").AllowAnonymous().DisableRateLimiting();
 
     app.MapControllers();
     app.MapRealtimeHubs();
