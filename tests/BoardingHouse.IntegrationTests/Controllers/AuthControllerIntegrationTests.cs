@@ -337,6 +337,39 @@ public class AuthControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
+    public async Task Refresh_ServerError_Returns500AndKeepsTheSession()
+    {
+        var (_, _, refreshTokenCookieValue) = await RegisterAndLoginAsync();
+
+        HttpResponseMessage failedResponse;
+        await RenameTableAsync("refresh_tokens", "refresh_tokens_unavailable");
+        try
+        {
+            failedResponse = await _client.SendAsync(PostWithRefreshTokenCookie("/api/auth/refresh-token", refreshTokenCookieValue));
+        }
+        finally
+        {
+            await RenameTableAsync("refresh_tokens_unavailable", "refresh_tokens");
+        }
+
+        Assert.Equal(HttpStatusCode.InternalServerError, failedResponse.StatusCode);
+        Assert.False(failedResponse.Headers.Contains("Set-Cookie"));
+
+        var retryResponse = await _client.SendAsync(PostWithRefreshTokenCookie("/api/auth/refresh-token", refreshTokenCookieValue));
+
+        Assert.Equal(HttpStatusCode.NoContent, retryResponse.StatusCode);
+    }
+
+    private async Task RenameTableAsync(string from, string to)
+    {
+        using var scope = factory.Services.CreateScope();
+        var database = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database;
+#pragma warning disable EF1002 // Identifiers cannot be parameters; both are constants of this class
+        await database.ExecuteSqlRawAsync($"ALTER TABLE {from} RENAME TO {to}");
+#pragma warning restore EF1002
+    }
+
+    [Fact]
     public async Task Refresh_NoCookie_Returns401()
     {
         var response = await _client.PostAsync("/api/auth/refresh-token", content: null);

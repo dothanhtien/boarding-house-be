@@ -76,11 +76,9 @@ public class AuthController(
             return Unauthorized();
         }
 
-        var refreshSucceeded = false;
-
         Response.OnStarting(() =>
         {
-            if (!refreshSucceeded)
+            if (Response.StatusCode == StatusCodes.Status401Unauthorized)
             {
                 Response.DeleteAccessTokenCookie();
                 Response.DeleteRefreshTokenCookie();
@@ -90,8 +88,6 @@ public class AuthController(
         });
 
         var tokens = await authService.RefreshTokenAsync(refreshToken, GetIpAddress(), GetUserAgent(), cancellationToken);
-
-        refreshSucceeded = true;
 
         Response.AppendAuthTokenCookies(tokens);
 
