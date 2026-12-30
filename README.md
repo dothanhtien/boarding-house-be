@@ -526,6 +526,22 @@ self-registered user still waiting gets the "Verify" mail, and can log in with t
 | `Auth:LoginLimits:FailuresPerIdentifierFromIp` / `FailuresPerIdentifier` / `FailuresPerIp` / `Window` | — | `5` / `50` / `20` / `00:15:00` | Limits on wrong passwords. |
 | `Auth:RefreshTokenReuseGracePeriod` | — | `00:00:30` | How long a rotated refresh token sent again still gets another session (up to 5 times, e.g. tabs refreshing together). |
 
+## Rate limiting
+
+Every request counts against a limit, kept in memory (one API instance; a restart clears it). Over a limit: `429` with
+`Retry-After`, `retryAfterSeconds` and `errorCode: "rate_limited"`.
+
+| Setting | Default | Counts |
+| --- | --- | --- |
+| `RateLimiting:Window` | `00:01:00` | Length of the fixed window of every limit below. |
+| `RateLimiting:RequestsPerUser` | `300` | Requests of one signed-in user, whatever the address. |
+| `RateLimiting:AnonymousRequestsPerIp` | `300` | Requests without a valid access token, per IP (IPv6: per /64). |
+| `RateLimiting:AuthRequestsPerIp` | `20` | `register`, `login`, `verify-email`, `verify-email/resend`, `password/forgot` and `password/reset` together, per IP. |
+| `RateLimiting:OnlinePaymentRequestsPerUser` | `10` | Online checkouts and gateway return pages together, per user. |
+
+`GET /health` and the payment gateway IPN are never limited. Wrong passwords and mailed links have their own, stricter
+limits (see [Passwords and sign-in limits](#passwords-and-sign-in-limits)).
+
 ## Background jobs
 
 Recurring jobs run on [Hangfire](https://www.hangfire.io/) inside the API process, with Postgres as storage. Hangfire
