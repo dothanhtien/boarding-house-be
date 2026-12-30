@@ -17,4 +17,7 @@ public class RateLimitingOptions
     // Not stricter: a whole house may share one address, and wrong passwords have their own limits (LoginLimits)
     [Range(1, int.MaxValue)]
     public int AuthRequestsPerIp { get; init; } = 20;
+
+    [Range(1, int.MaxValue)]
+    public int OnlinePaymentRequestsPerUser { get; init; } = 10;
 }

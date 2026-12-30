@@ -35,6 +35,9 @@ public static class RateLimitingServiceCollectionExtensions
             limiter.AddPolicy(RateLimitPolicies.Auth, context => FixedWindow(
                 RateLimitKeys.ForAddress(context.Connection.RemoteIpAddress), limits.AuthRequestsPerIp, limits.Window));
 
+            limiter.AddPolicy(RateLimitPolicies.OnlinePayment, context => FixedWindow(
+                RateLimitKeys.ForUserOrAddress(context), limits.OnlinePaymentRequestsPerUser, limits.Window));
+
             limiter.OnRejected = (context, _) => throw new AppTooManyRequestsException(
                 "Too many requests. Please try again later",
                 context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter) ? retryAfter : limits.Window);

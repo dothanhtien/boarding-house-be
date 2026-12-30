@@ -54,6 +54,7 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("RateLimiting:RequestsPerUser", "100000");
         builder.UseSetting("RateLimiting:AnonymousRequestsPerIp", "100000");
         builder.UseSetting("RateLimiting:AuthRequestsPerIp", "100000");
+        builder.UseSetting("RateLimiting:OnlinePaymentRequestsPerUser", "100000");
 
         builder.ConfigureTestServices(services =>
         {

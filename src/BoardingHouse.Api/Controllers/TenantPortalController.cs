@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using BoardingHouse.Api.Common;
+using BoardingHouse.Api.Common.RateLimiting;
 using BoardingHouse.Application.Common.Listing;
 using BoardingHouse.Application.DTOs.PaymentGateways;
 using BoardingHouse.Application.DTOs.TenantPortal;
@@ -72,6 +74,7 @@ public class TenantPortalController(
     }
 
     [HttpPost("invoices/{id:guid}/online-payments")]
+    [EnableRateLimiting(RateLimitPolicies.OnlinePayment)]
     public async Task<ActionResult<ApiResponse<MyOnlineCheckoutResponse>>> CreateOnlinePayment(
         Guid id, CreateOnlineCheckoutRequest request, CancellationToken cancellationToken)
     {
@@ -80,6 +83,7 @@ public class TenantPortalController(
     }
 
     [HttpPost("payments/{gateway}/return")]
+    [EnableRateLimiting(RateLimitPolicies.OnlinePayment)]
     public async Task<ActionResult<ApiResponse<MyOnlinePaymentReturnResponse>>> HandleOnlinePaymentReturn(
         PaymentGateway gateway, OnlinePaymentReturnRequest request, CancellationToken cancellationToken)
     {

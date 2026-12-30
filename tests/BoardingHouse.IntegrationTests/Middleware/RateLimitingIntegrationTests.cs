@@ -97,6 +97,22 @@ public class RateLimitingIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
+    public async Task OnlinePayment_CheckoutAndReturn_ShareOneLimitPerUser()
+    {
+        await using var host = await WithLimitAsync("OnlinePaymentRequestsPerUser", 1);
+        using var first = await SignedInClientAsync(host, "First Tenant");
+        using var second = await SignedInClientAsync(host, "Second Tenant");
+        var checkout = $"/api/me/invoices/{Guid.NewGuid()}/online-payments";
+
+        Assert.NotEqual(HttpStatusCode.TooManyRequests, (await first.PostAsJsonAsync(checkout, new { })).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.TooManyRequests,
+            (await first.PostAsJsonAsync("/api/me/payments/vnpay/return", new { })).StatusCode);
+        Assert.NotEqual(HttpStatusCode.TooManyRequests, (await second.PostAsJsonAsync(checkout, new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await first.GetAsync("/api/auth/me")).StatusCode);
+    }
+
+    [Fact]
     public async Task HealthAndIpn_AreNeverLimited()
     {
         await using var host = await WithLimitAsync("AnonymousRequestsPerIp", 1);
