@@ -15,12 +15,14 @@ public static class TrustedProxy
     public const string Ip = "10.0.1.5";
     public const string RemoteIpHeader = "X-Test-Remote-Ip";
 
-    public static Task<WebApplicationFactory<Program>> WithTrustedProxyAsync(this PostgresApiFactory factory) =>
+    public static Task<WebApplicationFactory<Program>> WithTrustedProxyAsync(
+        this PostgresApiFactory factory, Action<IWebHostBuilder>? configuration = null) =>
         factory.WithWebHostBuilderAsync(builder =>
         {
             builder.UseSetting("ForwardedHeaders:KnownNetworks:0", Network);
             builder.ConfigureTestServices(services =>
                 services.AddTransient<IStartupFilter, RemoteIpFromHeaderStartupFilter>());
+            configuration?.Invoke(builder);
         });
 
     // The headers of a request that reached the API from remoteIp (the proxy by default) carrying X-Forwarded-For.

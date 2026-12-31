@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using BoardingHouse.Api.Common;
+using BoardingHouse.Api.Common.RateLimiting;
 using BoardingHouse.Api.DTOs.Users;
 using BoardingHouse.Api.Extensions;
 using BoardingHouse.Application.DTOs.Auth;
@@ -21,6 +23,7 @@ public class AuthController(
     ICurrentUserAccessor currentUserAccessor) : ControllerBase
 {
     [HttpPost("register")]
+    [EnableRateLimiting(RateLimitPolicies.Auth)]
     public async Task<ActionResult<ApiResponse<UserResponse>>> Register(RegisterRequest request, CancellationToken cancellationToken)
     {
         var response = await authService.RegisterAsync(request, GetIpAddress(), cancellationToken);
@@ -29,6 +32,7 @@ public class AuthController(
 
     // POST, not GET: mail scanners open every GET link they find and would use the token up before the user clicks
     [HttpPost("verify-email")]
+    [EnableRateLimiting(RateLimitPolicies.Auth)]
     public async Task<IActionResult> VerifyEmail(VerifyEmailRequest request, CancellationToken cancellationToken)
     {
         await emailVerificationService.VerifyAsync(request, cancellationToken);
@@ -36,6 +40,7 @@ public class AuthController(
     }
 
     [HttpPost("verify-email/resend")]
+    [EnableRateLimiting(RateLimitPolicies.Auth)]
     public async Task<IActionResult> ResendVerificationEmail(
         ResendVerificationEmailRequest request, CancellationToken cancellationToken)
     {
@@ -44,6 +49,7 @@ public class AuthController(
     }
 
     [HttpPost("password/forgot")]
+    [EnableRateLimiting(RateLimitPolicies.Auth)]
     public async Task<IActionResult> ForgotPassword(ForgotPasswordRequest request, CancellationToken cancellationToken)
     {
         await passwordResetService.RequestAsync(request, GetIpAddress(), cancellationToken);
@@ -52,6 +58,7 @@ public class AuthController(
 
     // POST from the frontend page, not GET on the link: mail scanners open every link they find
     [HttpPost("password/reset")]
+    [EnableRateLimiting(RateLimitPolicies.Auth)]
     public async Task<IActionResult> ResetPassword(ResetPasswordRequest request, CancellationToken cancellationToken)
     {
         await passwordResetService.ResetAsync(request, cancellationToken);
@@ -59,6 +66,7 @@ public class AuthController(
     }
 
     [HttpPost("login")]
+    [EnableRateLimiting(RateLimitPolicies.Auth)]
     public async Task<ActionResult<ApiResponse<UserResponse>>> Login(LoginRequest request, CancellationToken cancellationToken)
     {
         var (user, tokens) = await authService.LoginAsync(request, GetIpAddress(), GetUserAgent(), cancellationToken);
@@ -94,6 +102,7 @@ public class AuthController(
         return NoContent();
     }
 
+    [DisableRateLimiting]
     [HttpPost("logout")]
     public async Task<IActionResult> Logout(CancellationToken cancellationToken)
     {

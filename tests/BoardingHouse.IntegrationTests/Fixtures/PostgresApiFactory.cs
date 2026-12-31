@@ -50,6 +50,11 @@ public class PostgresApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("App:PortalBaseUrl", PortalBaseUrl);
         // Most tests register and log in at once; EmailVerificationApiFactory turns it on
         builder.UseSetting("Auth:RequireEmailVerification", "false");
+        // Every test request comes from the same unknown address; RateLimitingIntegrationTests sets low limits
+        builder.UseSetting("RateLimiting:RequestsPerUser", "100000");
+        builder.UseSetting("RateLimiting:AnonymousRequestsPerIp", "100000");
+        builder.UseSetting("RateLimiting:AuthRequestsPerIp", "100000");
+        builder.UseSetting("RateLimiting:OnlinePaymentRequestsPerUser", "100000");
 
         builder.ConfigureTestServices(services =>
         {
