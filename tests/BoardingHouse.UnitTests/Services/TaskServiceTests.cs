@@ -59,7 +59,7 @@ public class TaskServiceTests
         await _service.SearchAsync(new TaskListQuery { OrganizationId = _organizationId });
 
         Assert.Equal(
-            [TaskKinds.Manual, TaskKinds.MissingUtilityReading, TaskKinds.ExpiringLease],
+            [TaskKinds.Manual, TaskKinds.MissingUtilityReading, TaskKinds.ExpiringLease, TaskKinds.UnactivatedLease],
             kinds!.ToArray());
     }
 

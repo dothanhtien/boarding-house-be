@@ -44,6 +44,7 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
     private Guid _tenantId;
     private Guid _leaseAId;
     private Guid _leaseBId;
+    private Guid _leaseDId;
     private Guid _leaseFId;
     private Guid _room101Id;
     private Guid _invoiceAId;
@@ -116,7 +117,7 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
         var leaseB = AddLease(AddRoom(property, "102"), orgId, "HD-B", LeaseStatus.Active, new DateOnly(2026, 9, 20), null,
             services: [electricity]);
         AddLease(AddRoom(property, "103"), orgId, "HD-C", LeaseStatus.Active, December.FirstDay, null, services: [electricity]);
-        AddLease(AddRoom(property, "104"), orgId, "HD-D", LeaseStatus.Draft, september5, null, services: [electricity]);
+        var leaseD = AddLease(AddRoom(property, "104"), orgId, "HD-D", LeaseStatus.Draft, september5, null, services: [electricity]);
         var leaseF = AddLease(AddRoom(property, "105"), orgId, "HD-F", LeaseStatus.Active, september5, new DateOnly(2026, 12, 31));
         var room106 = AddRoom(property, "106");
         var leaseG = AddLease(room106, orgId, "HD-G", LeaseStatus.Active, september5, new DateOnly(2026, 12, 20));
@@ -155,6 +156,7 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
         _tenantId = tenant.Id;
         _leaseAId = leaseA.Id;
         _leaseBId = leaseB.Id;
+        _leaseDId = leaseD.Id;
         _leaseFId = leaseF.Id;
         _room101Id = leaseA.RoomId;
         _invoiceAId = invoiceA.Id;
@@ -443,6 +445,89 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
     }
 
     [Fact]
+    public async Task Sync_DraftLeasePastItsStartDate_AsksToActivateIt()
+    {
+        await SyncAsync();
+
+        // HD-G2, the renewal of HD-G, only starts on 21/12
+        var task = Assert.Single(await TasksOfAsync(_organizationId), t => t.Kind == TaskKinds.UnactivatedLease);
+        Assert.Equal((new DateOnly(2026, 9, 5), TaskPriority.High, TaskEntityTypes.Lease),
+            (task.DueDate!.Value, task.Priority, task.EntityType));
+        Assert.Equal("HD-D", task.Metadata["leaseCode"]);
+
+        await SyncAsync(new DateOnly(2026, 12, 21));
+
+        Assert.Equal(
+            ["HD-D", "HD-G2"],
+            (await TasksOfAsync(_organizationId))
+                .Where(t => t.Kind == TaskKinds.UnactivatedLease && t.IsOpen)
+                .Select(t => t.Metadata["leaseCode"]));
+    }
+
+    [Theory]
+    [InlineData(-1, true)]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public async Task CreateDraftLease_OpensTheTaskOnceTheStartDateIsReached(int startsInDays, bool expected)
+    {
+        var lease = await CreateDraftLeaseAsync(Today.AddDays(startsInDays));
+
+        Assert.Equal(expected, await HasOpenActivationTaskAsync(lease.Id));
+    }
+
+    [Fact]
+    public async Task ActivateLease_ResolvesTheActivationTaskRightAway()
+    {
+        var lease = await CreateDraftLeaseAsync(Today);
+
+        var response = await _client.PostAsync($"/api/leases/{lease.Id}/activate", null);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False(await HasOpenActivationTaskAsync(lease.Id));
+    }
+
+    [Fact]
+    public async Task RescheduleDraftLease_ResolvesTheActivationTaskRightAway()
+    {
+        var lease = await CreateDraftLeaseAsync(Today);
+
+        var response = await _client.PatchAsJsonAsync(
+            $"/api/leases/{lease.Id}", new UpdateLeaseRequest { StartDate = Today.AddDays(7) });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False(await HasOpenActivationTaskAsync(lease.Id));
+    }
+
+    [Fact]
+    public async Task DeleteDraftLease_ResolvesTheActivationTaskRightAway()
+    {
+        var lease = await CreateDraftLeaseAsync(Today);
+
+        var response = await _client.DeleteAsync($"/api/leases/{lease.Id}");
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.False(await HasOpenActivationTaskAsync(lease.Id));
+    }
+
+    private async Task<LeaseResponse> CreateDraftLeaseAsync(DateOnly startDate)
+    {
+        var response = await _client.PostAsJsonAsync("/api/leases", new CreateLeaseRequest
+        {
+            RoomId = await RoomOfLeaseAsync(_leaseDId),
+            StartDate = startDate,
+            MonthlyRent = 3_000_000,
+            DepositAmount = 0,
+            Tenants = [new CreateLeaseTenantRequest { UserId = _tenantId, IsRepresentative = true }]
+        });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return await ReadDataAsync<LeaseResponse>(response);
+    }
+
+    private async Task<bool> HasOpenActivationTaskAsync(Guid leaseId) =>
+        (await TasksOfAsync(_organizationId))
+            .Any(t => t.Kind == TaskKinds.UnactivatedLease && t.EntityId == leaseId && t.IsOpen);
+
+    [Fact]
     public async Task Sync_InvoiceNoLongerOverdue_Resolves()
     {
         await SyncAsync();
@@ -468,9 +553,12 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
         var tasks = await GetTasksOkAsync("");
 
         Assert.Equal(
-            [TaskKinds.OverdueInvoice, TaskKinds.MissingUtilityReading, TaskKinds.MissingUtilityReading, TaskKinds.ExpiringLease],
+            [
+                TaskKinds.UnactivatedLease, TaskKinds.OverdueInvoice, TaskKinds.MissingUtilityReading,
+                TaskKinds.MissingUtilityReading, TaskKinds.ExpiringLease
+            ],
             tasks.Items.Select(t => t.Kind));
-        var reading = tasks.Items[2];
+        var reading = tasks.Items[3];
         Assert.Equal(("101", "Property A", TaskSource.System), (reading.RoomNumber, reading.PropertyName, reading.Source));
         Assert.True(tasks.Items[0].IsOverdue);
     }
@@ -515,13 +603,17 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
     public async Task Summary_CountsOpenTasks()
     {
         await SyncAsync();
-        var dueDates = new[] { new DateOnly(2026, 11, 15), new DateOnly(2026, 11, 20), new DateOnly(2026, 12, 5), new DateOnly(2026, 12, 31) };
+        var dueDates = new[]
+        {
+            new DateOnly(2026, 9, 5), new DateOnly(2026, 11, 15), new DateOnly(2026, 11, 20), new DateOnly(2026, 12, 5),
+            new DateOnly(2026, 12, 31)
+        };
 
         var response = await _client.GetAsync($"/api/tasks/summary?organizationId={_organizationId}");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var summary = await ReadDataAsync<TaskSummaryResponse>(response);
-        Assert.Equal(4, summary.Open);
+        Assert.Equal(5, summary.Open);
         Assert.Equal(dueDates.Count(d => d < Today), summary.Overdue);
         Assert.Equal(dueDates.Count(d => d == Today), summary.DueToday);
         Assert.Equal(0, summary.AssignedToMe);
@@ -560,7 +652,7 @@ public class TasksControllerIntegrationTests(PostgresApiFactory factory)
         await SyncAsync();
         var (_, staff) = await CreateOrganizationMemberAsync(_organizationId, RoleSlugs.OrganizationStaff);
 
-        Assert.Equal(4, (await GetTasksOkAsync("", staff)).TotalItems);
+        Assert.Equal(5, (await GetTasksOkAsync("", staff)).TotalItems);
     }
 
     private async Task<TaskDetailResponse> CreateManualOkAsync(CreateTaskRequest request)
