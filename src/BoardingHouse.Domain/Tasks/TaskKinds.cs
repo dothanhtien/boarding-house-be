@@ -8,4 +8,5 @@ public static class TaskKinds
     public const string MissingUtilityReading = "missing-utility-reading";
     public const string OverdueInvoice = "overdue-invoice";
     public const string ExpiringLease = "expiring-lease";
+    public const string UnactivatedLease = "unactivated-lease";
 }

@@ -12,6 +12,7 @@ public static class TaskKindPermissions
         [TaskKinds.Manual] = null,
         [TaskKinds.MissingUtilityReading] = PermissionResources.UtilityReading,
         [TaskKinds.OverdueInvoice] = PermissionResources.Invoice,
-        [TaskKinds.ExpiringLease] = PermissionResources.Lease
+        [TaskKinds.ExpiringLease] = PermissionResources.Lease,
+        [TaskKinds.UnactivatedLease] = PermissionResources.Lease
     };
 }

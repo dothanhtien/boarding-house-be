@@ -120,6 +120,7 @@ public static class DependencyInjection
         services.AddScoped<ITaskProvider, MissingUtilityReadingTaskProvider>();
         services.AddScoped<ITaskProvider, OverdueInvoiceTaskProvider>();
         services.AddScoped<ITaskProvider, ExpiringLeaseTaskProvider>();
+        services.AddScoped<ITaskProvider, UnactivatedLeaseTaskProvider>();
 
         return services;
     }
